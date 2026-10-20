@@ -30,7 +30,7 @@ const COMMON = [
   {k:"insurance", q:"Do you have property insurance?", o:["Yes","No","Not sure"]}
 ];
 
-const S = { type:null, steps:[], i:0, answers:{}, description:"", zip:"", photos:[] };
+const S = { type:null, steps:[], i:0, answers:{}, description:"", zip:"", photos:[], frames:[], video:null };
 
 function bot(html){ const d=document.createElement("div"); d.className="msg bot"; d.innerHTML=html; chat.appendChild(d); d.scrollIntoView({block:"end",behavior:"smooth"}); return d; }
 function me(t){ const d=document.createElement("div"); d.className="msg me"; d.textContent=t; chat.appendChild(d); }
@@ -47,7 +47,7 @@ document.querySelectorAll("#types button").forEach(b=>b.onclick=()=>{
 
 function start(t){
   chat.innerHTML=""; composer.hidden=true;
-  Object.assign(S,{type:t,steps:[...FLOWS[t].qs,...COMMON],i:0,answers:{},description:"",zip:"",photos:[]});
+  Object.assign(S,{type:t,steps:[...FLOWS[t].qs,...COMMON],i:0,answers:{},description:"",zip:"",photos:[],frames:[],video:null});
   bot("Let's look at your " + FLOWS[t].label + ". A few quick questions first.");
   next();
 }
@@ -65,10 +65,45 @@ function zipStep(){
   });
 }
 function photoStep(){
-  const d=bot('Photos help a lot. Add up to '+(CFG.MAX_PHOTOS||3)+', or skip.<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap"><label class="btn" style="display:inline-block">Add photos<input type="file" accept="image/*" multiple hidden></label><button class="btn" type="button" style="background:none;border:1.5px solid var(--line);color:var(--ink)">Skip</button></div>');
+  const max=CFG.MAX_PHOTOS||6;
+  const d=bot('Photos and a short video help us estimate the job. Add up to '+max+' photos and 1 video (walk the room slowly, show floors, walls, ceiling and the source). Or skip.<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap"><label class="btn" style="display:inline-block">Add photos / video<input type="file" accept="image/*,video/*" multiple hidden></label><button class="btn" type="button" style="background:none;border:1.5px solid var(--line);color:var(--ink)">Skip</button></div>');
   const input=d.querySelector("input"), skip=d.querySelector("button");
-  input.onchange=async()=>{ for(const f of [...input.files].slice(0,CFG.MAX_PHOTOS||3)){ try{ S.photos.push(await shrink(f)); }catch(e){} } d.querySelector("div").remove(); me(S.photos.length+" photo(s) added"); gate(); };
-  skip.onclick=()=>{ d.querySelector("div").remove(); me("Skip photos"); gate(); };
+  input.onchange=async()=>{
+    const box=d.querySelector("div"); box.innerHTML="<em>Processing media…</em>";
+    let nP=0, nV=0;
+    for(const f of [...input.files]){
+      try{
+        if(f.type.startsWith("video/") && !S.video){
+          if(f.size>(CFG.MAX_VIDEO_MB||100)*1048576){ bot("That video is over "+(CFG.MAX_VIDEO_MB||100)+" MB. Try a shorter clip (30–60 seconds is plenty)."); continue; }
+          S.video=f; S.frames=await frames(f, CFG.VIDEO_FRAMES||6); nV++;
+        } else if(f.type.startsWith("image/") && S.photos.length<max){ S.photos.push(await shrink(f)); nP++; }
+      }catch(err){}
+    }
+    box.remove(); me([nP?nP+" photo(s)":"", nV?"1 video":""].filter(Boolean).join(" + ")||"No usable files"); gate();
+  };
+  skip.onclick=()=>{ d.querySelector("div").remove(); me("Skip"); gate(); };
+}
+async function frames(file,n){
+  const url=URL.createObjectURL(file);
+  const v=document.createElement("video"); v.muted=true; v.playsInline=true; v.preload="auto"; v.src=url;
+  await new Promise((ok,bad)=>{ v.onloadedmetadata=ok; v.onerror=bad; });
+  const out=[], dur=v.duration||1;
+  for(let i=0;i<n;i++){
+    v.currentTime=Math.min(dur-0.1, dur*(i+0.5)/n);
+    await new Promise(ok=>{ v.onseeked=ok; });
+    const k=Math.min(1,1024/Math.max(v.videoWidth,v.videoHeight)), c=document.createElement("canvas");
+    c.width=Math.round(v.videoWidth*k); c.height=Math.round(v.videoHeight*k);
+    c.getContext("2d").drawImage(v,0,0,c.width,c.height);
+    out.push(c.toDataURL("image/jpeg",0.75).split(",")[1]);
+  }
+  URL.revokeObjectURL(url); return out;
+}
+async function uploadVideo(){
+  if(!S.video||!CFG.API_BASE) return null;
+  try{
+    const res=await fetch(CFG.API_BASE.replace(/\/$/,"")+"/api/upload-video",{method:"POST",headers:{"content-type":S.video.type||"video/mp4"},body:S.video});
+    return (await res.json()).key||null;
+  }catch(e){ return null; }
 }
 async function shrink(file){
   const url=URL.createObjectURL(file);
@@ -104,7 +139,8 @@ function gate(){
 
 async function run(contact){
   const wait=bot('<span class="thinking">Reviewing your situation. This usually takes 20–40 seconds…</span>');
-  const payload={ damageType:S.type, answers:S.answers, description:S.description, zip:S.zip, contact, photos:S.photos, page:location.href };
+  const payload={ damageType:S.type, answers:S.answers, description:S.description, zip:S.zip, contact, photos:S.photos, frames:S.frames, page:location.href };
+  payload.videoKey=await uploadVideo();
   let res;
   try{
     if(!CFG.API_BASE) throw new Error("demo");

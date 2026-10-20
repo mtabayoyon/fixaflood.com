@@ -5,12 +5,14 @@
 
 export default {
   async fetch(req, env) {
-    const cors = { "access-control-allow-origin": env.ALLOWED_ORIGIN || "*", "access-control-allow-methods": "POST,OPTIONS", "access-control-allow-headers": "content-type" };
+    const cors = { "access-control-allow-origin": env.ALLOWED_ORIGIN || "*", "access-control-allow-methods": "GET,POST,OPTIONS", "access-control-allow-headers": "content-type" };
     if (req.method === "OPTIONS") return new Response(null, { headers: cors });
     const url = new URL(req.url);
     const json = (b, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { ...cors, "content-type": "application/json" } });
     try {
       if (req.method === "POST" && url.pathname === "/api/assess") return json(await assess(await req.json(), env));
+      if (req.method === "POST" && url.pathname === "/api/upload-video") return json(await uploadVideo(req, env));
+      if (req.method === "GET" && url.pathname.startsWith("/api/video/")) return serveVideo(url.pathname.slice(11), env);
       if (req.method === "POST" && url.pathname === "/api/followup") return json(await followup(await req.json(), env));
       return json({ error: "not_found" }, 404);
     } catch (e) { return json({ error: e.message || "server_error" }, e.status || 500); }
@@ -18,6 +20,24 @@ export default {
 };
 
 const bad = m => Object.assign(new Error(m), { status: 400 });
+
+async function uploadVideo(req, env) {
+  if (!env.VIDEOS) return { error: "video storage not configured" };
+  const type = req.headers.get("content-type") || "";
+  const size = Number(req.headers.get("content-length") || 0);
+  if (!type.startsWith("video/")) return { error: "not a video" };
+  if (size > 100 * 1048576) return { error: "video too large" };
+  const key = new Date().toISOString().slice(0, 10) + "/" + crypto.randomUUID();
+  await env.VIDEOS.put(key, req.body, { httpMetadata: { contentType: type } });
+  return { key };
+}
+
+async function serveVideo(key, env) {
+  // Keys are unguessable UUIDs and are only shared inside the lead sent to n8n.
+  const obj = env.VIDEOS && await env.VIDEOS.get(decodeURIComponent(key));
+  if (!obj) return new Response("Not found", { status: 404 });
+  return new Response(obj.body, { headers: { "content-type": obj.httpMetadata?.contentType || "video/mp4", "cache-control": "private, max-age=3600" } });
+}
 
 async function assess(p, env) {
   const c = p.contact || {};
@@ -40,7 +60,7 @@ async function assess(p, env) {
   const leadId = "FAF-" + new Date().toISOString().slice(2, 10).replace(/-/g, "") + "-" + crypto.randomUUID().slice(0, 4).toUpperCase();
   const lead = {
     leadId, createdAt: new Date().toISOString(), source: "fixaflood.com", page: p.page,
-    damageType: p.damageType, answers: p.answers, description: p.description, zip: p.zip, photoCount: (p.photos || []).length,
+    damageType: p.damageType, answers: p.answers, description: p.description, zip: p.zip, photoCount: (p.photos || []).length, videoUrl: p.videoKey ? (env.API_URL || "").replace(/\/$/, "") + "/api/video/" + p.videoKey : null,
     contact: c, ip: undefined,
     routing: { territoryId: routing.territoryId, territory: routing.territory, providerSlug: routing.provider?.slug || null, providerName: routing.provider?.name || null },
     assessment: { urgency: assessment.urgency, headline: assessment.headline, serviceNeeded: assessment.service_needed, jobSize: assessment.job_size, costLow: assessment.cost_low, costHigh: assessment.cost_high, summary: assessment.lead_summary, estimate: assessment._estimate || null, scope: assessment.scope || null },
@@ -68,7 +88,8 @@ function scoreLead(p, a) {
   const role = p.answers?.role, ins = p.answers?.insurance;
   if (role === "Owner" || role === "Property manager") s += 10;
   if (ins === "Yes") s += 10; else if (ins === "Not sure") s += 4;
-  if ((p.photos || []).length) s += 5;
+  if ((p.photos || []).length || (p.frames || []).length) s += 5;
+  if (p.videoKey) s += 5;
   if (p.contact?.address) s += 5;
   s = Math.min(100, s);
   return { points: s, tier: s >= 75 ? "A" : s >= 50 ? "B" : "C" };
@@ -114,7 +135,8 @@ async function claude(env, messages, max = 1500) {
 
 async function claudeAssess(p, env) {
   const details = `Damage type: ${p.damageType}\nTriage answers: ${JSON.stringify(p.answers)}\nHomeowner description: ${p.description}\nZIP: ${p.zip}\n\n${SHAPE}`;
-  const content = [...(p.photos || []).slice(0, 3).map(b64 => ({ type: "image", source: { type: "base64", media_type: "image/jpeg", data: b64 } })), { type: "text", text: details }];
+  const imgs = [...(p.photos || []).slice(0, 6), ...(p.frames || []).slice(0, 6)];
+  const content = [...imgs.map(b64 => ({ type: "image", source: { type: "base64", media_type: "image/jpeg", data: b64 } })), { type: "text", text: ((p.frames || []).length ? "The last " + Math.min(6, p.frames.length) + " images are frames sampled in order from a walkthrough video of the damage. " : "") + details }];
   const text = await claude(env, [{ role: "user", content }]);
   return JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1));
 }

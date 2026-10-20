@@ -57,3 +57,10 @@ The AI never invents prices. It estimates scope quantities (labor hours, air mov
 - Equipment rates are marked "2020 list" — update before launch.
 - South Bay factor (1.08) and all non–Bay Area regions (1.0) are placeholders.
 - To add a metro: add a region with its ZIP3s and factor.
+
+## Photos & video
+- Homeowners can add up to 6 photos and 1 video (max 100 MB).
+- The browser samples 6 still frames from the video; those frames plus the photos go to the AI for the assessment and scope.
+- The original video uploads to Cloudflare R2 (`fixaflood-videos` bucket) and the lead sent to n8n includes a `videoUrl` your techs can open.
+- Setup: `npx wrangler r2 bucket create fixaflood-videos`, set `API_URL` in wrangler.toml to the Worker's URL, then deploy.
+- Consider an R2 lifecycle rule to delete videos after 90 days, and mention video storage in the Privacy Policy.

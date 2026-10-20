@@ -6,7 +6,13 @@ compatibility_date = "2026-10-01"
 SITE_URL = "https://fixaflood.com"
 ALLOWED_ORIGIN = "https://fixaflood.com"
 MODEL = "claude-sonnet-4-5"
+API_URL = "https://fixaflood-api.YOUR-SUBDOMAIN.workers.dev"   # this Worker's own URL, used to build video links
 
 # Secrets (set with wrangler, never commit):
 #   npx wrangler secret put ANTHROPIC_API_KEY
 #   npx wrangler secret put N8N_WEBHOOK_URL
+
+# Customer damage videos (create once: npx wrangler r2 bucket create fixaflood-videos)
+[[r2_buckets]]
+binding = "VIDEOS"
+bucket_name = "fixaflood-videos"
