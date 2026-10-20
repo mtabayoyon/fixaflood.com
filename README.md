@@ -1,66 +1,59 @@
-# FixAFlood.com: National Water Damage Lead Generation System
+# FixAFlood
 
-Static GitHub Pages site and n8n lead routing, sold as **exclusive metro territory licenses**.
+AI-assisted triage for water, fire & smoke, and mold damage. Homeowners answer a few guided questions, give contact info and consent, get an instant assessment, and the lead is routed to the licensed restoration company for their territory.
 
-## What's in here
+## Structure
+```
+index.html            Assistant (guided chat + lead gate + results)
+pros/index.html       Coverage directory (Allied featured for SF Bay Area)
+pros/partners.html    Territory license page for contractors
+assets/               style.css, app.js, config.js
+data/territories.json Territories keyed by ZIP3 (SF Bay Area licensed, others open placeholders)
+data/providers.json   Provider profiles (Allied Restoration Company + placeholder)
+data/pricing.json     ARC Standard rates + Bay Area region factors used for cost ranges
+worker/               Cloudflare Worker API (AI assessment, routing, n8n forwarding)
+CNAME                 fixaflood.com
+```
 
-| Path | What it is |
-|---|---|
-| `build.py` | Generator. Run `python3 build.py` and it rebuilds `/docs` (the deployable site). |
-| `config.json` | National phone, webhook URLs, GA4 ID, emails. **Edit before launch.** |
-| `data/locations.py` | 50 states, hazard profiles, 340 metros. Add or remove cities here. |
-| `data/territories.json` | **Territory registry.** One record per metro: `status` (available / claimed / house), `licensee`, `tracking_phone`, `tier`, `license_start`. |
-| `content.py` | All page copy: hazards, services, intros, how-it-works. |
-| `assets/` | CSS, JS (form submit, UTM capture, call tracking events), favicon. |
-| `n8n/fixaflood-lead-routing.json` | Import into n8n. Webhook → spam filter → territory lookup → email + SMS to the licensee → Google Sheet log. |
-| `n8n/fixaflood-territory-applications.json` | Import into n8n. Contractor applications → email + Sheet. |
-| `n8n/make_workflows.py` | Regenerates both workflows. |
-| `docs/` | Built site: 416 indexable pages, sitemap, robots, CNAME, 404, old-URL redirects. |
+## 1. Deploy the site (GitHub Pages)
+1. Create a repo (e.g. `fixaflood`) and push these files.
+2. Settings → Pages → Deploy from branch `main`, root folder.
+3. DNS for fixaflood.com: point the web records only.
+   - Apex `A` records: 185.199.108.153, 185.199.109.153, 185.199.110.153, 185.199.111.153
+   - `www` `CNAME` → `<your-github-username>.github.io`
+   - **Leave MX and email TXT records (SPF/DKIM/DMARC) untouched** so fixaflood.com email keeps working.
+4. Enable "Enforce HTTPS" once the certificate is issued.
 
-## Site map
+Until step 2 below is done the site runs in **demo mode**: a basic rule-based assessment, and the lead is logged to the browser console only.
 
-- `/`: national homepage and lead form (state + city routing)
-- `/water-damage/`: all-states index
-- `/water-damage/{state}/`: 50 state hubs with local hazard content
-- `/water-damage/{state}/{city}/`: 340 metro pages. Each one shows that territory's tracking number, carries a lead form tagged with its `territory_id`, and has state-specific hazard content, FAQ schema and nearby-city links
-- `/services/{8 services}/`
-- `/territories/`: contractor sales page, live availability grid and application form
-- `/how-it-works/`, `/faq/`, `/about/`, `/contact/`, `/resources/water-damage-tips/`, `/privacy/`, `/terms/`
+## 2. Deploy the API (Cloudflare Worker)
+```
+cd worker
+npx wrangler login
+npx wrangler secret put ANTHROPIC_API_KEY
+npx wrangler secret put N8N_WEBHOOK_URL
+npx wrangler deploy
+```
+Copy the Worker URL into `assets/config.js` → `API_BASE`, commit, push.
 
-## Selling a territory (the whole ops loop)
+The Worker enforces the lead gate server-side: no name, phone, email and consent means no assessment.
 
-1. A contractor applies on `/territories/`. You get an email, and the application is logged to the Sheet.
-2. Verify their license, GL and workers' comp, IICRC, and 24/7 dispatch. Sign the license agreement.
-3. Buy a CallRail or Twilio number for the metro and forward it to the licensee's dispatch line.
-4. In `data/territories.json`, set `"status": "claimed"`, `"licensee"`, `"tracking_phone"` and `"license_start"`.
-5. In n8n, open **Route to Territory Owner** and add the licensee to `LICENSEES`: `"tx-houston": { company, emails:[...], sms:["+1..."] }`.
-6. Run `python3 build.py`, then commit and push. The metro page now shows their number, and the chip on `/territories/` flips to Claimed.
+## 3. n8n
+Create a Webhook node (POST). Each lead arrives as JSON with `leadId`, `contact`, `routing.providerSlug`, `assessment`, `score {points, tier}`, and base64 `photos`. Branch on `routing.providerSlug`: send SMS/email to the provider; open territories go to your own queue. Optional: enrich with property data (ATTOM, Regrid) using the address.
 
-Leads from **unsold** metros still come to `leads@fixaflood.com`, tagged `UNSOLD TERRITORY`. Use them two ways: send them to Allied or a trusted contractor, and show them to prospects as proof of demand ("Houston sent us 31 leads last month").
+## Adding a licensee
+1. Add a profile to `data/providers.json`.
+2. In `data/territories.json` set the territory's `provider` to that slug, `status` to `licensed`, and fill `zip3`.
+3. Update the provider phone placeholder for Allied before launch.
 
-## Launch checklist
+## Before launch
+- Attorney review of the consent language, Terms, and Privacy Policy (TCPA/CCPA).
+- Replace Allied's placeholder phone in `data/providers.json`.
+- Add rate limiting / Turnstile to the Worker to block spam.
 
-**Before DNS cutover**
-- [ ] Get a national toll-free or vanity number (CallRail) and put it in `config.json` → `national_phone` / `_e164`. The current default is the old (415) number from the WordPress site.
-- [ ] Set up n8n: import both workflows. Add SMTP credentials to the email nodes and Twilio credentials plus a `from` number to the SMS node. Create a Google Sheet with `Leads` and `Territory Applications` tabs and paste its ID into both Sheet nodes. Fill in `ARC` in the router with real dispatch emails and cells. **Activate** both workflows.
-- [ ] Put the production webhook URLs (`https://<your n8n>/webhook/fixaflood-lead` and `/fixaflood-territory`) into `config.json`, then rebuild. n8n must be reachable over public HTTPS (Cloudflare Tunnel works well for the barn server).
-- [ ] Set up mailboxes: `leads@`, `help@`, `partners@fixaflood.com`.
-- [ ] Add your GA4 ID and Search Console verification to `config.json`.
-- [ ] Have counsel review `/privacy/`, `/terms/`, the TCPA consent line on the form, and the territory license agreement. Also check state referral-service rules where they apply.
-- [ ] Make sure the "prompt callback / 24/7" promise on the metro FAQ matches what the license agreement requires.
-
-**Deploy (same model as your other sites)**
-1. Create the repo `mtabayoyon/fixaflood` and push this folder.
-2. Settings → Pages → Deploy from branch `main`, folder `/docs`.
-3. At the DNS host, add an apex `A` record for GitHub Pages (185.199.108-111.153) and a `www` CNAME to `mtabayoyon.github.io`. Then turn on Enforce HTTPS.
-4. Submit `https://fixaflood.com/sitemap.xml` in Search Console.
-5. Shut down the WordPress hosting after DNS propagates.
-
-**Old WordPress URLs** are covered by meta-refresh plus canonical stubs:
-`/emergency-carpet-water-extraction-san-francisco/` → SF metro page, `/carpetcleaning/` → water extraction, `/water-damage-tips-san-francisco-ca/` → tips, `/water-damage-faq/` → FAQ, `/testimonials/` → How It Works. `/about/` and `/contact/` keep their URLs.
-
-## Growth levers after launch
-- Google Local Services Ads or PPC in metros you're selling first. Paid leads prove volume fastest.
-- City × service pages (for example `/water-damage/texas/houston/burst-pipe/`) once metros are indexing.
-- A licensee portal or monthly lead report built from the Sheet (n8n cron → per-licensee email).
-- Move `LICENSEES` from the Code node into the Google Sheet so territories can be managed without editing code.
+## Pricing / estimating
+The AI never invents prices. It estimates scope quantities (labor hours, air mover-days, dehumidifier-days, SF of antimicrobial, etc.), and the Worker prices them from `data/pricing.json` × the region factor, with the $750 minimum. The homeowner sees a range (85%–125% of the computed total); the full line-item estimate goes to n8n with the lead.
+- Rates come from ARC_pricing_with_ESWA (Standard rates only; commercial ESWA contract rates excluded).
+- Equipment rates are marked "2020 list" — update before launch.
+- South Bay factor (1.08) and all non–Bay Area regions (1.0) are placeholders.
+- To add a metro: add a region with its ZIP3s and factor.

@@ -1,0 +1,37 @@
+{
+ "allied-restoration-company": {
+  "name": "Allied Restoration Company",
+  "slug": "allied-restoration-company",
+  "since": 2002,
+  "certifications": [
+   "IICRC Certified Firm"
+  ],
+  "services": [
+   "water",
+   "fire",
+   "mold"
+  ],
+  "phone": "(000) 000-0000",
+  "phone_note": "PLACEHOLDER \u2014 replace with dispatch number",
+  "website": "https://alliedrestorationcompany.com",
+  "offices": [
+   "San Francisco",
+   "Petaluma",
+   "Walnut Creek",
+   "San Jose"
+  ],
+  "response": "24/7 emergency response",
+  "blurb": "Family-founded in 2002, Allied Restoration Company has served the San Francisco Bay Area since 2010 with water damage mitigation, fire and smoke restoration, and mold remediation."
+ },
+ "_placeholder": {
+  "name": "FixAFlood Certified Partner",
+  "slug": "_placeholder",
+  "services": [
+   "water",
+   "fire",
+   "mold"
+  ],
+  "phone": null,
+  "blurb": "This territory is open. We'll match you with a certified restoration company serving your area."
+ }
+}

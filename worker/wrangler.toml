@@ -1,0 +1,12 @@
+name = "fixaflood-api"
+main = "worker.js"
+compatibility_date = "2026-10-01"
+
+[vars]
+SITE_URL = "https://fixaflood.com"
+ALLOWED_ORIGIN = "https://fixaflood.com"
+MODEL = "claude-sonnet-4-5"
+
+# Secrets (set with wrangler, never commit):
+#   npx wrangler secret put ANTHROPIC_API_KEY
+#   npx wrangler secret put N8N_WEBHOOK_URL

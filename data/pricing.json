@@ -1,0 +1,135 @@
+{
+ "source": "ARC_pricing_with_ESWA (Standard rates, BaseFinalPrice incl. markup). Equipment rates from 2020 list \u2014 review.",
+ "minimum": 750,
+ "range": {
+  "low": 0.85,
+  "high": 1.25
+ },
+ "items": {
+  "L_TECH": {
+   "desc": "Technician (water damage & cleaning)",
+   "unit": "hour",
+   "price": 81.25
+  },
+  "L_REMED": {
+   "desc": "Remediation technician (mold & Cat 3)",
+   "unit": "hour",
+   "price": 93.75
+  },
+  "L_HAZ": {
+   "desc": "Hazardous material technician",
+   "unit": "hour",
+   "price": 103.75
+  },
+  "L_SUP": {
+   "desc": "Working supervisor",
+   "unit": "hour",
+   "price": 98.75
+  },
+  "L_PM": {
+   "desc": "Project manager",
+   "unit": "hour",
+   "price": 137.5
+  },
+  "EQ_AM_AX": {
+   "desc": "Axial air mover",
+   "unit": "day",
+   "price": 50.4
+  },
+  "EQ_DEHU_161": {
+   "desc": "161 PPD dehumidifier",
+   "unit": "day",
+   "price": 210
+  },
+  "EQ_AFS_1000": {
+   "desc": "Air filtration device 1000 CFM",
+   "unit": "day",
+   "price": 119
+  },
+  "EQ_HEPA_VAC": {
+   "desc": "HEPA vacuum",
+   "unit": "day",
+   "price": 105
+  },
+  "PPE_TYVEK": {
+   "desc": "Tyvek suit",
+   "unit": "each",
+   "price": 13.12
+  },
+  "SUP_POLY_6MIL": {
+   "desc": "Poly sheeting 6 mil",
+   "unit": "roll",
+   "price": 247.5
+  },
+  "SUP_ZIPPER": {
+   "desc": "Zipper door",
+   "unit": "each",
+   "price": 23.75
+  },
+  "SUP_BAG6": {
+   "desc": "Debris bags 6 mil",
+   "unit": "each",
+   "price": 2.19
+  },
+  "CHEM_ANTIMIC": {
+   "desc": "Plant-based antimicrobial",
+   "unit": "sf",
+   "price": 0.6
+  }
+ },
+ "regions": [
+  {
+   "id": "SF",
+   "name": "San Francisco / Peninsula",
+   "factor": 1.15,
+   "zip3": [
+    "940",
+    "941",
+    "944"
+   ]
+  },
+  {
+   "id": "MRN",
+   "name": "Marin County",
+   "factor": 1.1,
+   "zip3": [
+    "949"
+   ]
+  },
+  {
+   "id": "SON",
+   "name": "Sonoma County",
+   "factor": 1.05,
+   "zip3": [
+    "954"
+   ]
+  },
+  {
+   "id": "EB",
+   "name": "East Bay",
+   "factor": 1.08,
+   "zip3": [
+    "945",
+    "946",
+    "947",
+    "948"
+   ]
+  },
+  {
+   "id": "SB",
+   "name": "San Jose / South Bay",
+   "factor": 1.08,
+   "zip3": [
+    "943",
+    "950",
+    "951"
+   ],
+   "note": "placeholder factor \u2014 confirm"
+  }
+ ],
+ "default_region": {
+  "id": "DEFAULT",
+  "name": "Outside Bay Area (placeholder)",
+  "factor": 1.0
+ }
+}

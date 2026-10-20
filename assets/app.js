@@ -1,61 +1,166 @@
-(function () {
-  // Capture attribution once per session
-  var qs = new URLSearchParams(location.search), attr = {};
-  ["utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content", "gclid", "msclkid", "fbclid"].forEach(function (k) {
-    if (qs.get(k)) attr[k] = qs.get(k);
-  });
-  try {
-    if (Object.keys(attr).length) sessionStorage.setItem("faf_attr", JSON.stringify(attr));
-    else attr = JSON.parse(sessionStorage.getItem("faf_attr") || "{}");
-    if (!sessionStorage.getItem("faf_landing")) sessionStorage.setItem("faf_landing", location.pathname);
-  } catch (e) {}
+(function(){
+"use strict";
+const CFG = window.FAF_CONFIG || {};
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const money = n => "$" + Math.round(n).toLocaleString("en-US");
+const chat = $("#chat"), composer = $("#composer"), box = $("#box");
 
-  // "Request a Callback" links on pages without a form go to /contact/
-  if (!document.getElementById("get-help")) {
-    document.querySelectorAll('a[href="#get-help"]').forEach(function (a) { a.href = "/contact/#get-help"; });
+const FLOWS = {
+  water: { label:"water damage", qs:[
+    {k:"problem", q:"What best describes it?", o:["Active leak","Burst pipe","Standing water / flooding","Ceiling or wall stain","Appliance leak","Sewage or toilet backup","Roof or storm leak"]},
+    {k:"active", q:"Is water still coming in?", o:["Yes, right now","It stopped","I shut the water off","Not sure"]},
+    {k:"started", q:"When did it start?", o:["Last few hours","Today","1–3 days ago","About a week ago","Longer / not sure"]},
+    {k:"extent", q:"How much of the property is affected?", o:["One small area","One room","Several rooms","Multiple floors"]}]},
+  fire: { label:"fire or smoke damage", qs:[
+    {k:"problem", q:"What happened?", o:["House fire","Kitchen fire","Smoke damage only","Nearby wildfire smoke","Electrical fire"]},
+    {k:"safe", q:"Has the fire department cleared the property?", o:["Yes","No / not yet","Fire department wasn't called"]},
+    {k:"started", q:"When did it happen?", o:["Today","1–3 days ago","About a week ago","Longer ago"]},
+    {k:"water", q:"Was water used to put it out?", o:["Yes, a lot (fire hoses)","Some (extinguisher / sprinklers)","No","Not sure"]},
+    {k:"extent", q:"How much of the property is affected?", o:["One room","Several rooms","Whole property","Smoke odor throughout"]}]},
+  mold: { label:"mold", qs:[
+    {k:"problem", q:"What are you noticing?", o:["Visible mold growth","Musty smell, no visible mold","Mold after a past leak","Mold in bathroom or attic","Mold in HVAC / vents"]},
+    {k:"size", q:"Roughly how big is the visible area?", o:["Smaller than a sheet of paper","Up to about 10 sq ft","Larger than 10 sq ft","Can't see it, just smell"]},
+    {k:"source", q:"Is there a known water source?", o:["Yes, an active leak","A past leak or flood","High humidity / condensation","Not sure"]},
+    {k:"health", q:"Is anyone in the home sensitive, such as kids, elderly, or someone with asthma?", o:["Yes","No","Prefer not to say"]}]}
+};
+const COMMON = [
+  {k:"property", q:"What type of property is it?", o:["Single-family home","Condo or townhome","Apartment","Commercial building"]},
+  {k:"role", q:"Are you the owner, a renter, or a property manager?", o:["Owner","Renter","Property manager"]},
+  {k:"insurance", q:"Do you have property insurance?", o:["Yes","No","Not sure"]}
+];
+
+const S = { type:null, steps:[], i:0, answers:{}, description:"", zip:"", photos:[] };
+
+function bot(html){ const d=document.createElement("div"); d.className="msg bot"; d.innerHTML=html; chat.appendChild(d); d.scrollIntoView({block:"end",behavior:"smooth"}); return d; }
+function me(t){ const d=document.createElement("div"); d.className="msg me"; d.textContent=t; chat.appendChild(d); }
+function opts(list, cb){ const w=document.createElement("div"); w.className="opts"; list.forEach(o=>{ const b=document.createElement("button"); b.type="button"; b.textContent=o; b.onclick=()=>{ w.remove(); me(o); cb(o); }; w.appendChild(b); }); chat.appendChild(w); }
+let onText = null;
+function ask(q, ph, cb){ bot(esc(q)); composer.hidden=false; box.placeholder=ph||"Type your answer…"; box.value=""; box.focus(); onText=cb; }
+composer.addEventListener("submit", e=>{ e.preventDefault(); const v=box.value.trim(); if(!v||!onText) return; const cb=onText; onText=null; composer.hidden=true; me(v); cb(v); });
+box.addEventListener("keydown", e=>{ if(e.key==="Enter" && !e.shiftKey){ e.preventDefault(); composer.requestSubmit(); } });
+
+document.querySelectorAll("#types button").forEach(b=>b.onclick=()=>{
+  document.querySelectorAll("#types button").forEach(x=>x.setAttribute("aria-pressed", String(x===b)));
+  start(b.dataset.t);
+});
+
+function start(t){
+  chat.innerHTML=""; composer.hidden=true;
+  Object.assign(S,{type:t,steps:[...FLOWS[t].qs,...COMMON],i:0,answers:{},description:"",zip:"",photos:[]});
+  bot("Let's look at your " + FLOWS[t].label + ". A few quick questions first.");
+  next();
+}
+function next(){
+  if (S.i < S.steps.length){ const s=S.steps[S.i++]; bot(esc(s.q)); opts(s.o, v=>{ S.answers[s.k]=v; next(); }); return; }
+  ask("In your own words, describe what you see: where it is, what it looks or smells like, anything else that seems important.","Example: brown stain on the kitchen ceiling under the upstairs bathroom, drywall sagging…", v=>{
+    S.description=v;
+    zipStep();
+  });
+}
+function zipStep(){
+  ask("What's the ZIP code of the property?","5-digit ZIP", v=>{
+    if(!/^\d{5}$/.test(v)){ bot("That doesn't look like a 5-digit ZIP code."); return zipStep(); }
+    S.zip=v; photoStep();
+  });
+}
+function photoStep(){
+  const d=bot('Photos help a lot. Add up to '+(CFG.MAX_PHOTOS||3)+', or skip.<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap"><label class="btn" style="display:inline-block">Add photos<input type="file" accept="image/*" multiple hidden></label><button class="btn" type="button" style="background:none;border:1.5px solid var(--line);color:var(--ink)">Skip</button></div>');
+  const input=d.querySelector("input"), skip=d.querySelector("button");
+  input.onchange=async()=>{ for(const f of [...input.files].slice(0,CFG.MAX_PHOTOS||3)){ try{ S.photos.push(await shrink(f)); }catch(e){} } d.querySelector("div").remove(); me(S.photos.length+" photo(s) added"); gate(); };
+  skip.onclick=()=>{ d.querySelector("div").remove(); me("Skip photos"); gate(); };
+}
+async function shrink(file){
+  const url=URL.createObjectURL(file);
+  try{ const img=await new Promise((r,j)=>{const i=new Image();i.onload=()=>r(i);i.onerror=j;i.src=url;});
+    const k=Math.min(1,1280/Math.max(img.width,img.height)); const c=document.createElement("canvas");
+    c.width=Math.round(img.width*k); c.height=Math.round(img.height*k); c.getContext("2d").drawImage(img,0,0,c.width,c.height);
+    return c.toDataURL("image/jpeg",0.8).split(",")[1];
+  } finally{ URL.revokeObjectURL(url); }
+}
+
+function gate(){
+  const d=bot(`Your assessment is ready to run. Where should we send it? A certified restoration pro serving ${esc(S.zip)} may also call to help.
+<form class="card" id="lead" novalidate style="margin-top:10px;color:var(--ink)">
+<div class="row"><div><label class="f" for="fn">First name</label><input id="fn" autocomplete="given-name"></div><div><label class="f" for="ln">Last name</label><input id="ln" autocomplete="family-name"></div></div>
+<div class="row"><div><label class="f" for="ph">Mobile phone</label><input id="ph" type="tel" autocomplete="tel"></div><div><label class="f" for="em">Email</label><input id="em" type="email" autocomplete="email"></div></div>
+<div style="margin-bottom:10px"><label class="f" for="ad">Street address (optional, speeds up dispatch)</label><input id="ad" autocomplete="street-address"></div>
+<label class="check"><input type="checkbox" id="ok"><span>By checking this box, I agree that FixAFlood and the independent restoration company serving my area may contact me by call or text, including automated means, at the number above about my request. Consent isn't a condition of purchase. Message and data rates may apply. I agree to the Terms and Privacy Policy.</span></label>
+<p class="err" id="err"></p><button class="btn" style="width:100%">Get my assessment</button></form>`);
+  d.style.maxWidth="100%";
+  const f=d.querySelector("#lead");
+  f.onsubmit=e=>{ e.preventDefault();
+    const v=id=>f.querySelector("#"+id).value.trim(), err=f.querySelector("#err");
+    if(!v("fn")||!v("ln")) return err.textContent="Enter your first and last name.";
+    if(v("ph").replace(/\D/g,"").length<10) return err.textContent="Enter a 10-digit phone number.";
+    if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v("em"))) return err.textContent="Enter a valid email address.";
+    if(!f.querySelector("#ok").checked) return err.textContent="Check the consent box to get your assessment.";
+    const contact={firstName:v("fn"),lastName:v("ln"),phone:v("ph"),email:v("em"),address:v("ad"),consent:true,consentAt:new Date().toISOString(),
+      consentText:f.querySelector(".check span").textContent};
+    f.querySelectorAll("input,button").forEach(x=>x.disabled=true);
+    run(contact);
+  };
+}
+
+async function run(contact){
+  const wait=bot('<span class="thinking">Reviewing your situation. This usually takes 20–40 seconds…</span>');
+  const payload={ damageType:S.type, answers:S.answers, description:S.description, zip:S.zip, contact, photos:S.photos, page:location.href };
+  let res;
+  try{
+    if(!CFG.API_BASE) throw new Error("demo");
+    const r=await fetch(CFG.API_BASE.replace(/\/$/,"")+"/api/assess",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(payload)});
+    if(!r.ok) throw new Error("http "+r.status);
+    res=await r.json();
+  }catch(e){
+    res=await demo(payload);
   }
+  wait.remove(); show(res);
+}
 
-  function track(ev, data) {
-    window.dataLayer = window.dataLayer || [];
-    window.dataLayer.push(Object.assign({ event: ev }, data || {}));
-    if (window.gtag) window.gtag("event", ev, data || {});
-  }
-  document.querySelectorAll('a[href^="tel:"]').forEach(function (a) {
-    a.addEventListener("click", function () { track("phone_click", { page: location.pathname }); });
-  });
+// Demo mode: routing from data files + rule-based assessment
+async function demo(p){
+  let routing={territory:"Unassigned",provider:null};
+  try{
+    const [t,pr]=await Promise.all([fetch("data/territories.json").then(r=>r.json()),fetch("data/providers.json").then(r=>r.json())]);
+    const z3=p.zip.slice(0,3), hit=t.territories.find(x=>x.zip3.includes(z3));
+    if(hit){ routing={territory:hit.name,provider:hit.provider?pr[hit.provider]:null}; }
+  }catch(e){}
+  const a=p.answers, active=/Yes, right now/.test(a.active||""), sewage=/Sewage/.test(a.problem||""), unsafe=/No|wasn't/.test(a.safe||"");
+  const urgency= active||sewage||unsafe ? "emergency" : /hours|Today/.test(a.started||"") ? "urgent" : "soon";
+  const steps={water:["Shut off the water supply if you can safely.","Turn off power to wet areas at the breaker if it's safe to reach.","Photograph everything for insurance.","Move valuables off wet floors."],
+    fire:["Don't enter until the fire department says it's safe.","Photograph all damage before cleanup.","Don't turn on HVAC; it spreads soot.","Call your insurer to open a claim."],
+    mold:["Fix or stop any water source.","Keep the door to the affected area closed.","Don't disturb or scrub large areas of mold.","Run a dehumidifier if you have one."]}[p.damageType];
+  console.log("[FixAFlood demo] lead payload", p);
+  return { demo:true, routing, assessment:{ urgency, urgency_reason: urgency==="emergency" ? "There's an active safety or damage risk, so act right away." : "Damage and mold risk grow with time, so don't wait too long.",
+    headline:"Here's a basic assessment. Connect a worker API for a full AI assessment.", do_now:steps, avoid:[], likely_causes:[], cost_low:0, cost_high:0 } };
+}
 
-  document.querySelectorAll("form[data-form]").forEach(function (f) {
-    f.addEventListener("submit", function (e) {
-      e.preventDefault();
-      var msg = f.querySelector(".form-msg"), btn = f.querySelector("button[type=submit]");
-      if (!f.checkValidity()) { f.reportValidity(); return; }
-      var kind = f.getAttribute("data-form"), data = {};
-      new FormData(f).forEach(function (v, k) {
-        if (data[k] !== undefined) data[k] = [].concat(data[k], v); else data[k] = v;
-      });
-      if (kind === "territory") {
-        data.territories = Array.prototype.map.call(f.querySelector("[name=territories]").selectedOptions, function (o) { return o.value; });
-      }
-      var landing = ""; try { landing = sessionStorage.getItem("faf_landing") || ""; } catch (e) {}
-      Object.assign(data, attr, { form: kind, page_url: location.href, landing_page: landing, referrer: document.referrer, submitted_at: new Date().toISOString() });
-      var url = kind === "territory" ? window.FAF.territory : window.FAF.lead;
-      btn.disabled = true; btn.textContent = "Sending...";
-      fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) })
-        .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json().catch(function () { return {}; }); })
-        .then(function () {
-          f.classList.add("done");
-          msg.className = "form-msg ok";
-          msg.textContent = kind === "territory"
-            ? "Application received. We'll be in touch within one business day."
-            : "Got it. A local restoration specialist will call you shortly. If water is actively coming in, call us now.";
-          track(kind === "territory" ? "territory_application" : "generate_lead", { territory_id: data.territory_id || "", loss_type: data.loss_type || "" });
-        })
-        .catch(function () {
-          btn.disabled = false; btn.textContent = "Try Again";
-          msg.className = "form-msg err";
-          var tel = document.querySelector('a[href^="tel:"]');
-          msg.innerHTML = "Something went wrong sending your request. Please call " + (tel ? '<a href="' + tel.href + '">' + tel.textContent.trim() + "</a>" : "us") + " now.";
-        });
-    });
+const LV={emergency:"Emergency: act now",urgent:"Urgent: within 24 hours",soon:"Schedule soon",monitor:"Monitor it"};
+function show(r){
+  const a=r.assessment||{}, pro=r.routing&&r.routing.provider;
+  const wrap=document.createElement("div"); wrap.style.cssText="display:flex;flex-direction:column;gap:12px;width:100%";
+  wrap.innerHTML=`
+  <div class="meter ${esc(a.urgency)}"><p class="l">${esc(LV[a.urgency]||a.urgency)}</p><p>${esc(a.urgency_reason)}</p></div>
+  <div class="card pro">${pro ? `<h3>${esc(pro.name)} has your request</h3><p style="margin:0">${esc(pro.blurb||"")} ${pro.response?esc(pro.response)+".":""}</p>`
+     : `<h3>Your request is in</h3><p style="margin:0">We're matching you with a certified restoration company near ${esc(S.zip)}. Expect a call soon.</p>`}
+     ${r.leadId?`<p class="fine" style="margin:8px 0 0">Request ${esc(r.leadId)}</p>`:""}</div>
+  ${a.headline?`<div class="card"><h3>What's probably going on</h3><p style="margin:0 0 6px">${esc(a.headline)}</p>${(a.likely_causes||[]).length?"<ul>"+a.likely_causes.map(c=>`<li>${esc(c.cause)} (${esc(c.likelihood)} likelihood)</li>`).join("")+"</ul>":""}</div>`:""}
+  ${(a.do_now||[]).length?`<div class="card"><h3>Do this now</h3><ol>${a.do_now.map(x=>`<li>${esc(x)}</li>`).join("")}</ol></div>`:""}
+  ${(a.avoid||[]).length?`<div class="card"><h3>Avoid</h3><ul>${a.avoid.map(x=>`<li>${esc(x)}</li>`).join("")}</ul></div>`:""}
+  ${a.cost_high?`<div class="card"><h3>Typical professional cost</h3><p class="cost">${money(a.cost_low)} – ${money(a.cost_high)}</p><p class="fine" style="font-size:14px">${esc(a.cost_note)}</p></div>`:""}
+  ${a.insurance_note?`<div class="card"><h3>Insurance</h3><p style="margin:0">${esc(a.insurance_note)}</p></div>`:""}
+  <p class="fine">This is general guidance based on what you shared, not a professional inspection. Costs vary with the actual scope found on site.</p>`;
+  chat.appendChild(wrap); wrap.scrollIntoView({behavior:"smooth"});
+  opts(["Ask a follow-up question","Start over"], v=>{ if(v==="Start over") return location.reload(); followUp(r); });
+}
+function followUp(r){
+  ask("What would you like to know?","Your question…", async q=>{
+    if(!CFG.API_BASE){ bot("Follow-up questions work once the AI service is connected. A local pro will also be able to answer this when they call."); return followUp(r); }
+    const w=bot('<span class="thinking">Thinking…</span>');
+    try{ const x=await fetch(CFG.API_BASE.replace(/\/$/,"")+"/api/followup",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({leadId:r.leadId,damageType:S.type,answers:S.answers,description:S.description,assessment:r.assessment,question:q})}).then(x=>x.json());
+      w.innerHTML=esc(x.answer||"I couldn't answer that. Your local pro can help when they call.");
+    }catch(e){ w.textContent="That didn't go through. Try again in a moment."; }
+    followUp(r);
   });
+}
 })();
