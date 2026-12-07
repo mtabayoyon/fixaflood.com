@@ -80,3 +80,97 @@
     });
   });
 })();
+
+/* Territory map: filters, state focus, tooltip, claim -> application form */
+(function () {
+  var map = document.getElementById("tmap");
+  if (!map) return;
+  var tip = document.getElementById("tmap-tip"), list = document.getElementById("tmap-list");
+  var stateSel = document.getElementById("tmap-state");
+  var sel = null;
+  function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+  function claim(tid) {
+    var s = document.querySelector('form[data-form="territory"] select[name="territories"]');
+    if (s) {
+      Array.prototype.forEach.call(s.options, function (o) { if (o.value === tid && !o.disabled) o.selected = true; });
+      s.dispatchEvent(new Event("change"));
+    }
+    var f = document.getElementById("get-help");
+    if (f) f.scrollIntoView({ behavior: "smooth", block: "start" });
+    var c = document.querySelector('form[data-form="territory"] [name="company"]');
+    if (c) setTimeout(function () { c.focus({ preventScroll: true }); }, 600);
+  }
+  function hide() { tip.hidden = true; if (sel) sel.classList.remove("sel"); sel = null; }
+  function show(g) {
+    if (sel) sel.classList.remove("sel");
+    sel = g; g.classList.add("sel");
+    var d = g.dataset, open = g.classList.contains("open");
+    var c = g.querySelector(".dot").getBoundingClientRect(), box = map.getBoundingClientRect();
+    var x = c.left + c.width / 2 - box.left, y = c.top + c.height / 2 - box.top;
+    tip.innerHTML = '<button type="button" class="x" aria-label="Close">&times;</button><h4>' + esc(d.city) + ", " + esc(d.st) + "</h4><p>" + esc(d.size) +
+      ' &middot; <span class="st ' + (open ? "open" : "taken") + '">' + (open ? "Open" : "Taken") + "</span></p>" +
+      (open ? '<button type="button" class="btn btn-primary" data-claim="' + esc(d.tid) + '">Claim this territory</button>' : '<p style="margin:0">Join the waitlist through the application form.</p>');
+    tip.hidden = false;
+    tip.style.transform = "translateX(-50%)";
+    var tw = tip.offsetWidth, th = tip.offsetHeight, H = map.clientHeight, W = map.clientWidth;
+    var top = y - th - 14;                       // prefer above the dot
+    if (top < 4) top = y + 14;                   // else below it
+    if (top + th > H - 4) top = Math.max(4, H - th - 4);  // else keep inside the map
+    tip.style.left = Math.max(tw / 2 + 6, Math.min(W - tw / 2 - 6, x)) + "px";
+    tip.style.top = top + "px";
+  }
+  map.addEventListener("click", function (e) {
+    var b = e.target.closest("[data-claim]");
+    if (b) { claim(b.getAttribute("data-claim")); return; }
+    if (e.target.closest(".x")) { hide(); return; }
+    var g = e.target.closest(".mdot");
+    if (g) show(g); else if (!e.target.closest(".tmap-tip")) hide();
+  });
+  map.addEventListener("keydown", function (e) {
+    var g = e.target.closest(".mdot");
+    if (g && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); show(g); }
+    if (e.key === "Escape") hide();
+  });
+  document.querySelectorAll("[data-filter]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      document.querySelectorAll("[data-filter]").forEach(function (x) { x.classList.toggle("on", x === b); });
+      map.classList.toggle("f-open", b.getAttribute("data-filter") === "open");
+      hide();
+    });
+  });
+  stateSel.addEventListener("change", function () {
+    var st = stateSel.value; hide();
+    var dots = map.querySelectorAll(".mdot");
+    Array.prototype.forEach.call(dots, function (g) { g.classList.toggle("dim", !!st && g.dataset.st !== st); });
+    zoomTo(st ? Array.prototype.filter.call(dots, function (g) { return g.dataset.st === st; }) : null);
+    if (!st) { list.hidden = true; return; }
+    var chips = Array.prototype.filter.call(dots, function (g) { return g.dataset.st === st; }).map(function (g) {
+      var open = g.classList.contains("open");
+      return '<span class="tchip ' + (open ? "open" : "taken") + '" data-pick="' + esc(g.dataset.tid) + '">' + esc(g.dataset.city) + "<i>" + (open ? "Open" : "Taken") + "</i></span>";
+    }).join("");
+    list.innerHTML = "<h3>" + esc(stateSel.options[stateSel.selectedIndex].text) + "</h3><div>" + chips + "</div>";
+    list.hidden = false;
+  });
+  list.addEventListener("click", function (e) {
+    var c = e.target.closest("[data-pick]");
+    if (!c) return;
+    var g = map.querySelector('.mdot[data-tid="' + c.getAttribute("data-pick") + '"]');
+    if (g) { map.scrollIntoView({ behavior: "smooth", block: "center" }); show(g); }
+  });
+  var zoomEl = document.getElementById("tmap-zoom"), zoomSet = null;
+  function zoomTo(set) {
+    zoomSet = set;
+    if (!set || !set.length) { zoomEl.style.transform = ""; return; }
+    var x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+    set.forEach(function (g) { var c = g.querySelector(".dot"), x = +c.getAttribute("cx"), y = +c.getAttribute("cy");
+      x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); });
+    var pad = 60, w = Math.max(x1 - x0 + pad * 2, 160), h = Math.max(y1 - y0 + pad * 2, 100);
+    var s = Math.min(975 / w, 610 / h, 6), cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+    var W = map.clientWidth, k = W / 975, H = map.clientHeight;
+    var tx = W / 2 - cx * k * s, ty = H / 2 - cy * k * s;
+    tx = Math.min(0, Math.max(W - W * s, tx)); ty = Math.min(0, Math.max(H - H * s, ty));
+    zoomEl.style.transform = "translate(" + tx + "px," + ty + "px) scale(" + s + ")";
+  }
+  map.addEventListener("transitionend", function () { if (sel) show(sel); });
+  window.addEventListener("resize", function () { hide(); if (zoomSet) zoomTo(zoomSet); });
+})();
