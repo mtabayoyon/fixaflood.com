@@ -200,3 +200,6 @@ function followUp(r){
   });
 }
 })();
+
+/* FAF_TYPE_PARAM: preselect damage type from ?type= (links from city/state pages) */
+(function(){try{var t=new URLSearchParams(location.search).get("type");var b=t&&document.querySelector('#types button[data-t="'+t+'"]');if(b)b.click();}catch(e){}})();
