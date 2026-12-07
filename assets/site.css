@@ -107,3 +107,4 @@ footer h4{color:#fff;margin:0 0 12px}footer a{display:block;color:#9fb3c8;text-d
 .apply-sec .two{align-items:start}
 
 .mdot.city .dot{fill:#0e8fae}.tmap-legend.find .lsize svg circle{fill:#0e8fae}.tmap-tip a.btn{text-decoration:none;color:#fff}a.tchip{text-decoration:none;color:inherit}
+.smap{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:28px}.smap-col a{display:block;padding:3px 0;color:var(--aqua-d);text-decoration:none}.smap-col a:hover{text-decoration:underline}.smap-col h2{font-size:1.2rem}

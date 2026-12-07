@@ -1,0 +1,83 @@
+# FixAFlood
+
+> FixAFlood.com is a 24/7 nationwide referral service for water damage, fire and mold damage. Property owners describe their damage to a free AI assessment (urgency, what to do now, typical costs) and are connected with the one licensed, independently owned restoration company that serves their area. FixAFlood is operated by Allied Restoration Network and does not perform restoration work itself.
+
+Key facts:
+- 24/7 emergency line: (415) 529-5632
+- Coverage: 349 metro areas in all 50 US states
+- Each metro is licensed to one exclusive restoration company; requests are never sold to multiple contractors
+- Free for property owners; the restoration company bills its own work, often directly to insurance
+- Partner standards: state contractor license where required, liability and workers' comp insurance, IICRC-trained technicians, 24/7 dispatch
+
+## Main pages
+- [Free damage assessment](https://fixaflood.com/): AI triage for water, fire and mold damage
+- [Locations](https://fixaflood.com/water-damage/): every state and city served
+- [Services](https://fixaflood.com/services/): water damage restoration, flood cleanup, burst pipes, sewage backup, basement flooding, mold remediation, storm damage, water extraction
+- [How it works](https://fixaflood.com/how-it-works/)
+- [FAQ](https://fixaflood.com/faq/)
+- [Water damage tips: the first 24 hours](https://fixaflood.com/resources/water-damage-tips/)
+- [Territories for restoration contractors](https://fixaflood.com/territories/)
+
+## Services
+- [Water Damage Restoration](https://fixaflood.com/services/water-damage-restoration/): Full mitigation and repair after leaks, bursts and floods.
+- [Flood Cleanup](https://fixaflood.com/services/flood-cleanup/): Rising-water, storm and groundwater flood response.
+- [Burst & Frozen Pipe Water Damage](https://fixaflood.com/services/burst-pipe-repair/): Fast response when a supply line fails.
+- [Sewage Backup Cleanup](https://fixaflood.com/services/sewage-cleanup/): Safe removal and sanitizing of Category 3 water.
+- [Basement Flooding](https://fixaflood.com/services/basement-flooding/): Pump-out, drying and cleanup for flooded lower levels.
+- [Mold Remediation](https://fixaflood.com/services/mold-remediation/): Containment and removal when water damage leads to mold.
+- [Storm Damage Restoration](https://fixaflood.com/services/storm-damage/): Roof tarping, board-up and water removal after storms.
+- [Emergency Water Extraction](https://fixaflood.com/services/water-extraction/): Remove standing water from carpet, floors and structure.
+
+## States
+- [Alabama](https://fixaflood.com/water-damage/alabama/)
+- [Alaska](https://fixaflood.com/water-damage/alaska/)
+- [Arizona](https://fixaflood.com/water-damage/arizona/)
+- [Arkansas](https://fixaflood.com/water-damage/arkansas/)
+- [California](https://fixaflood.com/water-damage/california/)
+- [Colorado](https://fixaflood.com/water-damage/colorado/)
+- [Connecticut](https://fixaflood.com/water-damage/connecticut/)
+- [Delaware](https://fixaflood.com/water-damage/delaware/)
+- [Florida](https://fixaflood.com/water-damage/florida/)
+- [Georgia](https://fixaflood.com/water-damage/georgia/)
+- [Hawaii](https://fixaflood.com/water-damage/hawaii/)
+- [Idaho](https://fixaflood.com/water-damage/idaho/)
+- [Illinois](https://fixaflood.com/water-damage/illinois/)
+- [Indiana](https://fixaflood.com/water-damage/indiana/)
+- [Iowa](https://fixaflood.com/water-damage/iowa/)
+- [Kansas](https://fixaflood.com/water-damage/kansas/)
+- [Kentucky](https://fixaflood.com/water-damage/kentucky/)
+- [Louisiana](https://fixaflood.com/water-damage/louisiana/)
+- [Maine](https://fixaflood.com/water-damage/maine/)
+- [Maryland](https://fixaflood.com/water-damage/maryland/)
+- [Massachusetts](https://fixaflood.com/water-damage/massachusetts/)
+- [Michigan](https://fixaflood.com/water-damage/michigan/)
+- [Minnesota](https://fixaflood.com/water-damage/minnesota/)
+- [Mississippi](https://fixaflood.com/water-damage/mississippi/)
+- [Missouri](https://fixaflood.com/water-damage/missouri/)
+- [Montana](https://fixaflood.com/water-damage/montana/)
+- [Nebraska](https://fixaflood.com/water-damage/nebraska/)
+- [Nevada](https://fixaflood.com/water-damage/nevada/)
+- [New Hampshire](https://fixaflood.com/water-damage/new-hampshire/)
+- [New Jersey](https://fixaflood.com/water-damage/new-jersey/)
+- [New Mexico](https://fixaflood.com/water-damage/new-mexico/)
+- [New York](https://fixaflood.com/water-damage/new-york/)
+- [North Carolina](https://fixaflood.com/water-damage/north-carolina/)
+- [North Dakota](https://fixaflood.com/water-damage/north-dakota/)
+- [Ohio](https://fixaflood.com/water-damage/ohio/)
+- [Oklahoma](https://fixaflood.com/water-damage/oklahoma/)
+- [Oregon](https://fixaflood.com/water-damage/oregon/)
+- [Pennsylvania](https://fixaflood.com/water-damage/pennsylvania/)
+- [Rhode Island](https://fixaflood.com/water-damage/rhode-island/)
+- [South Carolina](https://fixaflood.com/water-damage/south-carolina/)
+- [South Dakota](https://fixaflood.com/water-damage/south-dakota/)
+- [Tennessee](https://fixaflood.com/water-damage/tennessee/)
+- [Texas](https://fixaflood.com/water-damage/texas/)
+- [Utah](https://fixaflood.com/water-damage/utah/)
+- [Vermont](https://fixaflood.com/water-damage/vermont/)
+- [Virginia](https://fixaflood.com/water-damage/virginia/)
+- [Washington](https://fixaflood.com/water-damage/washington/)
+- [West Virginia](https://fixaflood.com/water-damage/west-virginia/)
+- [Wisconsin](https://fixaflood.com/water-damage/wisconsin/)
+- [Wyoming](https://fixaflood.com/water-damage/wyoming/)
+
+Full page list: https://fixaflood.com/sitemap.xml
