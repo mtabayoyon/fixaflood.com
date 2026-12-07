@@ -107,6 +107,10 @@
     var d = g.dataset, open = g.classList.contains("open");
     var c = g.querySelector(".dot").getBoundingClientRect(), box = map.getBoundingClientRect();
     var x = c.left + c.width / 2 - box.left, y = c.top + c.height / 2 - box.top;
+    if (map.getAttribute("data-mode") === "find") {
+      tip.innerHTML = '<button type="button" class="x" aria-label="Close">&times;</button><h4>' + esc(d.city) + ", " + esc(d.st) + "</h4><p>24/7 water damage help</p>" +
+        '<a class="btn btn-primary" href="' + esc(d.href) + '">See ' + esc(d.city) + " page</a>";
+    } else
     tip.innerHTML = '<button type="button" class="x" aria-label="Close">&times;</button><h4>' + esc(d.city) + ", " + esc(d.st) + "</h4><p>" + esc(d.size) +
       ' &middot; <span class="st ' + (open ? "open" : "taken") + '">' + (open ? "Open" : "Taken") + "</span></p>" +
       (open ? '<button type="button" class="btn btn-primary" data-claim="' + esc(d.tid) + '">Claim this territory</button>' : '<p style="margin:0">Join the waitlist through the application form.</p>');
@@ -146,7 +150,9 @@
     Array.prototype.forEach.call(map.querySelectorAll(".mdot,.mhit"), function (g) { g.classList.toggle("dim", !!st && g.getAttribute("data-st") !== st); });
     zoomTo(st ? Array.prototype.filter.call(dots, function (g) { return g.dataset.st === st; }) : null);
     if (!st) { list.hidden = true; return; }
+    var findMode = map.getAttribute("data-mode") === "find";
     var chips = Array.prototype.filter.call(dots, function (g) { return g.dataset.st === st; }).map(function (g) {
+      if (findMode) return '<a class="tchip open" href="' + esc(g.dataset.href) + '">' + esc(g.dataset.city) + "<i>View page</i></a>";
       var open = g.classList.contains("open");
       return '<span class="tchip ' + (open ? "open" : "taken") + '" data-pick="' + esc(g.dataset.tid) + '">' + esc(g.dataset.city) + "<i>" + (open ? "Open" : "Taken") + "</i></span>";
     }).join("");

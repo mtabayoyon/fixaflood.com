@@ -105,3 +105,5 @@ footer h4{color:#fff;margin:0 0 12px}footer a{display:block;color:#9fb3c8;text-d
 @media(max-width:560px){.tmap-tip{min-width:180px;font-size:.85rem}.tmap-stats b{font-size:1.3rem}}
 .narrow-hero{max-width:760px}.hero.partner{padding:48px 0 52px}
 .apply-sec .two{align-items:start}
+
+.mdot.city .dot{fill:#0e8fae}.tmap-legend.find .lsize svg circle{fill:#0e8fae}.tmap-tip a.btn{text-decoration:none;color:#fff}a.tchip{text-decoration:none;color:inherit}
