@@ -91,10 +91,10 @@ footer h4{color:#fff;margin:0 0 12px}footer a{display:block;color:#9fb3c8;text-d
 .tmap-state{font-weight:600;font-size:.9rem;color:var(--navy);display:flex;gap:8px;align-items:center}.tmap-state select{font:inherit;padding:8px 10px;border:1.5px solid var(--line);border-radius:10px;background:#fff}
 .tmap{position:relative;background:#f6f9fc;border:1px solid var(--line);border-radius:var(--r);overflow:hidden;aspect-ratio:975/610}
 .tmap-zoom{position:absolute;inset:0;transform-origin:0 0;transition:transform .45s ease}.tmap img,.tmap-dots{position:absolute;inset:0;width:100%;height:100%}
-.mdot{cursor:pointer;outline:none}.mdot .hit{fill:transparent}.mdot .dot{stroke:#fff;stroke-width:1.2;transition:r .15s}
+.mdot,.mhit{cursor:pointer;outline:none}.mhit{fill:transparent}.mdot .dot{stroke:#fff;stroke-width:1.2;transition:r .15s}
 .mdot.open .dot{fill:#14a35f}.mdot.taken .dot{fill:#9aa6b6}
 .mdot:hover .dot,.mdot:focus .dot,.mdot.sel .dot{stroke:var(--navy);stroke-width:2.4}
-.tmap.f-open .mdot.taken{display:none}.tmap .mdot.dim{opacity:.18}
+.tmap.f-open .mdot.taken,.tmap.f-open .mhit.taken{display:none}.tmap .mdot.dim{opacity:.18}.tmap .mhit.dim{display:none}
 .tmap-tip{position:absolute;z-index:3;background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 30px rgba(0,38,77,.18);padding:12px 14px;min-width:200px;max-width:240px;font-size:.9rem}
 .tmap-tip h4{margin:0 0 2px;color:var(--navy);font-size:1.02rem}.tmap-tip p{margin:0 0 8px;color:var(--muted)}.tmap-tip .st{font-weight:700}.tmap-tip .st.open{color:#0f7b47}.tmap-tip .st.taken{color:#6b7787}
 .tmap-tip .btn{padding:8px 14px;font-size:.88rem;width:100%}.tmap-tip .x{position:absolute;top:4px;right:8px;border:0;background:none;font-size:1.2rem;color:var(--muted);cursor:pointer}
@@ -103,3 +103,5 @@ footer h4{color:#fff;margin:0 0 12px}footer a{display:block;color:#9fb3c8;text-d
 .lsize{display:inline-flex;align-items:center;gap:4px}.lsize svg circle{fill:#14a35f;opacity:.7}
 .tmap-list{margin-top:16px;padding:16px;border:1px solid var(--line);border-radius:var(--r);background:#fff}.tmap-list h3{margin:0 0 10px}.tmap-list .tchip{cursor:pointer}
 @media(max-width:560px){.tmap-tip{min-width:180px;font-size:.85rem}.tmap-stats b{font-size:1.3rem}}
+.narrow-hero{max-width:760px}.hero.partner{padding:48px 0 52px}
+.apply-sec .two{align-items:start}

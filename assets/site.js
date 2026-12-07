@@ -124,6 +124,8 @@
     if (b) { claim(b.getAttribute("data-claim")); return; }
     if (e.target.closest(".x")) { hide(); return; }
     var g = e.target.closest(".mdot");
+    var h = e.target.closest(".mhit");
+    if (!g && h) g = map.querySelector('.mdot[data-tid="' + h.getAttribute("data-tid") + '"]');
     if (g) show(g); else if (!e.target.closest(".tmap-tip")) hide();
   });
   map.addEventListener("keydown", function (e) {
@@ -141,7 +143,7 @@
   stateSel.addEventListener("change", function () {
     var st = stateSel.value; hide();
     var dots = map.querySelectorAll(".mdot");
-    Array.prototype.forEach.call(dots, function (g) { g.classList.toggle("dim", !!st && g.dataset.st !== st); });
+    Array.prototype.forEach.call(map.querySelectorAll(".mdot,.mhit"), function (g) { g.classList.toggle("dim", !!st && g.getAttribute("data-st") !== st); });
     zoomTo(st ? Array.prototype.filter.call(dots, function (g) { return g.dataset.st === st; }) : null);
     if (!st) { list.hidden = true; return; }
     var chips = Array.prototype.filter.call(dots, function (g) { return g.dataset.st === st; }).map(function (g) {
