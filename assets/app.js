@@ -141,6 +141,7 @@ async function run(contact){
   const wait=bot('<span class="thinking">Reviewing your situation. This usually takes 20–40 seconds…</span>');
   const payload={ damageType:S.type, answers:S.answers, description:S.description, zip:S.zip, contact, photos:S.photos, frames:S.frames, page:location.href };
   payload.videoKey=await uploadVideo();
+  sendLead(payload);
   let res;
   try{
     if(!CFG.API_BASE) throw new Error("demo");
@@ -151,6 +152,12 @@ async function run(contact){
     res=await demo(payload);
   }
   wait.remove(); show(res);
+}
+
+// Every lead is also posted to the Google Sheet lead catcher (backup log + email routing)
+function sendLead(p){
+  if(!CFG.LEAD_URL) return;
+  try{ fetch(CFG.LEAD_URL,{method:"POST",mode:"no-cors",keepalive:false,headers:{"content-type":"text/plain;charset=utf-8"},body:JSON.stringify(p)}).catch(()=>{}); }catch(e){}
 }
 
 // Demo mode: routing from data files + rule-based assessment
@@ -168,7 +175,7 @@ async function demo(p){
     mold:["Fix or stop any water source.","Keep the door to the affected area closed.","Don't disturb or scrub large areas of mold.","Run a dehumidifier if you have one."]}[p.damageType];
   console.log("[FixAFlood demo] lead payload", p);
   return { demo:true, routing, assessment:{ urgency, urgency_reason: urgency==="emergency" ? "There's an active safety or damage risk, so act right away." : "Damage and mold risk grow with time, so don't wait too long.",
-    headline:"Here's a basic assessment. Connect a worker API for a full AI assessment.", do_now:steps, avoid:[], likely_causes:[], cost_low:0, cost_high:0 } };
+    headline:"Here's a quick assessment based on your answers. A certified restoration pro will follow up with a full evaluation.", do_now:steps, avoid:[], likely_causes:[], cost_low:0, cost_high:0 } };
 }
 
 const LV={emergency:"Emergency: act now",urgent:"Urgent: within 24 hours",soon:"Schedule soon",monitor:"Monitor it"};
@@ -179,7 +186,7 @@ function show(r){
   <div class="meter ${esc(a.urgency)}"><p class="l">${esc(LV[a.urgency]||a.urgency)}</p><p>${esc(a.urgency_reason)}</p></div>
   <div class="card pro">${pro ? `<h3>${esc(pro.name)} has your request</h3><p style="margin:0">${esc(pro.blurb||"")} ${pro.response?esc(pro.response)+".":""}</p>`
      : `<h3>Your request is in</h3><p style="margin:0">We're matching you with a certified restoration company near ${esc(S.zip)}. Expect a call soon.</p>`}
-     ${r.leadId?`<p class="fine" style="margin:8px 0 0">Request ${esc(r.leadId)}</p>`:""}</div>
+     ${r.leadId?`<p class="fine" style="margin:8px 0 0">Request ${esc(r.leadId)}</p>`:""}${CFG.PHONE?`<p class="fine" style="margin:8px 0 0">Water coming in right now? Call <a href="tel:+1${CFG.PHONE.replace(/\D/g,"")}">${esc(CFG.PHONE)}</a></p>`:""}</div>
   ${a.headline?`<div class="card"><h3>What's probably going on</h3><p style="margin:0 0 6px">${esc(a.headline)}</p>${(a.likely_causes||[]).length?"<ul>"+a.likely_causes.map(c=>`<li>${esc(c.cause)} (${esc(c.likelihood)} likelihood)</li>`).join("")+"</ul>":""}</div>`:""}
   ${(a.do_now||[]).length?`<div class="card"><h3>Do this now</h3><ol>${a.do_now.map(x=>`<li>${esc(x)}</li>`).join("")}</ol></div>`:""}
   ${(a.avoid||[]).length?`<div class="card"><h3>Avoid</h3><ul>${a.avoid.map(x=>`<li>${esc(x)}</li>`).join("")}</ul></div>`:""}

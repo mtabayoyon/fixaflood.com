@@ -40,6 +40,18 @@
       Object.assign(data, attr, { form: kind, page_url: location.href, landing_page: landing, referrer: document.referrer, submitted_at: new Date().toISOString() });
       var url = kind === "territory" ? window.FAF.territory : window.FAF.lead;
       btn.disabled = true; btn.textContent = "Sending...";
+      var sheet = window.FAF_CONFIG && window.FAF_CONFIG.LEAD_URL;
+      if (sheet) {
+        // Google Sheet lead catcher (logs + emails). no-cors: response is opaque, so treat send as success.
+        fetch(sheet, { method: "POST", mode: "no-cors", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify(data) })
+          .then(function () {
+            f.classList.add("done"); msg.className = "form-msg ok";
+            msg.textContent = kind === "territory" ? "Application received. We'll be in touch within one business day." : "Got it. A local restoration specialist will call you shortly.";
+            track(kind === "territory" ? "territory_application" : "generate_lead", {});
+          })
+          .catch(function () { btn.disabled = false; btn.textContent = "Try Again"; msg.className = "form-msg err"; msg.textContent = "Something went wrong. Please email " + (window.FAF.email || "us") + "."; });
+        return;
+      }
       if (!url || /YOUR-DOMAIN/.test(url)) {
         // Webhook not configured yet: hand off to email so nothing is lost
         var body = Object.keys(data).filter(function (k) { return data[k] !== "" && k !== "company_website"; })
