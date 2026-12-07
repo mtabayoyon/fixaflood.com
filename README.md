@@ -80,3 +80,6 @@ data/metros.json              Public metro list for the SEO pages (app routing s
 ```
 `index.html` accepts `?type=water|fire|mold` to start the assistant on that damage type.
 Old WordPress URLs (`/carpetcleaning/`, `/water-damage-faq/`, etc.) redirect to the new pages.
+
+## Photos
+`assets/photos/` holds real Allied Restoration Company job photos (from the sffloodrepair site), cropped to 3:2, WebP at 1200px and 600px (`-sm`), with all EXIF/GPS data stripped. Every photo is captioned as Allied's work so nothing implies a local crew in other markets. Swap in each licensee's own photos as territories are sold.
