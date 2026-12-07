@@ -3,7 +3,7 @@
 // LEAD_URL: the Google Apps Script web app URL (ends in /exec). Every lead and contractor application is sent there.
 window.FAF_CONFIG = { API_BASE: "",
   LEAD_URL: "https://script.google.com/macros/s/AKfycbxVK8fnJNx5ah4v0lWeW2t4twVyOaCbAQEYpe1SjLWML3QeA1JmbVIMvLN9IvRFxN9r3w/exec",
-  PHONE: "(415) 529-5632",
+  PHONE: "(855) 349-2356",
   MAX_PHOTOS: 6,
   MAX_VIDEO_MB: 100,
   VIDEO_FRAMES: 6
