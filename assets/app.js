@@ -186,7 +186,7 @@ function show(r){
   <div class="meter ${esc(a.urgency)}"><p class="l">${esc(LV[a.urgency]||a.urgency)}</p><p>${esc(a.urgency_reason)}</p></div>
   <div class="card pro">${pro ? `<h3>${esc(pro.name)} has your request</h3><p style="margin:0">${esc(pro.blurb||"")} ${pro.response?esc(pro.response)+".":""}</p>`
      : `<h3>Your request is in</h3><p style="margin:0">We're matching you with a certified restoration company near ${esc(S.zip)}. Expect a call soon.</p>`}
-     ${r.leadId?`<p class="fine" style="margin:8px 0 0">Request ${esc(r.leadId)}</p>`:""}${CFG.PHONE?`<p class="fine" style="margin:8px 0 0">Water coming in right now? Call <a href="tel:+1${CFG.PHONE.replace(/\D/g,"")}">${esc(CFG.PHONE)}</a></p>`:""}</div>
+     ${r.leadId?`<p class="fine" style="margin:8px 0 0">Request ${esc(r.leadId)}</p>`:""}${CFG.PHONE?`<p class="fine" style="margin:8px 0 0">Water coming in right now? Call <a href="tel:+1${CFG.PHONE.replace(/\D/g,"")}">${CFG.VANITY?esc(CFG.VANITY)+" ("+esc(CFG.PHONE.replace(/[()]/g,"").replace(" ","-"))+")":esc(CFG.PHONE)}</a></p>`:""}</div>
   ${a.headline?`<div class="card"><h3>What's probably going on</h3><p style="margin:0 0 6px">${esc(a.headline)}</p>${(a.likely_causes||[]).length?"<ul>"+a.likely_causes.map(c=>`<li>${esc(c.cause)} (${esc(c.likelihood)} likelihood)</li>`).join("")+"</ul>":""}</div>`:""}
   ${(a.do_now||[]).length?`<div class="card"><h3>Do this now</h3><ol>${a.do_now.map(x=>`<li>${esc(x)}</li>`).join("")}</ol></div>`:""}
   ${(a.avoid||[]).length?`<div class="card"><h3>Avoid</h3><ul>${a.avoid.map(x=>`<li>${esc(x)}</li>`).join("")}</ul></div>`:""}
