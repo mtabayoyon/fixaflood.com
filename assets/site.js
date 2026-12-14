@@ -50,6 +50,16 @@
               : kind === "claim" ? "Claim received. We'll verify your details and mark your listing Verified, usually within 2 business days."
               : "Got it. A local restoration specialist will call you shortly.";
             track(kind === "territory" ? "territory_application" : "generate_lead", {});
+            if (kind === "listing") {
+              msg.textContent = "Listing received. We'll review it and publish it within 2 business days.";
+              if (data.plan === "exclusive") {
+                msg.textContent = "Listing received. Opening secure checkout for your city...";
+                fetch(sheet + "?action=checkout&format=json&city=" + encodeURIComponent(data.city) + "&st=" + encodeURIComponent(data.st) + "&company=" + encodeURIComponent(data.company))
+                  .then(function (r) { return r.json(); })
+                  .then(function (j) { if (j.url) location.href = j.url; else msg.textContent = "Listing received. " + (j.error || "Checkout isn't available right now; we'll email you."); })
+                  .catch(function () { msg.textContent = "Listing received. Checkout isn't available right now; we'll email you."; });
+              }
+            }
           })
           .catch(function () { btn.disabled = false; btn.textContent = "Try Again"; msg.className = "form-msg err"; msg.textContent = "Something went wrong. Please email " + (window.FAF.email || "us") + "."; });
         return;

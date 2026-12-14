@@ -144,3 +144,8 @@ footer h4{color:#fff;margin:0 0 12px}footer a{display:block;color:#9fb3c8;text-d
 .dlist.locked .dcontact a[href^="tel:"],.dlist.locked .dcontact a[target],.dlist.locked .dclaim{display:none}
 .dmarkets{list-style:none;padding:0}.dmarkets li{padding:12px 0;border-bottom:1px solid var(--line)}
 .dfacts{padding-left:18px;line-height:1.8}
+.dstate{border:0!important;padding:6px 0 14px!important}.dstate h2{font-size:1.25rem;margin:10px 0 8px}.dstate div{display:flex;flex-wrap:wrap;gap:8px}
+.checks{display:flex;flex-wrap:wrap;gap:6px 14px;margin:4px 0 12px}.checks label{display:flex;gap:6px;align-items:center;font-weight:500}
+fieldset.plan{border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin:16px 0}fieldset.plan legend{font-weight:700;padding:0 6px}fieldset.plan label{display:flex;gap:8px;align-items:flex-start;font-weight:400;margin:8px 0}
+.steps-sm{padding-left:18px;line-height:1.6}.dadd{margin:4px 0 12px}
+.lead-form .checks label,.lead-form fieldset.plan label{display:inline-flex;width:auto;margin:0;font-size:.95rem}.lead-form .checks input,.lead-form fieldset.plan input{width:auto!important;min-height:0;margin:3px 0 0;padding:0;flex:none}.lead-form fieldset.plan label{display:flex;margin:8px 0}
