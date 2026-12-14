@@ -118,3 +118,10 @@ footer h4{color:#fff;margin:0 0 12px}footer a{display:block;color:#9fb3c8;text-d
 @media(max-width:560px){.brand-city{font-size:.85rem;margin-left:6px;padding:2px 6px}}
 .nw{white-space:nowrap}
 .btn .pd{text-align:center}
+
+.tmap-tip .tprice{margin:0 0 10px}.tmap-tip .tprice b{font-size:1.25rem;color:var(--navy)}
+.tmap-tip .btn-call{display:flex;width:100%}
+.linkbtn{background:none;border:0;padding:8px 0 0;color:var(--navy);text-decoration:underline;cursor:pointer;font:inherit;font-size:.92rem;display:block;margin:0 auto}
+.ptable{width:100%;border-collapse:collapse;margin:8px 0}.ptable th,.ptable td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);font-size:.95rem}.ptable th{font-size:.8rem;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+.tmap-tip .tmsg{margin:8px 0 0;font-size:.88rem;color:#b42318}
+.bigprice{margin:6px 0}.bigprice b{font-size:2.6rem;color:var(--navy)}

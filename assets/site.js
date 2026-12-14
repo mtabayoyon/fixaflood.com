@@ -100,6 +100,38 @@
     var c = document.querySelector('form[data-form="territory"] [name="company"]');
     if (c) setTimeout(function () { c.focus({ preventScroll: true }); }, 600);
   }
+  function buyUrl(tid) {
+    var base = (window.FAF_CONFIG || {}).LEAD_URL || "";
+    return base ? base + "?action=checkout&t=" + encodeURIComponent(tid) : "#get-help";
+  }
+  /* Live status: territories sold or in checkout since the last site update show as taken */
+  (function () {
+    var base = (window.FAF_CONFIG || {}).LEAD_URL;
+    if (!base || !window.fetch) return;
+    fetch(base + "?action=status").then(function (r) { return r.json(); }).then(function (j) {
+      [].concat(j.sold || [], j.pending || []).forEach(function (tid) {
+        Array.prototype.forEach.call(document.querySelectorAll('[data-tid="' + tid + '"]'), function (el) {
+          el.classList.remove("open"); el.classList.add("taken");
+          var i = el.querySelector("i"); if (i && el.classList.contains("tchip")) i.textContent = "Claimed";
+        });
+        var o = document.querySelector('form[data-form="territory"] option[value="' + tid + '"]'); if (o) o.disabled = true;
+      });
+    }).catch(function () {});
+  })();
+  function buy(a) {
+    var base = (window.FAF_CONFIG || {}).LEAD_URL;
+    if (!base || !window.fetch) { location.href = a.href; return; }
+    var label = a.textContent; a.textContent = "Opening secure checkout..."; a.setAttribute("aria-busy", "true");
+    fetch(base + "?action=checkout&format=json&t=" + encodeURIComponent(a.getAttribute("data-buy")))
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        if (j.url) { location.href = j.url; return; }
+        a.textContent = label; a.removeAttribute("aria-busy");
+        var m = document.createElement("p"); m.className = "tmsg"; m.textContent = j.error || "Checkout isn't available right now. Use Apply instead.";
+        a.parentNode.insertBefore(m, a.nextSibling);
+      })
+      .catch(function () { location.href = a.href; });
+  }
   function hide() { tip.hidden = true; if (sel) sel.classList.remove("sel"); sel = null; }
   function show(g) {
     if (sel) sel.classList.remove("sel");
@@ -113,7 +145,10 @@
     } else
     tip.innerHTML = '<button type="button" class="x" aria-label="Close">&times;</button><h4>' + esc(d.city) + ", " + esc(d.st) + "</h4><p>" + esc(d.size) +
       ' &middot; <span class="st ' + (open ? "open" : "taken") + '">' + (open ? "Open" : "Taken") + "</span></p>" +
-      (open ? '<button type="button" class="btn btn-primary" data-claim="' + esc(d.tid) + '">Claim this territory</button>' : '<p style="margin:0">Join the waitlist through the application form.</p>');
+      (open ? '<p class="tprice"><b>$' + Math.round(d.price / 12).toLocaleString("en-US") + '</b> / month &middot; billed yearly ($' + Number(d.price).toLocaleString("en-US") + ') &middot; every lead included</p>' +
+        '<a class="btn btn-call" data-buy="' + esc(d.tid) + '" href="' + esc(buyUrl(d.tid)) + '">Buy this territory</a>' +
+        '<button type="button" class="linkbtn" data-claim="' + esc(d.tid) + '">Apply instead</button>'
+        : '<p style="margin:0">Join the waitlist through the application form.</p>');
     tip.hidden = false;
     tip.style.transform = "translateX(-50%)";
     var tw = tip.offsetWidth, th = tip.offsetHeight, H = map.clientHeight, W = map.clientWidth;
@@ -124,6 +159,8 @@
     tip.style.top = top + "px";
   }
   map.addEventListener("click", function (e) {
+    var y = e.target.closest("[data-buy]");
+    if (y) { e.preventDefault(); buy(y); return; }
     var b = e.target.closest("[data-claim]");
     if (b) { claim(b.getAttribute("data-claim")); return; }
     if (e.target.closest(".x")) { hide(); return; }
