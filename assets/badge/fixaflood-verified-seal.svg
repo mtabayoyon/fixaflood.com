@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="140" height="140" viewBox="0 0 140 140" role="img" aria-label="FixAFlood Verified Pro">
+<defs><path id="t" d="M21 70A49 49 0 0 1 119 70"/><path id="b" d="M14 70A56 56 0 0 0 126 70"/></defs>
+<circle cx="70" cy="70" r="68" fill="#00264d"/><circle cx="70" cy="70" r="64" fill="none" stroke="#1fb5d6" stroke-width="1.5"/>
+<circle cx="70" cy="70" r="33" fill="#1fb5d6"/><path d="M56 70l10 10 19-20" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+<g font-family="Arial,Helvetica,sans-serif" font-weight="800" text-anchor="middle">
+<text font-size="12.5" letter-spacing="1" fill="#fff"><textPath href="#t" startOffset="50%">FIXAFLOOD VERIFIED</textPath></text>
+<text font-size="10" letter-spacing="1.2" fill="#cfe3f3"><textPath href="#b" startOffset="50%">WATER DAMAGE PRO</textPath></text></g>
+</svg>

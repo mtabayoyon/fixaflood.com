@@ -3,8 +3,12 @@
  * Receives every lead from fixaflood.com (AI assistant + contractor applications),
  * logs it to this Google Sheet, saves customer photos to Drive, and emails the right people.
  *
+ * Also sells territories: Stripe Checkout (one company per territory per year), live sold/open status for the
+ * website map, and lead routing to each paying licensee.
+ *
  * Setup: Google Sheet -> Extensions -> Apps Script -> paste this file -> Deploy -> New deployment
  *        -> Web app, Execute as: Me, Who has access: Anyone -> copy the /exec URL into assets/config.js (LEAD_URL).
+ * Stripe: Project Settings -> Script properties -> add STRIPE_SECRET_KEY (never put the key in this file).
  */
 
 // ===== EDIT THESE =====
@@ -15,21 +19,26 @@ const TERRITORIES = [
   { name: "SF Bay Area (Allied Restoration Company)", email: "dispatch@teamallied.co",
     zip3: ["940","941","943","944","945","946","947","948","949","950","951","954"] },
 ];
+const SITE = "https://fixaflood.com";
+const SALES_TAB = "Territory Sales";
 // ======================
 
 function doPost(e) {
   const d = JSON.parse(e.postData.contents || "{}");
+  if (d.object === "event" && d.type) return stripeEvent_(d);   // Stripe webhook
   if ((d.company_website || "").trim()) return ok_();            // honeypot = bot
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const id = "FAF-" + new Date().getTime().toString(36).toUpperCase();
   if (d.form === "territory") return territory_(ss, d, id);
+  if (d.form === "claim") return claim_(ss, d, id);
+  if (d.form === "listing") return listing_(ss, d, id);
   return lead_(ss, d, id);
 }
 
 function lead_(ss, d, id) {
   const c = d.contact || {};
   const zip = String(d.zip || "");
-  const t = TERRITORIES.find(x => x.zip3.indexOf(zip.slice(0, 3)) > -1);
+  const t = TERRITORIES.concat(soldRoutes_(ss)).find(x => x.zip3.indexOf(zip.slice(0, 3)) > -1);
   const photoLink = savePhotos_(id, (d.photos || []).concat(d.frames || []));
   const answers = Object.keys(d.answers || {}).map(k => k + ": " + d.answers[k]).join("\n");
   const row = {
@@ -64,7 +73,9 @@ function territory_(ss, d, id) {
 function append_(ss, tab, row) {
   const sh = ss.getSheetByName(tab) || ss.insertSheet(tab);
   if (sh.getLastRow() === 0) { sh.appendRow(Object.keys(row)); sh.setFrozenRows(1); }
-  const head = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0];
+  let head = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0];
+  const missing = Object.keys(row).filter(k => head.indexOf(k) < 0);   // new fields get their own column
+  if (missing.length) { sh.getRange(1, head.length + 1, 1, missing.length).setValues([missing]).setFontWeight("bold"); head = head.concat(missing); }
   sh.appendRow(head.map(h => row[h] !== undefined ? row[h] : ""));
 }
 
@@ -92,4 +103,480 @@ function ok_(id) {
 // Run once from the editor to approve permissions and send yourself a test email.
 function testSetup() {
   doPost({ postData: { contents: JSON.stringify({ damageType: "water", zip: "94110", contact: { firstName: "Test", lastName: "Lead", phone: "4155550100", email: "", consent: true }, description: "Setup test", page: "test" }) } });
+}
+
+
+// ================= Territory sales (Stripe) =================
+const H = ["Territory ID", "City", "State", "Tier", "Price per year", "Status", "Pending until", "Checkout session",
+  "Company", "Contact name", "Email", "Phone", "Paid on", "Renews on", "Stripe subscription", "Lead email", "ZIP3s",
+  "Listing ID", "Website", "Notes"];
+const CLAIMS_TAB = "Directory Claims";
+
+function doGet(e) {
+  const p = (e && e.parameter) || {};
+  if (p.action === "status") return json_(status_());
+  if (p.action === "checkout") {
+    let t = p.t;
+    if (!t && p.city && p.st) { try { t = ensureTerritory_(p.city, p.st); } catch (err) { return json_({ error: err.message }); } }
+    const r = checkout_(t, p.l);
+    if (p.format === "json") return json_(r);
+    const to = r.url || (SITE + "/territories/?unavailable=" + encodeURIComponent(p.t || ""));
+    return HtmlService.createHtmlOutput('<p style="font-family:sans-serif">' + (r.url ? "Opening secure checkout..." : (r.error || "Not available.")) +
+      ' <a href="' + to + '" target="_top">Continue</a></p><script>window.top.location.href=' + JSON.stringify(to) + '</script>');
+  }
+  if (p.action === "confirm") return json_(confirm_(p.session_id));
+  if (p.action === "unsub") return unsubscribe_(p.e, p.k);
+  return json_({ ok: true });
+}
+
+function json_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
+
+function sales_() {
+  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SALES_TAB);
+  if (!sh) throw new Error("Run setupTerritorySales first");
+  const v = sh.getDataRange().getValues(), head = v[0];
+  const col = {}; head.forEach((h, i) => col[h] = i);
+  return { sh: sh, v: v, col: col };
+}
+
+function rowOf_(S, tid) {
+  for (let i = 1; i < S.v.length; i++) if (S.v[i][S.col["Territory ID"]] === tid) return i;
+  return -1;
+}
+
+function set_(S, i, field, val) { S.sh.getRange(i + 1, S.col[field] + 1).setValue(val); S.v[i][S.col[field]] = val; }
+
+function isOpen_(S, i) {
+  const st = S.v[i][S.col["Status"]];
+  if (st === "Available") return true;
+  if (st === "Pending") { const u = S.v[i][S.col["Pending until"]]; return !u || new Date(u) < new Date(); }
+  return false;
+}
+
+function status_() {
+  const S = sales_(), sold = [], pending = [], partners = {}, house = [];
+  for (let i = 1; i < S.v.length; i++) {
+    const r = S.v[i], id = r[S.col["Territory ID"]], st = r[S.col["Status"]];
+    if (st === "Sold" || st === "Verifying") sold.push(id);
+    else if (st === "House") house.push(id);
+    else if (st === "Pending" && !isOpen_(S, i)) pending.push(id);
+    if (st === "Sold") partners[id] = { company: r[S.col["Company"]], phone: String(r[S.col["Phone"]] || ""),
+      website: String(r[S.col["Website"]] || ""), listing: String(r[S.col["Listing ID"]] || "") };
+  }
+  const verified = [], ch = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(CLAIMS_TAB);
+  if (ch && ch.getLastRow() > 1) {
+    const v = ch.getDataRange().getValues(), h = v[0];
+    v.slice(1).forEach(r => { if (r[h.indexOf("Status")] === "Verified" && r[h.indexOf("Listing ID")]) verified.push(r[h.indexOf("Listing ID")]); });
+  }
+  return { sold: sold, pending: pending, house: house, partners: partners, verified: verified };
+}
+
+function stripe_(method, path, payload) {
+  const key = PropertiesService.getScriptProperties().getProperty("STRIPE_SECRET_KEY");
+  if (!key) throw new Error("STRIPE_SECRET_KEY is not set in Script properties");
+  const opt = { method: method, headers: { Authorization: "Bearer " + key }, muteHttpExceptions: true };
+  if (payload) opt.payload = payload;
+  const r = UrlFetchApp.fetch("https://api.stripe.com/v1/" + path, opt);
+  const j = JSON.parse(r.getContentText());
+  if (r.getResponseCode() >= 300) throw new Error((j.error && j.error.message) || "Stripe error");
+  return j;
+}
+
+function checkout_(tid, listing) {
+  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    const S = sales_(), i = rowOf_(S, tid);
+    if (i < 0) return { error: "That territory wasn't found." };
+    if (!isOpen_(S, i)) return { error: "Sorry, that territory was just taken or is in checkout. Use Apply instead to join the waitlist." };
+    const r = S.v[i], name = r[S.col["City"]] + ", " + r[S.col["State"]], price = Number(r[S.col["Price per year"]]);
+    const expires = Math.floor(Date.now() / 1000) + 31 * 60;
+    const sess = stripe_("post", "checkout/sessions", {
+      "mode": "subscription",
+      "line_items[0][quantity]": "1",
+      "line_items[0][price_data][currency]": "usd",
+      "line_items[0][price_data][unit_amount]": String(Math.round(price * 100)),
+      "line_items[0][price_data][recurring][interval]": "year",
+      "line_items[0][price_data][product_data][name]": "FixAFlood exclusive territory: " + name,
+      "line_items[0][price_data][product_data][description]": "12-month exclusive license, every FixAFlood lead in this territory included. Renews yearly.",
+      "metadata[territory]": tid,
+      "metadata[listing]": String(listing || ""),
+      "subscription_data[metadata][territory]": tid,
+      "custom_fields[0][key]": "company", "custom_fields[0][label][type]": "custom",
+      "custom_fields[0][label][custom]": "Company name", "custom_fields[0][type]": "text",
+      "phone_number_collection[enabled]": "true",
+      "billing_address_collection": "required",
+      "allow_promotion_codes": "true",
+      "consent_collection[terms_of_service]": "required",
+      "expires_at": String(expires),
+      "success_url": SITE + "/territories/welcome/?t=" + encodeURIComponent(tid) + "&session_id={CHECKOUT_SESSION_ID}",
+      "cancel_url": SITE + "/territories/?canceled=" + encodeURIComponent(tid) + "#tmap",
+    });
+    set_(S, i, "Status", "Pending");
+    set_(S, i, "Pending until", new Date(expires * 1000));
+    set_(S, i, "Checkout session", sess.id);
+    return { url: sess.url };
+  } catch (err) {
+    return { error: "Checkout isn't available right now (" + err.message + "). Use Apply instead." };
+  } finally { lock.releaseLock(); }
+}
+
+function confirm_(sessionId) {
+  if (!sessionId || !/^cs_/.test(sessionId)) return { ok: false };
+  const sess = stripe_("get", "checkout/sessions/" + encodeURIComponent(sessionId));   // trust Stripe, not the caller
+  if (sess.status !== "complete" || sess.payment_status !== "paid") return { ok: false, status: sess.status };
+  const tid = (sess.metadata || {}).territory;
+  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    const S = sales_(), i = rowOf_(S, tid);
+    if (i < 0) return { ok: false };
+    if (S.v[i][S.col["Status"]] === "Verifying" || S.v[i][S.col["Status"]] === "Sold") return { ok: true, territory: tid };  // already done
+    const c = sess.customer_details || {}, cf = (sess.custom_fields || []).find(f => f.key === "company");
+    const company = cf && cf.text ? cf.text.value : "";
+    const renews = new Date(); renews.setFullYear(renews.getFullYear() + 1);
+    const prev = S.v[i][S.col["Checkout session"]];
+    const conflict = !!prev && prev !== sessionId;   // another buyer's checkout was open on this territory
+    set_(S, i, "Status", "Verifying");
+    set_(S, i, "Checkout session", sessionId);
+    set_(S, i, "Company", company); set_(S, i, "Contact name", c.name || ""); set_(S, i, "Email", c.email || "");
+    set_(S, i, "Phone", c.phone || ""); set_(S, i, "Paid on", new Date()); set_(S, i, "Renews on", renews);
+    set_(S, i, "Stripe subscription", sess.subscription || ""); set_(S, i, "Lead email", c.email || "");
+    set_(S, i, "Listing ID", (sess.metadata || {}).listing || "");
+    markSubmissionPaid_(tid, c.email || "");
+    const r = S.v[i], name = r[S.col["City"]] + ", " + r[S.col["State"]];
+    MailApp.sendEmail({ to: PARTNERS_TO, name: "FixAFlood Partners",
+      subject: "TERRITORY SOLD: " + name + " -> " + (company || c.name || c.email) + (conflict ? " (CHECK: possible double sale)" : ""),
+      body: "Territory: " + name + " (" + tid + ")\nPrice: $" + r[S.col["Price per year"]] + "/year\nCompany: " + company +
+        "\nContact: " + (c.name || "") + "\nEmail: " + (c.email || "") + "\nPhone: " + (c.phone || "") +
+        "\nStripe session: " + sessionId + "\n\nNext: verify license, insurance, IICRC and 24/7 dispatch within 2 business days.\n" +
+        "Then in the '" + SALES_TAB + "' tab, fill ZIP3s and set Status to Sold so leads start routing.\n" +
+        "If they don't qualify: refund in Stripe and set Status back to Available." });
+    if (c.email) MailApp.sendEmail({ to: c.email, replyTo: PARTNERS_TO, name: "FixAFlood Partners",
+      subject: "Your FixAFlood territory: " + name,
+      body: "Thanks for buying the FixAFlood territory for " + name + ". It's held for you.\n\n" +
+        "Next step: verification (within 2 business days). Reply to this email with:\n" +
+        "- Contractor license number (if your state requires one)\n- Certificates of general liability and workers' comp insurance\n" +
+        "- IICRC firm number\n- The email and mobile number that should receive leads 24/7\n\n" +
+        "Once verified, we switch your territory live and every lead routes to you.\n\nTerms: " + SITE + "/territories/terms/\n\nFixAFlood Partners\n" + PARTNERS_TO });
+    return { ok: true, territory: tid };
+  } finally { lock.releaseLock(); }
+}
+
+function stripeEvent_(evt) {
+  try {
+    const o = evt.data && evt.data.object;
+    if (evt.type === "checkout.session.completed" && o && o.id) confirm_(o.id);
+    if (evt.type === "customer.subscription.deleted" && o && o.id) {
+      const sub = stripe_("get", "subscriptions/" + encodeURIComponent(o.id));   // re-check with Stripe
+      if (sub.status === "canceled") {
+        const S = sales_();
+        for (let i = 1; i < S.v.length; i++) if (S.v[i][S.col["Stripe subscription"]] === sub.id) {
+          set_(S, i, "Status", "Available");
+          set_(S, i, "Notes", "Ended " + new Date().toDateString() + " (was " + S.v[i][S.col["Company"]] + ")");
+          MailApp.sendEmail(PARTNERS_TO, "Territory released: " + S.v[i][S.col["City"]] + ", " + S.v[i][S.col["State"]],
+            "Subscription " + sub.id + " ended. The territory is open for sale again.");
+        }
+      }
+    }
+  } catch (err) { console.error(err); }
+  return json_({ received: true });
+}
+
+// Leads route to licensees whose row is Sold and has ZIP3s filled in.
+function soldRoutes_(ss) {
+  const sh = ss.getSheetByName(SALES_TAB);
+  if (!sh) return [];
+  const v = sh.getDataRange().getValues(), h = v[0], c = n => h.indexOf(n);
+  return v.slice(1).filter(r => r[c("Status")] === "Sold" && r[c("ZIP3s")] && r[c("Lead email")]).map(r => ({
+    name: r[c("City")] + ", " + r[c("State")] + " (" + r[c("Company")] + ")", email: r[c("Lead email")],
+    zip3: String(r[c("ZIP3s")]).split(/[^0-9]+/).filter(Boolean) }));
+}
+
+// Run once: builds the Territory Sales tab from the prices published on the website.
+function setupTerritorySales() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  if (ss.getSheetByName(SALES_TAB)) throw new Error("The '" + SALES_TAB + "' tab already exists");
+  const data = JSON.parse(UrlFetchApp.fetch(SITE + "/data/territory_prices.json").getContentText());
+  const rows = Object.keys(data).map(id => { const d = data[id];
+    return [id, d.city, d.st, d.tier, d.price, d.status === "House" ? "House" : "Available"].concat(H.slice(6).map(() => "")); });
+  const sh = ss.insertSheet(SALES_TAB);
+  sh.getRange(1, 1, 1, H.length).setValues([H]).setFontWeight("bold");
+  sh.getRange(2, 1, rows.length, H.length).setValues(rows);
+  sh.getRange(2, 5, rows.length, 1).setNumberFormat("$#,##0");
+  sh.setFrozenRows(1);
+  sh.getRange(2, 6, rows.length, 1).setDataValidation(SpreadsheetApp.newDataValidation()
+    .requireValueInList(["Available", "Pending", "Verifying", "Sold", "House"], true).build());
+}
+
+// Free directory listing claims -> "Directory Claims" tab. Set Status to Verified after checking them.
+function claim_(ss, d, id) {
+  const row = {
+    "Received": new Date(), "Claim ID": id, "Status": "New", "Listing ID": d.listing_id || "", "Territory ID": d.territory_id || "",
+    "Company": d.company || "", "Name": d.name || "", "Title": d.title || "", "Email": d.email || "", "Phone": d.phone || "",
+    "Website": d.website || "", "IICRC #": d.iicrc || "", "License #": d.license_number || "", "Notes": d.notes || "", "Page": d.page_url || "",
+    "Program": d.program || "", "Business phone": d.business_phone || "", "Insurance": d.insurance || "", "Years in business": d.years || "",
+    "City": d.city || "", "State": d.st || "", "Badge page": d.badge_page || "",
+  };
+  append_(ss, CLAIMS_TAB, row);
+  MailApp.sendEmail({ to: PARTNERS_TO, subject: (d.program ? "Verified badge application: " : "Directory claim: ") + row.Company + " (" + row["Listing ID"] + ")",
+    body: Object.keys(row).map(k => k + ": " + row[k]).join("\n") +
+      "\n\nVerify the IICRC firm number on the IICRC Global Locator, then set Status to Verified in the '" + CLAIMS_TAB + "' tab.",
+    replyTo: d.email || PARTNERS_TO, name: "FixAFlood Partners" });
+  return ok_(id);
+}
+
+// ===== Self-added listings and new cities =====
+const SUBMIT_TAB = "Directory Submissions";
+const DEFAULT_PRICE = 2388;   // yearly price for a city added by a business ($199/month)
+const US_STATES = "AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY".split(" ");
+
+function slugify_(x) { return String(x).toLowerCase().replace(/['.]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""); }  // same rule as the site
+
+// Returns the territory ID for a city, creating an Available row (at DEFAULT_PRICE) if the city is new.
+function ensureTerritory_(city, st) {
+  st = String(st || "").toUpperCase().trim();
+  city = String(city || "").replace(/[^A-Za-z .'-]/g, "").replace(/\s+/g, " ").trim().slice(0, 40);
+  if (US_STATES.indexOf(st) < 0 || city.length < 2) throw new Error("Please choose a valid city and state.");
+  const tid = st.toLowerCase() + "-" + slugify_(city);
+  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    const S = sales_();
+    if (rowOf_(S, tid) < 0) {
+      const row = H.map(h => ({ "Territory ID": tid, "City": /[A-Z]/.test(city) ? city : city.replace(/\b\w/g, c => c.toUpperCase()), "State": st, "Tier": "New",
+        "Price per year": DEFAULT_PRICE, "Status": "Available", "Notes": "City added by a business " + new Date().toDateString() })[h] || "");
+      S.sh.appendRow(row);
+    }
+    return tid;
+  } finally { lock.releaseLock(); }
+}
+
+function listing_(ss, d, id) {
+  const st = String(d.st || "").toUpperCase(), city = String(d.city || "").trim();
+  const tid = st && city ? st.toLowerCase() + "-" + slugify_(city) : "";
+  const row = {
+    "Received": new Date(), "Submission ID": id, "Status": d.plan === "waitlist" ? "Waitlist" : "Awaiting payment", "Plan": d.plan || "exclusive", "Territory ID": tid,
+    "Company": d.company || "", "Business phone": d.business_phone || "", "Website": d.website || "",
+    "Street": d.street || "", "City": city, "State": st, "ZIP": d.zip || "",
+    "Services": [].concat(d.services || []).join(", "), "Description": d.description || "",
+    "IICRC #": d.iicrc || "", "License #": d.license_number || "",
+    "Contact name": d.name || "", "Email": d.email || "", "Mobile": d.phone || "", "Page": d.page_url || "",
+  };
+  append_(ss, SUBMIT_TAB, row);
+  MailApp.sendEmail({ to: PARTNERS_TO, name: "FixAFlood Partners",
+    subject: (row.Plan === "waitlist" ? "Waitlist: " : "New listing (sent to checkout): ") + row.Company + " | " + city + ", " + st,
+    body: Object.keys(row).map(k => k + ": " + row[k]).join("\n") +
+      "\n\nOnce they pay, this row changes to Paid. Verify them, then set Status to Approved. Approved listings are published on the next site update.",
+    replyTo: d.email || PARTNERS_TO });
+  return ok_(id);
+}
+
+// After payment: the newest "Awaiting payment" submission for this territory becomes "Paid".
+function markSubmissionPaid_(tid, email) {
+  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SUBMIT_TAB);
+  if (!sh || sh.getLastRow() < 2) return;
+  const v = sh.getDataRange().getValues(), h = v[0], st = h.indexOf("Status"), t = h.indexOf("Territory ID"), em = h.indexOf("Email");
+  for (let i = v.length - 1; i > 0; i--) {
+    if (v[i][t] === tid && v[i][st] === "Awaiting payment" && (!email || !v[i][em] || String(v[i][em]).toLowerCase() === email.toLowerCase())) {
+      sh.getRange(i + 1, st + 1).setValue("Paid"); return;
+    }
+  }
+}
+
+// ================= Territory email campaign =================
+// Tab "Campaign": one row per company. The hourly trigger sends up to DAILY_LIMIT emails a day,
+// in a 3-email sequence, and stops for anyone who replies, unsubscribes, or whose city is no longer open.
+const CAMPAIGN_TAB = "Campaign";
+const DNC_TAB = "Do Not Email";
+const SENDER = "partners@fixaflood.com";            // must be a "Send mail as" address in this Gmail account
+const SENDER_NAME = "FixAFlood Partners";
+const MAIL_ADDRESS = "FixAFlood, 15 Copeland St, Petaluma, CA 94952";
+const DAILY_LIMIT = 150;                               // stay well under Google's daily cap, protect deliverability
+const STEP_GAP_DAYS = [0, 4, 6];                       // email 2 goes 4 days after 1, email 3 goes 6 days after 2
+const SEND_HOURS = [8, 17];                            // only send 8am-5pm (script time zone), weekdays
+const CAMPAIGN_HEAD = ["Territory ID", "City", "State", "Company", "Website", "Profile URL", "City page", "Email",
+  "Email source", "Status", "Step", "Last sent", "Next send", "Notes"];
+
+function campaignEmail_(step, r) {
+  const city = r.City, st = r.State, co = r.Company;
+  const page = r["City page"] + "?utm_source=email&utm_medium=outreach&utm_campaign=territory&utm_content=step" + step;
+  const prof = r["Profile URL"];
+  const price = "$199/month, billed yearly";
+  const subj = [
+    city + " water damage territory is open",
+    "Following up: the " + city + " territory",
+    "Last note about " + city,
+  ][step - 1];
+  const bodies = [
+    "Hi " + co + " team,\n\n" +
+    co + " is listed in the FixAFlood directory of water damage restoration companies in " + city + ", " + st + ":\n" + prof + "\n\n" +
+    "FixAFlood licenses each city to one restoration company. The " + city + " territory is open right now. The company that holds it:\n\n" +
+    "- gets every FixAFlood water, fire and mold lead in " + city + ", not shared with anyone\n" +
+    "- is featured at the top of the " + city + " directory page as the exclusive partner, with links to its own website\n" +
+    "- locks out competitors: no other company can buy " + city + " for the year\n\n" +
+    "It's " + price + ", every lead included, no per-lead fees. You can lock in " + city + " online in about 2 minutes:\n" + page + "\n\n" +
+    "If you'd rather talk first, just reply to this email.\n",
+
+    "Hi " + co + " team,\n\nQuick follow-up: " + city + " is still open as of today. Once a company locks it in, it's theirs for the year " +
+    "and every FixAFlood lead in " + city + " goes to them.\n\nLock in " + city + " (" + price + "):\n" + page + "\n\nAny questions, just reply.\n",
+
+    "Hi " + co + " team,\n\nThis is my last note about the " + city + " territory. If it isn't a fit, no problem, you won't hear from me again about it.\n\n" +
+    "If you do want every FixAFlood lead in " + city + " and the featured spot on the directory, it's still open here:\n" + page + "\n",
+  ];
+  const unsub = ScriptApp.getService().getUrl() + "?action=unsub&e=" + encodeURIComponent(r.Email) + "&k=" + unsubKey_(r.Email);
+  const footer = "\n--\n" + SENDER_NAME + "\n" + SENDER + " | 1-855-FIX-AFLOOD (855-349-2356)\n" + MAIL_ADDRESS +
+    "\n\nYou're receiving this because " + co + " is listed as a restoration company in " + city + ". Unsubscribe: " + unsub + "\n";
+  return { subject: subj, body: bodies[step - 1] + "\nMichael\nFixAFlood" + footer };
+}
+
+function unsubKey_(email) {
+  const secret = PropertiesService.getScriptProperties().getProperty("UNSUB_SECRET") || (function () {
+    const s = Utilities.getUuid(); PropertiesService.getScriptProperties().setProperty("UNSUB_SECRET", s); return s; })();
+  return Utilities.base64EncodeWebSafe(Utilities.computeHmacSha256Signature(String(email).toLowerCase(), secret)).slice(0, 16);
+}
+
+function unsubscribe_(email, key) {
+  if (!email || key !== unsubKey_(email)) return HtmlService.createHtmlOutput("<p style='font-family:sans-serif'>That link isn't valid.</p>");
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  append_(ss, DNC_TAB, { "Email": String(email).toLowerCase(), "Added": new Date(), "Reason": "Unsubscribe link" });
+  const sh = ss.getSheetByName(CAMPAIGN_TAB);
+  if (sh) {
+    const v = sh.getDataRange().getValues(), h = v[0], e = h.indexOf("Email"), s = h.indexOf("Status");
+    for (let i = 1; i < v.length; i++) if (String(v[i][e]).toLowerCase() === String(email).toLowerCase()) sh.getRange(i + 1, s + 1).setValue("Unsubscribed");
+  }
+  return HtmlService.createHtmlOutput("<p style='font-family:sans-serif;font-size:18px'>You're unsubscribed. FixAFlood won't email you again.</p>");
+}
+
+function campaignRows_() {
+  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(CAMPAIGN_TAB);
+  const v = sh.getDataRange().getValues(), h = v[0];
+  return { sh: sh, h: h, rows: v.slice(1).map((r, i) => { const o = { _row: i + 2 }; h.forEach((k, j) => o[k] = r[j]); return o; }) };
+}
+
+function setCell_(C, rowNum, field, val) { C.sh.getRange(rowNum, C.h.indexOf(field) + 1).setValue(val); }
+
+// Hourly trigger target.
+function campaignSend() {
+  const now = new Date(), hr = now.getHours(), dow = now.getDay();
+  if (dow === 0 || dow === 6 || hr < SEND_HOURS[0] || hr >= SEND_HOURS[1]) return;
+  const props = PropertiesService.getScriptProperties(), today = Utilities.formatDate(now, Session.getScriptTimeZone(), "yyyy-MM-dd");
+  let sentToday = props.getProperty("CAMPAIGN_DAY") === today ? Number(props.getProperty("CAMPAIGN_SENT") || 0) : 0;
+  const perRun = Math.ceil(DAILY_LIMIT / (SEND_HOURS[1] - SEND_HOURS[0]));
+  const C = campaignRows_();
+  const status = status_(), taken = new Set(status.sold.concat(status.pending, status.house));
+  const dnc = new Set();
+  const d = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(DNC_TAB);
+  if (d && d.getLastRow() > 1) d.getRange(2, 1, d.getLastRow() - 1, 1).getValues().forEach(x => dnc.add(String(x[0]).toLowerCase()));
+  let sentRun = 0;
+  for (const r of C.rows) {
+    if (sentRun >= perRun || sentToday >= DAILY_LIMIT) break;
+    const email = String(r.Email || "").trim().toLowerCase(), step = Number(r.Step || 0);
+    if (!email || ["Queued", "Sent"].indexOf(r.Status) < 0) continue;
+    if (dnc.has(email)) { setCell_(C, r._row, "Status", "Unsubscribed"); continue; }
+    if (taken.has(r["Territory ID"])) { setCell_(C, r._row, "Status", "City taken"); continue; }
+    if (step >= 3) { setCell_(C, r._row, "Status", "Done"); continue; }
+    if (r["Next send"] && new Date(r["Next send"]) > now) continue;
+    if (step > 0 && GmailApp.search("from:" + email + " newer_than:30d", 0, 1).length) { setCell_(C, r._row, "Status", "Replied"); continue; }
+    const m = campaignEmail_(step + 1, Object.assign({}, r, { Email: email }));
+    GmailApp.sendEmail(email, m.subject, m.body, { from: SENDER, name: SENDER_NAME, replyTo: SENDER });
+    const next = new Date(now.getTime() + (STEP_GAP_DAYS[step + 1] || 999) * 864e5);
+    setCell_(C, r._row, "Step", step + 1); setCell_(C, r._row, "Status", step + 1 >= 3 ? "Done" : "Sent");
+    setCell_(C, r._row, "Last sent", now); setCell_(C, r._row, "Next send", step + 1 >= 3 ? "" : next);
+    sentRun++; sentToday++;
+  }
+  props.setProperty("CAMPAIGN_DAY", today); props.setProperty("CAMPAIGN_SENT", String(sentToday));
+}
+
+// Run once to preview: sends email 1, 2 and 3 for the first campaign row to YOU (not the company).
+function campaignPreviewToMe() {
+  const me = Session.getActiveUser().getEmail();
+  const r = campaignRows_().rows.find(x => x.Email) || campaignRows_().rows[0];
+  const sample = Object.assign({}, r, { Email: r.Email || me });
+  [1, 2, 3].forEach(s => { const m = campaignEmail_(s, sample);
+    GmailApp.sendEmail(me, "[PREVIEW " + s + "/3] " + m.subject, m.body, { from: SENDER, name: SENDER_NAME, replyTo: SENDER }); });
+}
+
+// Run once to start sending (hourly, weekdays 8-5). Run campaignStop to pause.
+function campaignStart() {
+  if (GmailApp.getAliases().indexOf(SENDER) < 0) throw new Error(SENDER + " is not a 'Send mail as' address in this Gmail. Add it in Gmail settings > Accounts first.");
+  campaignStop();
+  ScriptApp.newTrigger("campaignSend").timeBased().everyHours(1).create();
+}
+
+function campaignStop() {
+  ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === "campaignSend").forEach(t => ScriptApp.deleteTrigger(t));
+}
+
+// Run once: fills the Campaign tab with every directory company (outside Allied's cities) from the website.
+function setupCampaign() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sh = ss.getSheetByName(CAMPAIGN_TAB) || ss.insertSheet(CAMPAIGN_TAB);
+  if (sh.getLastRow() > 1) throw new Error("The Campaign tab already has rows");
+  const rows = JSON.parse(UrlFetchApp.fetch(SITE + "/data/campaign.json").getContentText());
+  sh.getRange(1, 1, 1, CAMPAIGN_HEAD.length).setValues([CAMPAIGN_HEAD]).setFontWeight("bold");
+  sh.getRange(2, 1, rows.length, CAMPAIGN_HEAD.length).setValues(rows);
+  sh.setFrozenRows(1);
+  const d = ss.getSheetByName(DNC_TAB) || ss.insertSheet(DNC_TAB);
+  if (d.getLastRow() === 0) d.getRange(1, 1, 1, 3).setValues([["Email", "Added", "Reason"]]).setFontWeight("bold");
+}
+
+
+// ===== Verified Pro badge =====
+// 1. Check a claim (license, insurance, IICRC on the IICRC Global Locator), then set its Status to Verified in "Directory Claims".
+// 2. Run sendBadgeEmails: every Verified row with an email and no "Badge sent" date gets its badge link. Safe to run any time.
+// 3. Run checkBadges (or setupBadgeTriggers once for a daily run) to see whose website shows the badge.
+function sendBadgeEmails() {
+  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(CLAIMS_TAB);
+  if (!sh) throw new Error("No '" + CLAIMS_TAB + "' tab yet.");
+  ensureCols_(sh, ["Badge sent", "Badge live", "Badge checked"]);
+  const v = sh.getDataRange().getValues(), h = v[0], col = n => h.indexOf(n);
+  const idx = JSON.parse(UrlFetchApp.fetch(SITE + "/data/listings.json").getContentText());
+  const useAlias = GmailApp.getAliases().indexOf(SENDER) > -1;
+  let sent = 0;
+  for (let i = 1; i < v.length; i++) {
+    const r = v[i], lid = r[col("Listing ID")], email = r[col("Email")];
+    if (r[col("Status")] !== "Verified" || !email || r[col("Badge sent")] || !lid || lid === "new") continue;
+    const c = idx[lid]; if (!c) continue;
+    const link = SITE + "/directory/verified/badge/?l=" + encodeURIComponent(lid);
+    const code = '<a href="' + SITE + c.u + '" target="_blank" title="' + c.n + ' is a FixAFlood Verified Pro"><img src="' + SITE +
+      '/assets/badge/fixaflood-verified.svg" width="240" height="80" alt="FixAFlood Verified water damage restoration company"></a>';
+    const first = String(r[col("Name")] || "").split(" ")[0] || "there";
+    const body = "Hi " + first + ",\n\n" + c.n + " is now a FixAFlood Verified Pro. Your directory listing shows Verified:\n" + SITE + c.u +
+      "\n\nYour badge codes (dark, light and round seal) are here:\n" + link +
+      "\n\nOr paste this into your website's footer or About page:\n\n" + code +
+      "\n\nKeep the badge linked to your FixAFlood profile. That's how customers confirm it's real.\n\n" +
+      "Want every FixAFlood lead in " + c.c + "? See the exclusive partner option: " + SITE + "/territories/\n\n" +
+      SENDER_NAME + "\n" + SENDER + " | 1-855-FIX-AFLOOD (855-349-2356)";
+    const opt = { name: SENDER_NAME, replyTo: SENDER }; if (useAlias) opt.from = SENDER;
+    GmailApp.sendEmail(email, c.n + " is FixAFlood Verified: your badge", body, opt);
+    sh.getRange(i + 1, col("Badge sent") + 1).setValue(new Date()); sent++;
+  }
+  SpreadsheetApp.getActiveSpreadsheet().toast(sent + " badge email(s) sent.");
+}
+
+function checkBadges() {
+  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(CLAIMS_TAB);
+  if (!sh) return;
+  ensureCols_(sh, ["Badge sent", "Badge live", "Badge checked"]);
+  const v = sh.getDataRange().getValues(), h = v[0], col = n => h.indexOf(n);
+  for (let i = 1; i < v.length; i++) {
+    const r = v[i]; if (r[col("Status")] !== "Verified") continue;
+    const urls = [r[col("Badge page")], r[col("Website")]].filter(String);
+    if (!urls.length) continue;
+    let live = "No";
+    for (const u of urls) {
+      try { const html = UrlFetchApp.fetch(u, { muteHttpExceptions: true, followRedirects: true }).getContentText();
+        if (/fixaflood\.com\/directory\//i.test(html) || /fixaflood-verified/i.test(html)) { live = "Yes"; break; } } catch (e) { live = "Error"; }
+    }
+    sh.getRange(i + 1, col("Badge live") + 1, 1, 2).setValues([[live, new Date()]]);
+  }
+}
+
+function setupBadgeTriggers() {
+  ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === "checkBadges").forEach(t => ScriptApp.deleteTrigger(t));
+  ScriptApp.newTrigger("checkBadges").timeBased().everyDays(1).atHour(6).create();
+}
+
+function ensureCols_(sh, names) {
+  const head = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0];
+  const missing = names.filter(n => head.indexOf(n) < 0);
+  if (missing.length) sh.getRange(1, head.length + 1, 1, missing.length).setValues([missing]).setFontWeight("bold");
 }
