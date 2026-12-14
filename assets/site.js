@@ -46,7 +46,9 @@
         fetch(sheet, { method: "POST", mode: "no-cors", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify(data) })
           .then(function () {
             f.classList.add("done"); msg.className = "form-msg ok";
-            msg.textContent = kind === "territory" ? "Application received. We'll be in touch within one business day." : "Got it. A local restoration specialist will call you shortly.";
+            msg.textContent = kind === "territory" ? "Application received. We'll be in touch within one business day."
+              : kind === "claim" ? "Claim received. We'll verify your details and mark your listing Verified, usually within 2 business days."
+              : "Got it. A local restoration specialist will call you shortly.";
             track(kind === "territory" ? "territory_application" : "generate_lead", {});
           })
           .catch(function () { btn.disabled = false; btn.textContent = "Try Again"; msg.className = "form-msg err"; msg.textContent = "Something went wrong. Please email " + (window.FAF.email || "us") + "."; });
@@ -218,4 +220,63 @@
   }
   map.addEventListener("transitionend", function () { if (sel) show(sel); });
   window.addEventListener("resize", function () { hide(); if (zoomSet) zoomTo(zoomSet); });
+})();
+
+/* Directory: Verified badges, exclusive partner, competitor lockout, Lock-in buttons */
+(function () {
+  var base = (window.FAF_CONFIG || {}).LEAD_URL;
+  function esc(s) { return String(s || "").replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+  var buyBtns = document.querySelectorAll("a[data-buy]");
+  Array.prototype.forEach.call(buyBtns, function (a) {
+    a.addEventListener("click", function (e) {
+      var tid = a.getAttribute("data-buy");
+      if (!tid || !base || !window.fetch) return;
+      e.preventDefault();
+      var label = a.textContent; a.textContent = "Opening secure checkout...";
+      var l = a.getAttribute("data-listing") || "";
+      fetch(base + "?action=checkout&format=json&t=" + encodeURIComponent(tid) + (l ? "&l=" + encodeURIComponent(l) : ""))
+        .then(function (r) { return r.json(); })
+        .then(function (j) { if (j.url) location.href = j.url; else { a.textContent = label; alertBox(a, j.error); } })
+        .catch(function () { a.textContent = label; alertBox(a, "Checkout isn't available right now. Please email partners@fixaflood.com."); });
+    });
+  });
+  function alertBox(a, t) { var m = document.createElement("p"); m.className = "tmsg"; m.textContent = t || "Not available."; a.parentNode.insertBefore(m, a.nextSibling); }
+  var holder = document.getElementById("dpartner"), prof = document.querySelector(".dprofile");
+  if (!base || !window.fetch || (!holder && !prof && !document.querySelector(".dcard"))) return;
+  fetch(base + "?action=status").then(function (r) { return r.json(); }).then(function (j) {
+    (j.verified || []).forEach(function (lid) {
+      Array.prototype.forEach.call(document.querySelectorAll('[data-lid="' + lid + '"] .dbadge'), function (b) { b.className = "dbadge ok"; b.textContent = "Verified"; });
+    });
+    var ctx = holder || prof; if (!ctx) return;
+    var tid = ctx.getAttribute("data-tid"), city = ctx.getAttribute("data-city");
+    var taken = (j.sold || []).concat(j.pending || []).indexOf(tid) > -1, p = (j.partners || {})[tid];
+    if (!taken) return;
+    // Territory is licensed: competitors can't buy it
+    Array.prototype.forEach.call(document.querySelectorAll('a[data-buy="' + tid + '"]'), function (a) {
+      var n = document.createElement("p"); n.className = "muted small";
+      n.textContent = city + " is exclusively licensed to another company. Claim your free listing to join the waitlist.";
+      a.parentNode.replaceChild(n, a);
+    });
+    if (!p) return;
+    if (prof) {
+      var b = prof.querySelector(".dbadge");
+      if (p.listing === prof.getAttribute("data-lid")) { b.className = "dbadge ex"; b.textContent = "Exclusive FixAFlood partner"; }
+      return;
+    }
+    var card = p.listing && document.querySelector('.dcard[data-lid="' + p.listing + '"]');
+    if (!card) {
+      card = document.createElement("article"); card.className = "dcard";
+      card.innerHTML = '<div class="dtop"><h3>' + esc(p.company) + '</h3></div><p class="dcontact">' +
+        (p.phone ? '<a class="dlink" href="tel:' + esc(p.phone.replace(/[^0-9+]/g, "")) + '">' + esc(p.phone) + "</a>" : "") +
+        (p.website ? '<a class="dlink" href="' + esc(p.website) + '" target="_blank" rel="noopener">Website</a>' : "") + "</p>";
+    }
+    var badge = card.querySelector(".dbadge") || card.querySelector(".dtop").appendChild(document.createElement("span"));
+    badge.className = "dbadge ex"; badge.textContent = "Exclusive FixAFlood partner";
+    var cl = card.querySelector(".dclaim"); if (cl) cl.remove();
+    holder.innerHTML = '<p class="dpartner-h">Exclusive FixAFlood partner for ' + esc(city) + "</p>";
+    holder.appendChild(card); holder.hidden = false;
+    document.getElementById("dlist").classList.add("locked");
+    var h = document.createElement("h2"); h.className = "dothers"; h.textContent = "Other companies in " + city;
+    document.getElementById("dlist").parentNode.insertBefore(h, document.getElementById("dlist"));
+  }).catch(function () {});
 })();

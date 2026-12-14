@@ -125,3 +125,22 @@ footer h4{color:#fff;margin:0 0 12px}footer a{display:block;color:#9fb3c8;text-d
 .ptable{width:100%;border-collapse:collapse;margin:8px 0}.ptable th,.ptable td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);font-size:.95rem}.ptable th{font-size:.8rem;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
 .tmap-tip .tmsg{margin:8px 0 0;font-size:.88rem;color:#b42318}
 .bigprice{margin:6px 0}.bigprice b{font-size:2.6rem;color:var(--navy)}
+
+.dlist{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:16px;margin:8px 0 18px}
+.dcard{border:1px solid var(--line);border-radius:14px;padding:16px 18px;background:#fff}
+.dcard h3{margin:0;font-size:1.08rem;line-height:1.3}.dcard h3 a{color:var(--navy);text-decoration:none}.dcard h3 a:hover{text-decoration:underline}
+.dtop{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
+.dmeta{margin:8px 0 2px}.dcard p{margin:4px 0}
+.drate{color:#b7791f;font-weight:700}
+.dbadge{font-size:.72rem;font-weight:700;padding:3px 9px;border-radius:999px;white-space:nowrap;text-transform:uppercase;letter-spacing:.03em}
+.dbadge.un{background:#eef1f5;color:#5b6676}.dbadge.ok{background:#e3f6ea;color:#11743b}.dbadge.ex{background:var(--orange);color:#fff}
+.dprofile .dbadge{display:inline-block;margin-bottom:10px}
+.dcontact{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px!important}
+.dlink{font-size:.9rem;font-weight:600;padding:6px 12px;border:1px solid var(--line);border-radius:999px;text-decoration:none;color:var(--navy)}
+.dlink:hover{border-color:var(--navy)}
+.dclaim{margin-top:10px!important;color:var(--muted)}
+.dpartner{margin:4px 0 22px}.dpartner .dcard{border:2px solid var(--orange);box-shadow:0 6px 24px rgba(0,0,0,.06)}
+.dpartner-h{font-weight:800;color:var(--navy);margin:0 0 8px}
+.dlist.locked .dcontact a[href^="tel:"],.dlist.locked .dcontact a[target],.dlist.locked .dclaim{display:none}
+.dmarkets{list-style:none;padding:0}.dmarkets li{padding:12px 0;border-bottom:1px solid var(--line)}
+.dfacts{padding-left:18px;line-height:1.8}
