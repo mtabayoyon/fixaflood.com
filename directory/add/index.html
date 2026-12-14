@@ -30,7 +30,7 @@
 <nav><a href="/water-damage/">Locations</a><a href="/services/">Services</a><a href="/how-it-works/">How It Works</a><a href="/faq/">FAQ</a><a href="/territories/">Territories</a><a class="btn btn-call" href="tel:+18553492356"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6.6 10.8a15.2 15.2 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.6a1 1 0 0 1-.25 1z" fill="currentColor"/></svg> Call Now</a></nav>
 </div></header>
 <main>
-<section class="page-head"><div class="wrap"><h1>Add your business</h1><p class="lead">List your restoration company in the FixAFlood directory in any US city, free. If your city isn't in the directory yet, we'll add it.</p></div></section>
+<section class="page-head"><div class="wrap"><h1>Add your business</h1><p class="lead">Add your restoration company as the <b>exclusive FixAFlood partner</b> for your city: $199 a month, billed yearly. If your city isn't in the directory yet, we'll add it. One company per city.</p></div></section>
 <section><div class="wrap two"><form class="card lead-form" data-form="listing" novalidate>
 <label>Company name<input name="company" required></label>
 <div class="row2"><label>Business phone<input name="business_phone" type="tel" required></label><label>Website<input name="website" type="url" placeholder="https://" required></label></div>
@@ -45,17 +45,24 @@
 <h3 style="margin-top:18px">Your contact info <span class="muted small">(not shown publicly)</span></h3>
 <div class="row2"><label>Your name<input name="name" required></label><label>Email<input name="email" type="email" required></label></div>
 <label>Mobile phone<input name="phone" type="tel" required></label>
-<fieldset class="plan"><legend>Choose your listing</legend>
-<label><input type="radio" name="plan" value="free" checked> <span><b>Free listing.</b> Added to your city's directory after a quick review.</span></label>
-<label><input type="radio" name="plan" value="exclusive"> <span><b>Exclusive partner: $199/month, billed yearly.</b> Featured at the top of your city, competitors can't buy your city, and every FixAFlood lead there goes to you. You'll go to secure checkout next.</span></label></fieldset>
+<div class="card soft plan-box"><b>Exclusive partner: $199/month, billed yearly.</b> Your listing is featured at the top of your city's directory, competitors can't buy your city, and every FixAFlood lead there goes to you. You'll go to secure checkout next.</div>
+<p class="tmsg" id="city-taken" hidden></p>
+<input type="hidden" name="plan" value="exclusive">
 <input type="hidden" name="territory_id" value="">
 <input class="hp" name="company_website" tabindex="-1" autocomplete="off" aria-hidden="true">
-<button class="btn btn-primary btn-block" type="submit">Submit my listing</button>
+<button class="btn btn-call btn-block" type="submit" id="add-submit">Continue to secure checkout</button>
 <div class="form-msg" role="status"></div>
-<p class="muted small">By submitting you confirm you represent this business. Exclusive partners agree to the <a href="/territories/terms/">territory license terms</a>.</p></form>
-<div><div class="card soft"><h3>How it works</h3><ol class="steps-sm"><li>Submit your business. It takes 2 minutes.</li><li>We review it within 2 business days and publish your listing with its own SEO-ready profile page linking to your website.</li><li>If your city is new, we add it to the directory with your listing.</li><li>Exclusive partners are verified, featured at the top, and get every FixAFlood lead in their city.</li></ol></div></div></div></section>
+<p class="muted small">By continuing you confirm you represent this business and agree to the <a href="/territories/terms/">territory license terms</a>. Already listed? <a href="/directory/claim/">Claim your listing free</a>.</p></form>
+<div><div class="card soft"><h3>How it works</h3><ol class="steps-sm"><li>Enter your business details and pay $199/month, billed yearly, by card.</li><li>Your city is locked to you the moment you pay.</li><li>Within 2 business days we verify your license, insurance and IICRC credentials, then publish your featured listing with its own SEO-ready profile page linking to your website. If your city is new, we add it to the directory.</li><li>If you don't pass verification, you get a full refund.</li></ol></div></div></div></section>
 <script>(function(){var q=new URLSearchParams(location.search),f=document.querySelector('form[data-form="listing"]');if(q.get("city"))f.city.value=q.get("city");if(q.get("st"))f.st.value=q.get("st");
-f.city.addEventListener("change",function(){var m=f.city.value.match(/^(.*),\s*([A-Z]{2})$/);if(m){f.city.value=m[1];f.st.value=m[2];}});})();</script>
+var taken=[],warn=document.getElementById("city-taken"),btn=document.getElementById("add-submit");
+function sl(x){return x.toLowerCase().replace(/['.]/g,"").replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"");}
+function check(){var m=f.city.value.match(/^(.*),\s*([A-Z]{2})$/);if(m){f.city.value=m[1];f.st.value=m[2];}
+var tid=f.st.value&&f.city.value?f.st.value.toLowerCase()+"-"+sl(f.city.value):"",t=taken.indexOf(tid)>-1;f.territory_id.value=tid;
+warn.hidden=!t;warn.textContent=t?f.city.value+" already has an exclusive partner. Submit to join the waitlist and we'll contact you if it opens.":"";
+btn.textContent=t?"Join the waitlist":"Continue to secure checkout";f.plan.value=t?"waitlist":"exclusive";}
+f.city.addEventListener("change",check);f.st.addEventListener("change",check);
+window.addEventListener("load",function(){var u=(window.FAF_CONFIG||{}).LEAD_URL;if(u&&window.fetch)fetch(u+"?action=status").then(function(r){return r.json()}).then(function(j){taken=[].concat(j.sold||[],j.pending||[],j.house||[]);check();}).catch(function(){});});check();})();</script>
 </main>
 <footer class="site"><div class="wrap">
 <div class="fgrid">

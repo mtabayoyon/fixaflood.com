@@ -51,7 +51,7 @@
               : "Got it. A local restoration specialist will call you shortly.";
             track(kind === "territory" ? "territory_application" : "generate_lead", {});
             if (kind === "listing") {
-              msg.textContent = "Listing received. We'll review it and publish it within 2 business days.";
+              msg.textContent = data.plan === "waitlist" ? "You're on the waitlist. We'll contact you if " + data.city + " opens up." : "Listing received.";
               if (data.plan === "exclusive") {
                 msg.textContent = "Listing received. Opening secure checkout for your city...";
                 fetch(sheet + "?action=checkout&format=json&city=" + encodeURIComponent(data.city) + "&st=" + encodeURIComponent(data.st) + "&company=" + encodeURIComponent(data.company))
