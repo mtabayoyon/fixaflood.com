@@ -150,3 +150,6 @@ fieldset.plan{border:1px solid var(--line);border-radius:12px;padding:12px 14px;
 .steps-sm{padding-left:18px;line-height:1.6}.dadd{margin:4px 0 12px}
 .lead-form .checks label,.lead-form fieldset.plan label{display:inline-flex;width:auto;margin:0;font-size:.95rem}.lead-form .checks input,.lead-form fieldset.plan input{width:auto!important;min-height:0;margin:3px 0 0;padding:0;flex:none}.lead-form fieldset.plan label{display:flex;margin:8px 0}
 .plan-box{margin:16px 0 10px;font-size:.95rem;line-height:1.5}
+.dkw{margin-top:10px!important;line-height:1.7}.dkwlist{padding-left:18px;line-height:1.9}
+.dstates{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px}.dst{display:flex;flex-direction:column;padding:12px 14px;border:1px solid var(--line);border-radius:12px;text-decoration:none;color:var(--navy);background:#fff}.dst:hover{border-color:var(--navy)}.dst i{font-style:normal;font-size:.78rem;color:var(--muted);margin-top:2px}.dst.has{border-color:#9be0b6;background:#f2fbf5}.dst.has i{color:#11743b;font-weight:700}
+.tgrid-c{display:flex;flex-wrap:wrap;gap:8px}.tchip.soon{opacity:.75}

@@ -257,7 +257,7 @@
     (j.verified || []).forEach(function (lid) {
       Array.prototype.forEach.call(document.querySelectorAll('[data-lid="' + lid + '"] .dbadge'), function (b) { b.className = "dbadge ok"; b.textContent = "Verified"; });
     });
-    var ctx = holder || prof; if (!ctx) return;
+    var ctx = holder || prof; if (!ctx || (holder && holder.getAttribute("data-static"))) return;
     var tid = ctx.getAttribute("data-tid"), city = ctx.getAttribute("data-city");
     var taken = (j.sold || []).concat(j.pending || []).indexOf(tid) > -1, p = (j.partners || {})[tid];
     if (!taken) return;
