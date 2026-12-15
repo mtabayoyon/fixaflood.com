@@ -80,7 +80,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
 
 <main id="app" class="hide">
   <div id="msg" class="msg"></div>
-  <div class="tabs"><button data-tab="board" class="on">Pipeline</button><button data-tab="list">All leads</button><button data-tab="tpls">Templates</button><button data-tab="prices">Price list</button><button data-tab="team">Team</button></div>
+  <div class="tabs"><button data-tab="board" class="on">Pipeline</button><button data-tab="list">All leads</button><button data-tab="tpls">Templates</button><button data-tab="prices">Price list</button><button data-tab="profile">Company</button><button data-tab="team">Team</button></div>
   <div class="stats" id="stats"></div>
 
   <section id="tab-board">
@@ -111,6 +111,20 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
       <div class="bar" style="margin-top:12px"><input id="npCode" placeholder="Code" style="width:110px"><input id="npCat" placeholder="Category" style="width:140px"><input id="npDesc" placeholder="Description" style="flex:1">
         <input id="npUnit" placeholder="Unit" style="width:70px"><input id="npPrice" type="number" step="0.01" placeholder="Price" style="width:100px"><input id="npCost" type="number" step="0.01" placeholder="Cost" style="width:90px"><button class="act alt" id="npAdd">Add item</button></div>
       <p class="muted small">Your cost is private to your team and is used to show gross margin on estimates. Customers never see it.</p>
+    </div>
+  </section>
+
+  <section id="tab-profile" class="hide">
+    <div class="card" style="max-width:820px">
+      <div class="bar"><strong>Company profile</strong><span class="muted small">Shown on your estimates and customer documents.</span></div>
+      <div style="display:flex;gap:16px;align-items:center;margin:12px 0">
+        <div id="logoBox" style="width:200px;height:80px;border:1px dashed var(--line);border-radius:8px;display:flex;align-items:center;justify-content:center;background:#fafcfe"></div>
+        <label class="act alt owner-edit" style="display:inline-block">Upload logo<input id="logoFile" type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" style="display:none"></label>
+        <span class="muted small">PNG or SVG with a transparent background looks best. Max 2 MB.</span>
+      </div>
+      <div class="grid2" id="profForm"></div>
+      <div class="bar owner-edit" style="margin-top:12px"><button class="act" id="profSave">Save profile</button></div>
+      <p class="muted small" id="profNote"></p>
     </div>
   </section>
 
@@ -174,9 +188,10 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
 
   document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
     document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x===b));
-    ['board','list','tpls','prices','team'].forEach(t => $('#tab-'+t).classList.toggle('hide', b.dataset.tab!==t));
+    ['board','list','tpls','prices','profile','team'].forEach(t => $('#tab-'+t).classList.toggle('hide', b.dataset.tab!==t));
     if (b.dataset.tab === 'prices') loadPrices();
     if (b.dataset.tab === 'tpls') loadTemplates();
+    if (b.dataset.tab === 'profile') loadProfile();
   });
 
   async function loadCompany(){
@@ -439,6 +454,38 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
       + ((data||[]).map(e => '<div style="display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid var(--line)"><a href="/portal/estimate/?id='+e.id+'"><b>'+esc(e.estimate_no)+'</b> '+esc(e.title||'')+'</a>'
         + '<span class="small">'+esc(e.status)+' &middot; '+money(e.total)+(e.gross_margin!=null?' &middot; '+Math.round(e.gross_margin*100)+'% GM':'')+'</span></div>').join('') || '<p class="muted small" style="margin:0">No estimates yet.</p>');
   }
+
+  // ================= Company profile =================
+  const PROF = [['name','Company name'],['phone','Office phone'],['email','Office email'],['website','Website'],
+    ['address_line','Street address'],['city','City'],['state','State'],['zip','ZIP'],
+    ['license_info','Contractor license (e.g. CA CSLB #1234567, B, C-33)'],['iicrc_firm','IICRC firm number'],
+    ['insurance_info','Insurance (e.g. General liability & workers\' comp, carrier)'],['default_op_pct','Default O&P % on estimates'],
+    ['default_terms','Default estimate terms']];
+  let prof = null;
+  async function loadProfile(){
+    const { data, error } = await db.from('companies').select('*').eq('id', co.id).single(); if (error) return flash(error.message, false);
+    prof = data; const canEdit = isOwner;
+    $('#profForm').innerHTML = PROF.map(([k,n]) => '<label'+(k==='default_terms'||k==='license_info'||k==='insurance_info'?' style="grid-column:1/-1"':'')+'>'+n
+      + (k==='default_terms' ? '<textarea data-p="'+k+'" rows="3" style="width:100%;margin-top:3px"'+(canEdit?'':' disabled')+'>'+esc(prof[k])+'</textarea>'
+        : '<input data-p="'+k+'" value="'+esc(prof[k]??'')+'"'+(k==='default_op_pct'?' type="number" step="0.5"':'')+(canEdit?'':' disabled')+'>') + '</label>').join('');
+    $('#logoBox').innerHTML = prof.logo_url ? '<img src="'+esc(prof.logo_url)+'" style="max-width:190px;max-height:72px">' : '<span class="muted small">No logo yet</span>';
+    document.querySelectorAll('.owner-edit').forEach(el => el.classList.toggle('hide', !canEdit));
+    $('#profNote').textContent = canEdit ? '' : 'Only your company\'s portal owners can change the profile.';
+  }
+  $('#profSave').onclick = async () => {
+    const patch = {}; document.querySelectorAll('[data-p]').forEach(el => { const k = el.dataset.p; patch[k] = k==='default_op_pct' ? (el.value===''?null:Number(el.value)) : (el.value.trim() || null); });
+    if (!patch.name) return flash('Company name is required.', false);
+    const { error } = await db.from('companies').update(patch).eq('id', co.id); if (error) return flash(error.message, false);
+    co.name = patch.name; flash('Profile saved.', true); loadProfile();
+  };
+  $('#logoFile').onchange = async e => {
+    const f = e.target.files[0]; if (!f) return; if (f.size > 2097152) return flash('Logo must be under 2 MB.', false);
+    const ext = (f.name.split('.').pop() || 'png').toLowerCase(), path = co.id + '/logo-' + Date.now() + '.' + ext;
+    const up = await db.storage.from('company-logos').upload(path, f, { contentType: f.type, upsert: true }); if (up.error) return flash(up.error.message, false);
+    const url = db.storage.from('company-logos').getPublicUrl(path).data.publicUrl;
+    const { error } = await db.from('companies').update({ logo_url: url }).eq('id', co.id); if (error) return flash(error.message, false);
+    flash('Logo updated.', true); loadProfile();
+  };
 
   // ================= Templates =================
   let tpls = [], tplOpen = null, tplLines = [], priceRows = [], priceDirty = new Set();

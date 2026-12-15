@@ -131,7 +131,7 @@ tr.sec td{background:#f3f7fb;font-weight:700;color:var(--navy)}
   const lr = await db.from('leads').select('*').eq('id', est.lead_id).single();
   if (lr.error) return flash(lr.error.message, false);
   lead = lr.data;
-  const co = (await db.from('companies').select('id,name,phone,email,website').eq('id', lead.company_id).single()).data || {};
+  const co = (await db.from('companies').select('*').eq('id', lead.company_id).single()).data || {};
   $('#back').href = '/portal/';
 
   // ---- territory price adjustment (set per territory in the admin dashboard)
@@ -179,8 +179,14 @@ tr.sec td{background:#f3f7fb;font-weight:700;color:var(--navy)}
     $('#estNo').textContent = est.estimate_no || 'New estimate';
     $('#status').value = est.status; $('#title').value = est.title || ''; $('#op').value = est.op_pct; $('#tax').value = est.tax_pct; $('#min').value = est.minimum;
     $('#notes').value = est.notes || ''; $('#terms').value = est.terms || '';
-    $('#printHead').innerHTML = '<div style="display:flex;justify-content:space-between;gap:20px"><div><div style="font-size:20px;font-weight:800;color:#00264d">'+esc(co.name||'')+'</div>'
-      + '<div class="small">'+[co.phone, co.email, co.website].filter(Boolean).map(esc).join(' &middot; ')+'</div></div>'
+    const addr = [co.address_line, [co.city, co.state].filter(Boolean).join(', ') + (co.zip ? ' ' + co.zip : '')].filter(x => x && x.trim()).map(esc).join('<br>');
+    const lic = [co.license_info, co.iicrc_firm ? 'IICRC Certified Firm #' + co.iicrc_firm : null, co.insurance_info].filter(Boolean).map(esc).join(' &middot; ');
+    $('#printHead').innerHTML = '<div style="display:flex;justify-content:space-between;gap:20px;align-items:flex-start"><div>'
+      + (co.logo_url ? '<img src="'+esc(co.logo_url)+'" alt="" style="max-height:70px;max-width:260px;display:block;margin-bottom:6px">' : '')
+      + '<div style="font-size:18px;font-weight:800;color:#00264d">'+esc(co.name||'')+'</div>'
+      + (addr ? '<div class="small">'+addr+'</div>' : '')
+      + '<div class="small">'+[co.phone, co.email, co.website].filter(Boolean).map(esc).join(' &middot; ')+'</div>'
+      + (lic ? '<div class="small" style="margin-top:2px">'+lic+'</div>' : '') + '</div>'
       + '<div style="text-align:right"><div style="font-size:18px;font-weight:800">ESTIMATE '+esc(est.estimate_no||'')+'</div><div class="small">'+new Date(est.created_at||Date.now()).toLocaleDateString()+'</div></div></div>'
       + '<div style="margin-top:14px"><b>Prepared for:</b> '+esc(custName)+(lead.address?'<br>'+esc(lead.address)+' '+esc(lead.zip||''):'')+'</div>';
     document.title = (est.estimate_no || 'Estimate') + ' - ' + custName;
@@ -324,6 +330,8 @@ tr.sec td{background:#f3f7fb;font-weight:700;color:var(--navy)}
   // lines loaded from the database: rebuild section rows
   lines = lines.map(l => /^## /.test(l.description) && Number(l.qty)===0 ? { is_section:true, section: l.description.slice(3), description:'', qty:0, unit_price:0 }
     : Object.assign(l, { qty: Number(l.qty), unit_price: Number(l.unit_price), unit_cost: l.unit_cost==null ? null : Number(l.unit_cost) }));
+  if (!est.id && co.default_op_pct != null) est.op_pct = Number(co.default_op_pct);
+  if (!est.id && !est.terms && co.default_terms) est.terms = co.default_terms;
   if (!est.id && !est.terms) est.terms = 'This estimate is based on conditions observed at the time of inspection. Hidden damage found during work may require a revised estimate. Valid for 30 days.';
   const pct = Number(est.price_adjust_pct)||0;
   $('#adjNote').innerHTML = pct ? '<b>Territory pricing:</b> lines added here are '+(pct>0?'+':'')+pct+'% vs. your price list'+(est.price_territory?' ('+esc(est.price_territory)+')':'')+'.'
