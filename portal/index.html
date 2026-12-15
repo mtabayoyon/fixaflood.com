@@ -481,7 +481,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
   $('#logoFile').onchange = async e => {
     const f = e.target.files[0]; if (!f) return; if (f.size > 2097152) return flash('Logo must be under 2 MB.', false);
     const ext = (f.name.split('.').pop() || 'png').toLowerCase(), path = co.id + '/logo-' + Date.now() + '.' + ext;
-    const up = await db.storage.from('company-logos').upload(path, f, { contentType: f.type, upsert: true }); if (up.error) return flash(up.error.message, false);
+    const up = await db.storage.from('company-logos').upload(path, f, { contentType: f.type, upsert: false }); if (up.error) return flash(up.error.message, false);
     const url = db.storage.from('company-logos').getPublicUrl(path).data.publicUrl;
     const { error } = await db.from('companies').update({ logo_url: url }).eq('id', co.id); if (error) return flash(error.message, false);
     flash('Logo updated.', true); loadProfile();
