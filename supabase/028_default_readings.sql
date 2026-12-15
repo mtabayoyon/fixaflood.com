@@ -57,13 +57,15 @@ select add_default_moisture_readings(id) from moisture_points where is_default a
 
 -- 2. Atmosphere: days 1-3 for Outside, Unaffected, Affected and Dehu exhaust, showing the affected area drying and the
 --    grain depression (affected GPP minus dehu exhaust GPP) on day one. GPP and dew point use the portal's formula.
-create or replace function ensure_atmo_defaults(lid uuid) returns int
+drop function if exists ensure_atmo_defaults(uuid);
+create or replace function ensure_atmo_defaults(lid uuid, force boolean default false) returns int
 language plpgsql security definer set search_path = public as $$
 declare l leads; day0 timestamptz; n int := 0; r record;
 begin
   select * into l from leads where id = lid;
   if l.id is null or not (is_staff() or l.company_id in (select my_company_ids())) then raise exception 'Not allowed'; end if;
-  if exists (select 1 from atmospheric_readings where lead_id = lid) then return 0; end if;
+  if not force and exists (select 1 from atmospheric_readings where lead_id = lid) then return 0; end if;
+  if exists (select 1 from atmospheric_readings where lead_id = lid and is_default) then return 0; end if;
   day0 := date_trunc('day', now() at time zone 'America/Los_Angeles') at time zone 'America/Los_Angeles' + interval '10 hours';
   for r in select * from (values
     ('Outside', 0, 68, 55, 55.8, 51.2), ('Outside', 1, 68, 55, 55.8, 51.2), ('Outside', 2, 68, 55, 55.8, 51.2),
