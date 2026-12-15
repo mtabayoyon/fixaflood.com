@@ -86,6 +86,7 @@ tr.dirty td{background:#fff8e6}
 
   <section id="tab-terr">
     <div class="stats" id="stats"></div>
+    <div class="card" id="revCard"></div>
     <div class="card">
       <div class="bar">
         <input id="q" placeholder="Search city or state" style="min-width:200px">
@@ -406,6 +407,28 @@ tr.dirty td{background:#fff8e6}
       ['Monthly revenue (sold)', money(mrr)], ['Annual revenue (sold)', money(mrr*12)],
       ['Potential monthly (available)', money(avail.reduce((a,r)=>a+(Number(r.price_monthly)||0),0))]
     ].map(([k,v])=>'<div class="stat"><b>'+v+'</b><span>'+k+'</span></div>').join('');
+    renderRevenue();
+  }
+  // Recognized (billing now) vs potential (if every territory sold with every service), for everything that has a price
+  function renderRevenue(){
+    const pp = (k, d) => { const p = (plans||[]).find(x=>x.key===k); return p ? Number(p.price_monthly) : d; };
+    const house = terr.filter(r=>r.status==='house'), owned = new Set(house.map(r=>r.exclusive_company_id).filter(Boolean));
+    const billing = terr.filter(r=>['sold','verifying'].includes(r.status));
+    const cs = companies.filter(c=>!owned.has(c.id)), oc = companies.filter(c=>owned.has(c.id));
+    const sum = (a, f) => a.reduce((t,x)=>t+(Number(f(x))||0),0);
+    const suiteP = pp('portal_suite',149), ppcP = pp('ppc_management',299), sellable = terr.length - house.length;
+    const rows = [
+      ['Exclusive territories', sum(billing, r=>r.price_monthly), sum(house, r=>r.price_monthly), sum(terr.filter(r=>r.status!=='house'), r=>r.price_monthly), billing.length + ' of ' + sellable + ' sold'],
+      ['Pro Portal suite', sum(cs.filter(c=>c.portal_suite), c=>c.portal_suite_price ?? suiteP), sum(oc.filter(c=>c.portal_suite), c=>c.portal_suite_price ?? suiteP), sellable * suiteP, cs.filter(c=>c.portal_suite).length + ' companies · potential = one per territory'],
+      ['PPC ad management (minimum)', sum(cs.filter(c=>c.ppc_management), c=>c.ppc_fee ?? ppcP), sum(oc.filter(c=>c.ppc_management), c=>c.ppc_fee ?? ppcP), sellable * ppcP, cs.filter(c=>c.ppc_management).length + ' companies · potential = one per territory'],
+      ['Basic listings', sum(cs.filter(c=>c.listing_tier==='basic'), ()=>pp('basic',39)), 0, null, cs.filter(c=>c.listing_tier==='basic').length + ' companies']
+    ];
+    const tot = i => rows.reduce((t,r)=>t+(r[i]||0),0), pct = (a,b) => b ? Math.round(a/b*1000)/10 + '%' : '';
+    $('#revCard').innerHTML = '<h2 style="margin:0 0 4px;font-size:16px">Revenue: billing now vs potential</h2><p class="muted small" style="margin:0 0 8px">Billing now = sold territories and companies paying for each service. Owned markets = Allied house territories at their market price (not billed). Potential = every non-house territory sold with every service at today\'s prices.</p>'
+      + '<div class="scroll"><table><thead><tr><th>Service</th><th>Billing now /mo</th><th>Owned markets /mo</th><th>Potential /mo</th><th>Captured</th><th>Notes</th></tr></thead><tbody>'
+      + rows.map(r=>'<tr><td>'+r[0]+'</td><td><b>'+money(r[1])+'</b></td><td>'+money(r[2])+'</td><td>'+(r[3]==null?'<span class="muted">-</span>':money(r[3]))+'</td><td>'+(r[3]?pct(r[1],r[3]):'')+'</td><td class="small muted">'+r[4]+'</td></tr>').join('')
+      + '<tr><td><b>Total</b></td><td><b>'+money(tot(1))+'</b><br><span class="small muted">'+money(tot(1)*12)+'/yr</span></td><td><b>'+money(tot(2))+'</b></td><td><b>'+money(tot(3))+'</b><br><span class="small muted">'+money(tot(3)*12)+'/yr</span></td><td><b>'+pct(tot(1),tot(3))+'</b></td><td></td></tr>'
+      + '</tbody></table></div>';
   }
 
   $('#rows').addEventListener('input', e => {
