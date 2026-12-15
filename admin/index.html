@@ -41,7 +41,7 @@ tr.dirty td{background:#fff8e6}
 </style>
 </head>
 <body>
-<header><img src="/assets/fixaflood-logo-white.png" alt="FixAFlood"><strong>Admin</strong><span class="who" id="who"></span><button id="logout" class="hide">Sign out</button></header>
+<header><img src="/assets/fixaflood-logo-white.png" alt="FixAFlood"><strong>Admin</strong><a href="/portal/" style="color:#cfe3f3;font-size:13px">Open Pro Portal</a><span class="who" id="who"></span><button id="logout" class="hide">Sign out</button></header>
 
 <div id="loginView" class="card login hide">
   <h1>Admin sign-in</h1>
@@ -54,7 +54,7 @@ tr.dirty td{background:#fff8e6}
 
 <main id="app" class="hide">
   <div id="msg" class="msg"></div>
-  <div class="tabs"><button data-tab="terr" class="on">Territories</button><button data-tab="plans">Pricing plans</button><button data-tab="cos">Companies</button><button data-tab="revs">Reviews</button><button data-tab="team" class="owner-only">Team</button></div>
+  <div class="tabs"><button data-tab="terr" class="on">Territories</button><button data-tab="plans">Pricing plans</button><button data-tab="cos">Companies</button><button data-tab="leads">Leads</button><button data-tab="inbox">Inbox</button><button data-tab="revs">Reviews</button><button data-tab="team" class="owner-only">Team</button></div>
   <div id="roNote" class="msg" style="display:none;background:#eef4fb;color:#0a3566"></div>
 
   <section id="tab-terr">
@@ -123,6 +123,38 @@ tr.dirty td{background:#fff8e6}
         <select id="ncTier"><option>free</option><option>basic</option><option>exclusive</option></select>
         <button class="act" id="addCo">Add</button>
       </div>
+    </div>
+  </section>
+
+  <section id="tab-leads" class="hide">
+    <div class="card">
+      <div class="bar">
+        <select id="lCo"><option value="">All companies</option><option value="none">Not assigned</option></select>
+        <select id="lStage"><option value="">All stages</option></select>
+        <input id="lq" placeholder="Search name, phone or ZIP" style="min-width:220px">
+        <span class="muted" id="lCount"></span>
+      </div>
+      <div class="scroll"><table>
+        <thead><tr><th>Received</th><th>Customer</th><th>Phone</th><th>Damage</th><th>ZIP</th><th>Routed to</th><th>Company</th><th>Stage</th><th>Value</th></tr></thead>
+        <tbody id="leadRows"></tbody>
+      </table></div>
+      <p class="muted small">Change the company to reassign a lead. It moves into that company's Pro Portal right away.</p>
+    </div>
+  </section>
+
+  <section id="tab-inbox" class="hide">
+    <div class="card">
+      <div class="bar">
+        <select id="iKind"><option value="">Everything</option><option value="territory_application">Territory applications</option><option value="directory_claim">Directory claims</option><option value="listing">New listings</option></select>
+        <select id="iStatus"><option value="open">Needs action</option><option value="">All statuses</option></select>
+        <input id="iq" placeholder="Search company, name or email" style="min-width:220px">
+        <span class="muted" id="iCount"></span>
+      </div>
+      <div class="scroll"><table>
+        <thead><tr><th>Received</th><th>Type</th><th>Company</th><th>Contact</th><th>City</th><th>Status</th><th>Badge</th><th>Notes</th><th></th></tr></thead>
+        <tbody id="inboxRows"></tbody>
+      </table></div>
+      <p class="muted small">Directory claims: check the license, insurance and IICRC number, then set Status to Verified. The verified badge email goes out on the next badge run.</p>
     </div>
   </section>
 
@@ -197,8 +229,10 @@ tr.dirty td{background:#fff8e6}
 
   document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
     document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x === b));
-    ['terr','plans','cos','revs','team'].forEach(t => $('#tab-'+t).classList.toggle('hide', b.dataset.tab !== t));
+    ['terr','plans','cos','leads','inbox','revs','team'].forEach(t => $('#tab-'+t).classList.toggle('hide', b.dataset.tab !== t));
     if (b.dataset.tab === 'revs') loadReviews();
+    if (b.dataset.tab === 'leads') loadLeads();
+    if (b.dataset.tab === 'inbox') loadInbox();
     if (b.dataset.tab === 'team') loadTeam();
   });
 
@@ -361,6 +395,75 @@ tr.dirty td{background:#fff8e6}
     if (error) return flash($('#msg'), error.message, false);
     ['#ncName','#ncEmail','#ncPhone'].forEach(sel=>$(sel).value=''); flash($('#msg'), name + ' added.', true); await loadAll();
   };
+
+  // ---------- Leads ----------
+  const LSTAGES = ['new','contacted','inspection_scheduled','estimate_sent','won','in_progress','completed','review_requested','lost'];
+  let allLeads = [];
+  async function loadLeads(){
+    const { data, error } = await db.from('leads').select('*').order('received_at', { ascending:false }).limit(1000);
+    if (error) return flash($('#msg'), error.message, false);
+    allLeads = data || [];
+    const cur = $('#lCo').value;
+    $('#lCo').innerHTML = '<option value="">All companies</option><option value="none">Not assigned</option>' + companies.map(c=>'<option value="'+c.id+'">'+esc(c.name)+'</option>').join('');
+    $('#lCo').value = cur;
+    if ($('#lStage').options.length < 2) $('#lStage').innerHTML += LSTAGES.map(s=>'<option>'+s+'</option>').join('');
+    renderLeads();
+  }
+  function renderLeads(){
+    const c = $('#lCo').value, st = $('#lStage').value, q = $('#lq').value.toLowerCase();
+    const list = allLeads.filter(l => (!c || (c==='none' ? !l.company_id : l.company_id===c)) && (!st || l.stage===st)
+      && (!q || [l.first_name,l.last_name,l.phone,l.zip,l.email].join(' ').toLowerCase().includes(q)));
+    const coSel = id => '<select data-f="company_id"><option value="">Not assigned</option>' + companies.map(x=>'<option value="'+x.id+'"'+(x.id===id?' selected':'')+'>'+esc(x.name)+'</option>').join('') + '</select>';
+    $('#leadRows').innerHTML = list.map(l => '<tr data-id="'+l.id+'"><td class="small">'+new Date(l.received_at).toLocaleString()+'</td>'
+      + '<td>'+esc(((l.first_name||'')+' '+(l.last_name||'')).trim())+'</td><td>'+esc(l.phone)+'</td><td>'+esc(l.damage_type)+'</td><td>'+esc(l.zip)+'</td>'
+      + '<td class="small">'+esc(l.routed_to)+'</td><td>'+coSel(l.company_id)+'</td><td>'+esc(String(l.stage).replace(/_/g,' '))+'</td><td>'+(l.job_value?money(l.job_value):'')+'</td></tr>').join('')
+      || '<tr><td colspan="9" class="muted">No leads here.</td></tr>';
+    $('#lCount').textContent = list.length + ' lead' + (list.length===1?'':'s');
+  }
+  ['#lCo','#lStage','#lq'].forEach(sel => $(sel).addEventListener('input', renderLeads));
+  $('#leadRows').addEventListener('change', async e => {
+    if (e.target.dataset.f !== 'company_id') return; const id = e.target.closest('tr').dataset.id;
+    const { error } = await db.from('leads').update({ company_id: e.target.value || null }).eq('id', id);
+    flash($('#msg'), error ? error.message : 'Lead reassigned.', !error); if (!error) allLeads.find(l=>l.id===id).company_id = e.target.value || null;
+  });
+
+  // ---------- Inbox (applications, claims, listings) ----------
+  const KIND_NAME = { territory_application: 'Territory application', directory_claim: 'Directory claim', listing: 'New listing' };
+  const KIND_STATUSES = { territory_application: ['New','Contacted','Approved','Declined'], directory_claim: ['New','Verified','Rejected'],
+    listing: ['Waitlist','Awaiting payment','Paid','Approved','Rejected'] };
+  const DONE = ['Approved','Declined','Verified','Rejected'];
+  let inbox = [];
+  async function loadInbox(){
+    const { data, error } = await db.from('form_submissions').select('*').order('received_at', { ascending:false }).limit(1000);
+    if (error) return flash($('#msg'), error.message, false);
+    inbox = data || []; renderInbox();
+  }
+  function renderInbox(){
+    const k = $('#iKind').value, st = $('#iStatus').value, q = $('#iq').value.toLowerCase();
+    const list = inbox.filter(r => (!k || r.kind===k) && (st!=='open' || !DONE.includes(r.status)) && (!q || [r.company,r.name,r.email].join(' ').toLowerCase().includes(q)));
+    $('#inboxRows').innerHTML = list.map(r => { const opts = [...new Set((KIND_STATUSES[r.kind]||[]).concat([r.status]))];
+      return '<tr data-id="'+r.id+'"><td class="small">'+new Date(r.received_at).toLocaleString()+'</td><td class="small">'+(KIND_NAME[r.kind]||r.kind)+'</td>'
+      + '<td>'+esc(r.company)+(r.website?'<br><a class="small" target="_blank" href="'+esc(/^https?:/.test(r.website)?r.website:'https://'+r.website)+'">'+esc(r.website)+'</a>':'')+'</td>'
+      + '<td>'+esc(r.name)+'<br><span class="small"><a href="mailto:'+esc(r.email)+'">'+esc(r.email)+'</a> '+esc(r.phone)+'</span></td>'
+      + '<td class="small">'+esc([r.city,r.state].filter(Boolean).join(', ') || r.territory_slug)+'</td>'
+      + '<td><select data-f="status">'+opts.map(o=>'<option'+(o===r.status?' selected':'')+'>'+esc(o)+'</option>').join('')+'</select></td>'
+      + '<td class="small">'+(r.kind==='directory_claim' ? (r.badge_sent_at?'Sent '+r.badge_sent_at.slice(0,10):'-')+(r.badge_live?'<br>Live: '+esc(r.badge_live):'') : '')+'</td>'
+      + '<td><input data-f="notes" value="'+esc(r.notes)+'" style="min-width:160px"></td>'
+      + '<td><button class="link" data-a="details">Details</button></td></tr>'
+      + '<tr class="hide" data-details="'+r.id+'"><td colspan="9"><pre class="small" style="white-space:pre-wrap;margin:0">'
+      + esc(Object.entries(r.data||{}).filter(([,v])=>v!==''&&v!=null).map(([k2,v])=>k2+': '+v).join('\n'))+'</pre></td></tr>'; }).join('')
+      || '<tr><td colspan="9" class="muted">Nothing here.</td></tr>';
+    $('#iCount').textContent = list.length + ' item' + (list.length===1?'':'s');
+  }
+  ['#iKind','#iStatus','#iq'].forEach(sel => $(sel).addEventListener('input', renderInbox));
+  $('#inboxRows').addEventListener('click', e => { if (e.target.dataset.a !== 'details') return;
+    const id = e.target.closest('tr').dataset.id; document.querySelector('tr[data-details="'+id+'"]').classList.toggle('hide'); });
+  $('#inboxRows').addEventListener('change', async e => {
+    const f = e.target.dataset.f; if (!f) return; const id = e.target.closest('tr').dataset.id;
+    const patch = {}; patch[f] = e.target.value || null;
+    const { error } = await db.from('form_submissions').update(patch).eq('id', id);
+    flash($('#msg'), error ? error.message : 'Saved.', !error); if (!error) Object.assign(inbox.find(r=>r.id===id), patch);
+  });
 
   // ---------- Reviews ----------
   async function loadReviews(){

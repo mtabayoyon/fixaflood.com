@@ -19,12 +19,13 @@ const NOTIFY_ALL = "leads@fixaflood.com";                 // gets a copy of ever
 const PARTNERS_TO = "partners@fixaflood.com";             // gets contractor territory applications
 // Licensed territories: ZIP3 prefixes -> provider dispatch email (add licensees here as you sell territories)
 const TERRITORIES = [
-  { name: "SF Bay Area (Allied Restoration Company)", email: "dispatch@teamallied.co",
+  { name: "SF Bay Area (Allied Restoration Company)", email: "dispatch@teamallied.co", company: "allied-restoration-company",
     zip3: ["940","941","943","944","945","946","947","948","949","950","951","954"] },
 ];
 const SITE = "https://fixaflood.com";
 const SALES_TAB = "Territory Sales";
 const SUPABASE_URL = "https://ndmpnrolasnmififwhah.supabase.co";
+const KEEP_SHEET_COPY = true;   // also log leads to the Leads tab while moving to the database; set false to stop
 // ======================
 
 function doPost(e) {
@@ -52,7 +53,11 @@ function lead_(ss, d, id) {
     "Answers": answers, "Description": d.description || "", "Photos": photoLink,
     "Consent": c.consent ? "YES " + (c.consentAt || "") : "NO", "Page": d.page || "",
   };
-  append_(ss, "Leads", row);
+  if (!useDb_() || KEEP_SHEET_COPY) append_(ss, "Leads", row);
+  if (useDb_()) {
+    try { saveLeadToDb_(id, d, c, zip, t, answers, photoLink, row); }
+    catch (err) { console.error(err); MailApp.sendEmail(NOTIFY_ALL, "FixAFlood: lead " + id + " not saved to database", String(err)); }
+  }
   const to = [NOTIFY_ALL].concat(t ? [t.email] : []).join(",");
   const subject = "FixAFlood lead: " + (d.damageType || "damage") + " | " + zip + (t ? "" : " | UNSOLD TERRITORY");
   const body = Object.keys(row).map(k => k + ": " + row[k]).join("\n") + "\n\nCall this customer now. Speed wins the job.";
@@ -68,7 +73,8 @@ function territory_(ss, d, id) {
     "Years": d.years || "", "IICRC": d.iicrc || "", "24/7 dispatch": d.dispatch247 || "", "Notes": d.notes || "",
     "Source": (d.utm_source || "") + " / " + (d.utm_campaign || ""), "Page": d.page_url || "",
   };
-  append_(ss, "Territory Applications", row);
+  if (!useDb_() || KEEP_SHEET_COPY) append_(ss, "Territory Applications", row);
+  if (useDb_()) dbForm_("territory_application", id, row);
   MailApp.sendEmail({ to: PARTNERS_TO, subject: "Territory application: " + row.Company + " -> " + row.Territories,
     body: Object.keys(row).map(k => k + ": " + row[k]).join("\n"), replyTo: d.email || PARTNERS_TO, name: "FixAFlood Partners" });
   return ok_(id);
@@ -215,7 +221,9 @@ function status_() {
     if (st === "Sold") partners[id] = { company: r[S.col["Company"]], phone: String(r[S.col["Phone"]] || ""),
       website: String(r[S.col["Website"]] || ""), listing: String(r[S.col["Listing ID"]] || "") };
   }
-  const verified = [], ch = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(CLAIMS_TAB);
+  const verified = [], ch = useDb_() ? null : SpreadsheetApp.getActiveSpreadsheet().getSheetByName(CLAIMS_TAB);
+  if (useDb_()) db_("get", "form_submissions?select=listing_id&kind=eq.directory_claim&status=eq.Verified&listing_id=not.is.null")
+    .forEach(r => verified.push(r.listing_id));
   if (ch && ch.getLastRow() > 1) {
     const v = ch.getDataRange().getValues(), h = v[0];
     v.slice(1).forEach(r => { if (r[h.indexOf("Status")] === "Verified" && r[h.indexOf("Listing ID")]) verified.push(r[h.indexOf("Listing ID")]); });
@@ -339,7 +347,7 @@ function soldRoutes_(ss) {
   try { S = sales_(); } catch (err) { console.error(err); return []; }
   const v = S.v, c = n => S.col[n];
   return v.slice(1).filter(r => r[c("Status")] === "Sold" && r[c("ZIP3s")] && r[c("Lead email")]).map(r => ({
-    name: r[c("City")] + ", " + r[c("State")] + " (" + r[c("Company")] + ")", email: r[c("Lead email")],
+    name: r[c("City")] + ", " + r[c("State")] + " (" + r[c("Company")] + ")", email: r[c("Lead email")], tid: r[c("Territory ID")],
     zip3: String(r[c("ZIP3s")]).split(/[^0-9]+/).filter(Boolean) }));
 }
 
@@ -368,10 +376,11 @@ function claim_(ss, d, id) {
     "Program": d.program || "", "Business phone": d.business_phone || "", "Insurance": d.insurance || "", "Years in business": d.years || "",
     "City": d.city || "", "State": d.st || "", "Badge page": d.badge_page || "",
   };
-  append_(ss, CLAIMS_TAB, row);
+  if (!useDb_() || KEEP_SHEET_COPY) append_(ss, CLAIMS_TAB, row);
+  if (useDb_()) dbForm_("directory_claim", id, row);
   MailApp.sendEmail({ to: PARTNERS_TO, subject: (d.program ? "Verified badge application: " : "Directory claim: ") + row.Company + " (" + row["Listing ID"] + ")",
     body: Object.keys(row).map(k => k + ": " + row[k]).join("\n") +
-      "\n\nVerify the IICRC firm number on the IICRC Global Locator, then set Status to Verified in the '" + CLAIMS_TAB + "' tab.",
+      "\n\nVerify the IICRC firm number on the IICRC Global Locator, then set Status to Verified in " + (useDb_() ? "the admin dashboard Inbox (" + SITE + "/admin/)" : "the '" + CLAIMS_TAB + "' tab") + ".",
     replyTo: d.email || PARTNERS_TO, name: "FixAFlood Partners" });
   return ok_(id);
 }
@@ -417,7 +426,8 @@ function listing_(ss, d, id) {
     "IICRC #": d.iicrc || "", "License #": d.license_number || "",
     "Contact name": d.name || "", "Email": d.email || "", "Mobile": d.phone || "", "Page": d.page_url || "",
   };
-  append_(ss, SUBMIT_TAB, row);
+  if (!useDb_() || KEEP_SHEET_COPY) append_(ss, SUBMIT_TAB, row);
+  if (useDb_()) dbForm_("listing", id, row);
   MailApp.sendEmail({ to: PARTNERS_TO, name: "FixAFlood Partners",
     subject: (row.Plan === "waitlist" ? "Waitlist: " : "New listing (sent to checkout): ") + row.Company + " | " + city + ", " + st,
     body: Object.keys(row).map(k => k + ": " + row[k]).join("\n") +
@@ -428,6 +438,14 @@ function listing_(ss, d, id) {
 
 // After payment: the newest "Awaiting payment" submission for this territory becomes "Paid".
 function markSubmissionPaid_(tid, email) {
+  if (useDb_()) {
+    try {
+      const rows = db_("get", "form_submissions?select=id,email&kind=eq.listing&status=eq.Awaiting%20payment&territory_slug=eq." +
+        encodeURIComponent(tid) + "&order=received_at.desc");
+      const hit = rows.find(r => !email || !r.email || String(r.email).toLowerCase() === email.toLowerCase());
+      if (hit) db_("patch", "form_submissions?id=eq." + hit.id, { status: "Paid" }, "return=minimal");
+    } catch (err) { console.error(err); }
+  }
   const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SUBMIT_TAB);
   if (!sh || sh.getLastRow() < 2) return;
   const v = sh.getDataRange().getValues(), h = v[0], st = h.indexOf("Status"), t = h.indexOf("Territory ID"), em = h.indexOf("Email");
@@ -580,22 +598,35 @@ function setupCampaign() {
 // 1. Check a claim (license, insurance, IICRC on the IICRC Global Locator), then set its Status to Verified in "Directory Claims".
 // 2. Run sendBadgeEmails: every Verified row with an email and no "Badge sent" date gets its badge link. Safe to run any time.
 // 3. Run checkBadges (or setupBadgeTriggers once for a daily run) to see whose website shows the badge.
-function sendBadgeEmails() {
+// Verified claims from the database (or the Directory Claims tab without a database key), with a setter for badge fields.
+function claimRows_() {
+  if (useDb_()) {
+    const F = { "Badge sent": "badge_sent_at", "Badge live": "badge_live", "Badge checked": "badge_checked_at" };
+    return db_("get", "form_submissions?select=*&kind=eq.directory_claim&status=eq.Verified").map(r => ({
+      get: k => ({ "Listing ID": r.listing_id, "Email": r.email, "Status": r.status, "Name": r.name, "Website": r.website,
+        "Badge page": (r.data || {})["Badge page"], "Badge sent": r.badge_sent_at })[k] || "",
+      set: (k, val) => { const b = {}; b[F[k]] = val instanceof Date ? val.toISOString() : val; db_("patch", "form_submissions?id=eq." + r.id, b, "return=minimal"); } }));
+  }
   const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(CLAIMS_TAB);
-  if (!sh) throw new Error("No '" + CLAIMS_TAB + "' tab yet.");
+  if (!sh) return [];
   ensureCols_(sh, ["Badge sent", "Badge live", "Badge checked"]);
-  const v = sh.getDataRange().getValues(), h = v[0], col = n => h.indexOf(n);
+  const v = sh.getDataRange().getValues(), h = v[0];
+  return v.slice(1).map((r, j) => ({ get: k => r[h.indexOf(k)], set: (k, val) => sh.getRange(j + 2, h.indexOf(k) + 1).setValue(val) }));
+}
+
+function sendBadgeEmails() {
+  const claims = claimRows_();
   const idx = JSON.parse(UrlFetchApp.fetch(SITE + "/data/listings.json").getContentText());
   const useAlias = GmailApp.getAliases().indexOf(SENDER) > -1;
   let sent = 0;
-  for (let i = 1; i < v.length; i++) {
-    const r = v[i], lid = r[col("Listing ID")], email = r[col("Email")];
-    if (r[col("Status")] !== "Verified" || !email || r[col("Badge sent")] || !lid || lid === "new") continue;
+  for (const r of claims) {
+    const lid = r.get("Listing ID"), email = r.get("Email");
+    if (r.get("Status") !== "Verified" || !email || r.get("Badge sent") || !lid || lid === "new") continue;
     const c = idx[lid]; if (!c) continue;
     const link = SITE + "/directory/verified/badge/?l=" + encodeURIComponent(lid);
     const code = '<a href="' + SITE + c.u + '" target="_blank" title="' + c.n + ' is a FixAFlood Verified Pro"><img src="' + SITE +
       '/assets/badge/fixaflood-verified.svg" width="240" height="80" alt="FixAFlood Verified water damage restoration company"></a>';
-    const first = String(r[col("Name")] || "").split(" ")[0] || "there";
+    const first = String(r.get("Name") || "").split(" ")[0] || "there";
     const body = "Hi " + first + ",\n\n" + c.n + " is now a FixAFlood Verified Pro. Your directory listing shows Verified:\n" + SITE + c.u +
       "\n\nYour badge codes (dark, light and round seal) are here:\n" + link +
       "\n\nOr paste this into your website's footer or About page:\n\n" + code +
@@ -604,26 +635,22 @@ function sendBadgeEmails() {
       SENDER_NAME + "\n" + SENDER + " | 1-855-FIX-AFLOOD (855-349-2356)";
     const opt = { name: SENDER_NAME, replyTo: SENDER }; if (useAlias) opt.from = SENDER;
     GmailApp.sendEmail(email, c.n + " is FixAFlood Verified: your badge", body, opt);
-    sh.getRange(i + 1, col("Badge sent") + 1).setValue(new Date()); sent++;
+    r.set("Badge sent", new Date()); sent++;
   }
-  SpreadsheetApp.getActiveSpreadsheet().toast(sent + " badge email(s) sent.");
+  Logger.log(sent + " badge email(s) sent.");
 }
 
 function checkBadges() {
-  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(CLAIMS_TAB);
-  if (!sh) return;
-  ensureCols_(sh, ["Badge sent", "Badge live", "Badge checked"]);
-  const v = sh.getDataRange().getValues(), h = v[0], col = n => h.indexOf(n);
-  for (let i = 1; i < v.length; i++) {
-    const r = v[i]; if (r[col("Status")] !== "Verified") continue;
-    const urls = [r[col("Badge page")], r[col("Website")]].filter(String);
+  for (const r of claimRows_()) {
+    if (r.get("Status") !== "Verified") continue;
+    const urls = [r.get("Badge page"), r.get("Website")].filter(String);
     if (!urls.length) continue;
     let live = "No";
     for (const u of urls) {
       try { const html = UrlFetchApp.fetch(u, { muteHttpExceptions: true, followRedirects: true }).getContentText();
         if (/fixaflood\.com\/directory\//i.test(html) || /fixaflood-verified/i.test(html)) { live = "Yes"; break; } } catch (e) { live = "Error"; }
     }
-    sh.getRange(i + 1, col("Badge live") + 1, 1, 2).setValues([[live, new Date()]]);
+    r.set("Badge live", live); r.set("Badge checked", new Date());
   }
 }
 
@@ -638,6 +665,84 @@ function ensureCols_(sh, names) {
   if (missing.length) sh.getRange(1, head.length + 1, 1, missing.length).setValues([missing]).setFontWeight("bold");
 }
 
+
+// Saves a contractor application, directory claim or new listing to the database (admin dashboard > Inbox).
+function dbForm_(kind, id, row, quiet) {
+  try {
+    const data = {}; Object.keys(row).forEach(k => data[k] = row[k] instanceof Date ? row[k].toISOString() : row[k]);
+    const v = k => (row[k] === undefined || row[k] === "") ? null : String(row[k]);
+    db_("post", "form_submissions?on_conflict=code", [{ code: id, kind: kind, status: v("Status") || "New",
+      received_at: (row["Received"] instanceof Date ? row["Received"] : new Date()).toISOString(),
+      company: v("Company"), name: v("Name") || v("Contact name"), email: v("Email"), phone: v("Phone") || v("Mobile") || v("Business phone"),
+      website: v("Website"), city: v("City"), state: v("State"), territory_slug: v("Territory ID") || v("Territories"),
+      listing_id: v("Listing ID"), data: data }], "resolution=ignore-duplicates,return=minimal");
+  } catch (err) { if (quiet) throw err; console.error(err); MailApp.sendEmail(NOTIFY_ALL, "FixAFlood: " + kind + " " + id + " not saved to database", String(err)); }
+}
+
+// Run ONCE from the editor: copies Territory Applications, Directory Claims and Directory Submissions into the database.
+function migrateFormsToSupabase() {
+  if (!useDb_()) throw new Error("Add SUPABASE_SECRET_KEY in Project Settings > Script properties first");
+  const ss = SpreadsheetApp.getActiveSpreadsheet(), out = [];
+  [["Territory Applications", "territory_application", "App ID"], [CLAIMS_TAB, "directory_claim", "Claim ID"],
+   [SUBMIT_TAB, "listing", "Submission ID"]].forEach(([tab, kind, idCol]) => {
+    const sh = ss.getSheetByName(tab); if (!sh || sh.getLastRow() < 2) return;
+    const v = sh.getDataRange().getValues(), h = v[0];
+    v.slice(1).forEach((r, j) => {
+      const row = {}; h.forEach((k, i) => row[k] = r[i]);
+      const id = String(row[idCol] || (kind + "-" + (j + 2)));
+      dbForm_(kind, id, row, true);
+      const extra = {};
+      if (row["Badge sent"] instanceof Date) extra.badge_sent_at = row["Badge sent"].toISOString();
+      if (row["Badge live"]) extra.badge_live = String(row["Badge live"]);
+      if (row["Badge checked"] instanceof Date) extra.badge_checked_at = row["Badge checked"].toISOString();
+      if (Object.keys(extra).length) db_("patch", "form_submissions?code=eq." + encodeURIComponent(id), extra, "return=minimal");
+      out.push(id);
+    });
+  });
+  Logger.log(out.length + " applications, claims and listings copied to the database");
+}
+
+// Saves a website lead to the database, assigned to the company that owns the territory (shows in their CRM portal).
+function saveLeadToDb_(id, d, c, zip, t, answers, photoLink, row) {
+  let companyId = null, territoryId = null;
+  if (t && t.company) {
+    const co = db_("get", "companies?select=id&slug=eq." + encodeURIComponent(t.company));
+    if (co.length) companyId = co[0].id;
+  } else if (t && t.tid) {
+    const tr = db_("get", "territories?select=id,exclusive_company_id&slug=eq." + encodeURIComponent(t.tid));
+    if (tr.length) { territoryId = tr[0].id; companyId = tr[0].exclusive_company_id; }
+  }
+  db_("post", "leads?on_conflict=lead_code", [{
+    lead_code: id, company_id: companyId, territory_id: territoryId, routed_to: row["Routed to"], source: "website",
+    damage_type: d.damageType || null, first_name: c.firstName || null, last_name: c.lastName || null,
+    phone: c.phone || null, email: c.email || null, address: c.address || null, zip: zip || null,
+    answers: answers || null, description: d.description || null, photos_url: photoLink || null,
+    consent: row["Consent"], page: d.page || null }], "resolution=ignore-duplicates,return=minimal");
+}
+
+// Run ONCE from the editor: copies the Leads tab into the database (Allied's Bay Area leads go to Allied's portal).
+function migrateLeadsToSupabase() {
+  if (!useDb_()) throw new Error("Add SUPABASE_SECRET_KEY in Project Settings > Script properties first");
+  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName("Leads");
+  if (!sh || sh.getLastRow() < 2) { Logger.log("No leads to copy"); return; }
+  const v = sh.getDataRange().getValues(), h = v[0], g = (r, k) => { const i = h.indexOf(k); return i < 0 ? "" : r[i]; };
+  const co = db_("get", "companies?select=id,slug");
+  const bySlug = {}; co.forEach(x => bySlug[x.slug] = x.id);
+  const rows = v.slice(1).filter(r => g(r, "Lead ID")).map(r => {
+    const zip = String(g(r, "ZIP") || ""), t = TERRITORIES.find(x => x.zip3.indexOf(zip.slice(0, 3)) > -1);
+    const rec = g(r, "Received");
+    return { lead_code: String(g(r, "Lead ID")), received_at: rec instanceof Date ? rec.toISOString() : new Date().toISOString(),
+      company_id: t && t.company ? (bySlug[t.company] || null) : null, territory_id: null, routed_to: String(g(r, "Routed to") || ""),
+      source: "website", damage_type: String(g(r, "Damage type") || "") || null, first_name: String(g(r, "First name") || "") || null,
+      last_name: String(g(r, "Last name") || "") || null, phone: String(g(r, "Phone") || "") || null, email: String(g(r, "Email") || "") || null,
+      address: String(g(r, "Address") || "") || null, zip: zip || null, answers: String(g(r, "Answers") || "") || null,
+      description: String(g(r, "Description") || "") || null, photos_url: String(g(r, "Photos") || "") || null,
+      consent: String(g(r, "Consent") || "") || null, page: String(g(r, "Page") || "") || null };
+  });
+  for (let i = 0; i < rows.length; i += 100)
+    db_("post", "leads?on_conflict=lead_code", rows.slice(i, i + 100), "resolution=ignore-duplicates,return=minimal");
+  Logger.log(rows.length + " leads copied to the database");
+}
 
 // Run ONCE from the editor after adding SUPABASE_SECRET_KEY: copies every row of the Territory Sales tab
 // (prices, statuses, buyers, ZIP3s, lead emails) into the database. Safe to re-run; the tab wins on conflicts.
