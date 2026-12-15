@@ -34,7 +34,7 @@ th{position:sticky;top:0;background:#f8fafc;font-size:12px;text-transform:upperc
 tr.dirty td{background:#fff8e6}
 .scroll{max-height:68vh;overflow:auto;border:1px solid var(--line);border-radius:10px}
 .badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:600}
-.s-available{background:#e6f6ea;color:var(--green)}.s-sold{background:#e6effa;color:var(--navy)}.s-house{background:#eef0f3;color:#475569}.s-reserved{background:#fff3e0;color:#b45309}.s-paused{background:#fdecec;color:var(--red)}
+.s-available{background:#e6f6ea;color:var(--green)}.s-sold{background:#e6effa;color:var(--navy)}.s-house{background:#eef0f3;color:#475569}.s-reserved{background:#fff3e0;color:#b45309}.s-paused{background:#fdecec;color:var(--red)}.s-pending,.s-verifying{background:#fff3e0;color:#b45309}
 .msg{padding:10px 14px;border-radius:8px;margin-bottom:12px;display:none}.msg.ok{display:block;background:#e6f6ea;color:var(--green)}.msg.err{display:block;background:#fdecec;color:var(--red)}
 .login{max-width:420px;margin:80px auto}.login h1{color:var(--navy);font-size:22px}
 .muted{color:var(--muted)}.small{font-size:12px}button.link{background:none;border:0;color:var(--aqua-d);cursor:pointer;font-weight:600;padding:2px 4px}button.link.red{color:var(--red)}.stars{color:#f59e0b;white-space:nowrap}.hide{display:none!important}
@@ -78,7 +78,7 @@ tr.dirty td{background:#fff8e6}
       <div class="scroll"><table>
         <thead><tr>
           <th data-k="city">City</th><th data-k="state">State</th><th data-k="tier">Tier</th><th data-k="status">Status</th>
-          <th data-k="price_monthly">$/month</th><th data-k="price_annual">$/year</th><th>Exclusive company</th><th>Notes</th>
+          <th data-k="price_monthly">$/month</th><th data-k="price_annual">$/year</th><th data-k="company_name">Buyer</th><th>Exclusive company</th><th>Lead email</th><th>ZIP3s</th><th>Notes</th>
         </tr></thead>
         <tbody id="rows"></tbody>
       </table></div>
@@ -161,7 +161,7 @@ tr.dirty td{background:#fff8e6}
   const $ = s => document.querySelector(s);
   const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
   const money = n => '$' + Math.round(Number(n)||0).toLocaleString();
-  const STATUSES = ['available','reserved','sold','house','paused'];
+  const STATUSES = ['available','pending','verifying','reserved','sold','house','paused'];
   let started = false, role = null, canEditPricing = false, cos = [], revs = [], team = [], coDirty = new Set(), db, terr = [], companies = [], plans = [], dirty = new Set(), sortK = 'state', sortDir = 1;
 
   function flash(el, text, ok){ el.textContent = text; el.className = 'msg ' + (ok ? 'ok' : 'err'); if (ok) setTimeout(()=>{ el.className='msg'; }, 4000); }
@@ -236,7 +236,10 @@ tr.dirty td{background:#fff8e6}
       + '<td><select data-f="status">'+STATUSES.map(s=>'<option'+(s===r.status?' selected':'')+'>'+s+'</option>').join('')+'</select> <span class="badge s-'+r.status+'">'+r.status+'</span></td>'
       + '<td><input class="num" type="number" min="0" data-f="price_monthly" value="'+(r.price_monthly??'')+'"></td>'
       + '<td><input class="num" type="number" min="0" data-f="price_annual" value="'+(r.price_annual??'')+'"></td>'
+      + '<td class="small">'+(r.company_name?esc(r.company_name)+(r.contact_email?'<br><span class="muted">'+esc(r.contact_email)+'</span>':'')+(r.renews_on?'<br><span class="muted">Renews '+r.renews_on.slice(0,10)+'</span>':''):'<span class="muted">-</span>')+'</td>'
       + '<td><select data-f="exclusive_company_id">'+coOpts(r.exclusive_company_id)+'</select></td>'
+      + '<td><input data-f="lead_email" value="'+esc(r.lead_email)+'" style="width:170px"></td>'
+      + '<td><input data-f="zip3" value="'+esc(r.zip3)+'" placeholder="940, 941" style="width:110px"></td>'
       + '<td><input data-f="notes" value="'+esc(r.notes)+'" style="width:100%;min-width:140px"></td></tr>').join('');
     if (!canEditPricing) $('#rows').querySelectorAll('input,select').forEach(el => el.disabled = true);
     $('#count').textContent = list.length + ' of ' + terr.length + ' shown';
@@ -246,11 +249,11 @@ tr.dirty td{background:#fff8e6}
 
   function renderStats(){
     const by = s => terr.filter(r=>r.status===s).length;
-    const sold = terr.filter(r=>r.status==='sold');
+    const sold = terr.filter(r=>r.status==='sold' || r.status==='verifying');
     const mrr = sold.reduce((a,r)=>a+(Number(r.price_monthly)||0),0);
     const avail = terr.filter(r=>r.status==='available');
     $('#stats').innerHTML = [
-      ['Territories', terr.length], ['Available', by('available')], ['Sold', by('sold')], ['Reserved', by('reserved')], ['House', by('house')],
+      ['Territories', terr.length], ['Available', by('available')], ['Sold', by('sold')], ['Verifying', by('verifying')], ['In checkout', by('pending')], ['Reserved', by('reserved')], ['House', by('house')],
       ['Monthly revenue (sold)', money(mrr)], ['Annual revenue (sold)', money(mrr*12)],
       ['Potential monthly (available)', money(avail.reduce((a,r)=>a+(Number(r.price_monthly)||0),0))]
     ].map(([k,v])=>'<div class="stat"><b>'+v+'</b><span>'+k+'</span></div>').join('');
@@ -283,7 +286,7 @@ tr.dirty td{background:#fff8e6}
 
   $('#saveAll').onclick = async () => {
     const btn = $('#saveAll'); btn.disabled = true; btn.textContent = 'Saving...';
-    const rows = terr.filter(r=>dirty.has(r.id)).map(r=>({ id:r.id, slug:r.slug, city:r.city, state:r.state, tier:r.tier, status:r.status, price_monthly:r.price_monthly, price_annual:r.price_annual, exclusive_company_id:r.exclusive_company_id, notes:r.notes }));
+    const rows = terr.filter(r=>dirty.has(r.id)).map(r=>({ id:r.id, slug:r.slug, city:r.city, state:r.state, tier:r.tier, status:r.status, price_monthly:r.price_monthly, price_annual:r.price_annual, exclusive_company_id:r.exclusive_company_id, notes:r.notes, lead_email:r.lead_email||null, zip3:r.zip3||null }));
     const { error } = await db.from('territories').upsert(rows);
     if (error){ flash($('#msg'), 'Not saved: ' + error.message, false); btn.disabled = false; return; }
     flash($('#msg'), 'Saved ' + rows.length + ' territor' + (rows.length>1?'ies':'y') + '.', true);

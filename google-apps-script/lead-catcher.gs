@@ -9,6 +9,9 @@
  * Setup: Google Sheet -> Extensions -> Apps Script -> paste this file -> Deploy -> New deployment
  *        -> Web app, Execute as: Me, Who has access: Anyone -> copy the /exec URL into assets/config.js (LEAD_URL).
  * Stripe: Project Settings -> Script properties -> add STRIPE_SECRET_KEY (never put the key in this file).
+ * Database: Project Settings -> Script properties -> add SUPABASE_SECRET_KEY (Supabase > Project Settings > API Keys > secret key).
+ *   With it set, territory prices, sales and lead routing come from the FixAFlood admin dashboard (fixaflood.com/admin)
+ *   instead of the Territory Sales tab. Without it, everything keeps using the tab.
  */
 
 // ===== EDIT THESE =====
@@ -21,6 +24,7 @@ const TERRITORIES = [
 ];
 const SITE = "https://fixaflood.com";
 const SALES_TAB = "Territory Sales";
+const SUPABASE_URL = "https://ndmpnrolasnmififwhah.supabase.co";
 // ======================
 
 function doPost(e) {
@@ -131,7 +135,48 @@ function doGet(e) {
 
 function json_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
 
+// ----- Database (Supabase) layer: same shape as the sheet, so the sales code works with either -----
+const DB_COLS = { "Territory ID": "slug", "City": "city", "State": "state", "Tier": "tier", "Price per year": "price_annual",
+  "Status": "status", "Pending until": "pending_until", "Checkout session": "checkout_session", "Company": "company_name",
+  "Contact name": "contact_name", "Email": "contact_email", "Phone": "contact_phone", "Paid on": "paid_on", "Renews on": "renews_on",
+  "Stripe subscription": "stripe_subscription", "Lead email": "lead_email", "ZIP3s": "zip3", "Listing ID": "listing_id",
+  "Website": "website", "Notes": "notes" };
+const TO_SHEET_STATUS = { available: "Available", pending: "Pending", verifying: "Verifying", sold: "Sold", house: "House",
+  reserved: "Reserved", paused: "Paused" };
+
+function dbKey_() { return PropertiesService.getScriptProperties().getProperty("SUPABASE_SECRET_KEY"); }
+function useDb_() { return !!dbKey_(); }
+function where_() { return useDb_() ? "the admin dashboard (" + SITE + "/admin/)" : "the '" + SALES_TAB + "' tab"; }
+
+function db_(method, path, body, prefer) {
+  const key = dbKey_();
+  const opt = { method: method, muteHttpExceptions: true, headers: { apikey: key, "Content-Type": "application/json" } };
+  if (prefer) opt.headers.Prefer = prefer;
+  if (body !== undefined) opt.payload = JSON.stringify(body);
+  const r = UrlFetchApp.fetch(SUPABASE_URL + "/rest/v1/" + path, opt), t = r.getContentText();
+  if (r.getResponseCode() >= 300) throw new Error("Database error " + r.getResponseCode() + ": " + t.slice(0, 300));
+  return t ? JSON.parse(t) : null;
+}
+
+function dbValue_(field, val) {
+  if (val instanceof Date) return val.toISOString();
+  if (val === "" || val === undefined) return null;
+  if (field === "Status") return String(val).toLowerCase();
+  if (field === "ZIP3s" || field === "Phone") return String(val);
+  return val;
+}
+
 function sales_() {
+  if (useDb_()) {
+    const rows = db_("get", "territories?select=*&order=state,city");
+    const v = [H].concat(rows.map(r => H.map(h => {
+      let x = r[DB_COLS[h]];
+      if (h === "Status") x = TO_SHEET_STATUS[x] || x;
+      return x === null || x === undefined ? "" : x;
+    })));
+    const col = {}; H.forEach((h, i) => col[h] = i);
+    return { db: true, v: v, col: col, ids: [null].concat(rows.map(r => r.id)) };
+  }
   const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SALES_TAB);
   if (!sh) throw new Error("Run setupTerritorySales first");
   const v = sh.getDataRange().getValues(), head = v[0];
@@ -144,7 +189,13 @@ function rowOf_(S, tid) {
   return -1;
 }
 
-function set_(S, i, field, val) { S.sh.getRange(i + 1, S.col[field] + 1).setValue(val); S.v[i][S.col[field]] = val; }
+function set_(S, i, field, val) {
+  if (S.db) {
+    const body = {}; body[DB_COLS[field]] = dbValue_(field, val);
+    db_("patch", "territories?id=eq." + S.ids[i], body, "return=minimal");
+  } else S.sh.getRange(i + 1, S.col[field] + 1).setValue(val);
+  S.v[i][S.col[field]] = val;
+}
 
 function isOpen_(S, i) {
   const st = S.v[i][S.col["Status"]];
@@ -160,6 +211,7 @@ function status_() {
     if (st === "Sold" || st === "Verifying") sold.push(id);
     else if (st === "House") house.push(id);
     else if (st === "Pending" && !isOpen_(S, i)) pending.push(id);
+    else if (st === "Reserved" || st === "Paused") pending.push(id);
     if (st === "Sold") partners[id] = { company: r[S.col["Company"]], phone: String(r[S.col["Phone"]] || ""),
       website: String(r[S.col["Website"]] || ""), listing: String(r[S.col["Listing ID"]] || "") };
   }
@@ -248,7 +300,7 @@ function confirm_(sessionId) {
       body: "Territory: " + name + " (" + tid + ")\nPrice: $" + r[S.col["Price per year"]] + "/year\nCompany: " + company +
         "\nContact: " + (c.name || "") + "\nEmail: " + (c.email || "") + "\nPhone: " + (c.phone || "") +
         "\nStripe session: " + sessionId + "\n\nNext: verify license, insurance, IICRC and 24/7 dispatch within 2 business days.\n" +
-        "Then in the '" + SALES_TAB + "' tab, fill ZIP3s and set Status to Sold so leads start routing.\n" +
+        "Then in " + where_() + ", fill in the ZIP3s and lead email and set Status to Sold so leads start routing.\n" +
         "If they don't qualify: refund in Stripe and set Status back to Available." });
     if (c.email) MailApp.sendEmail({ to: c.email, replyTo: PARTNERS_TO, name: "FixAFlood Partners",
       subject: "Your FixAFlood territory: " + name,
@@ -283,9 +335,9 @@ function stripeEvent_(evt) {
 
 // Leads route to licensees whose row is Sold and has ZIP3s filled in.
 function soldRoutes_(ss) {
-  const sh = ss.getSheetByName(SALES_TAB);
-  if (!sh) return [];
-  const v = sh.getDataRange().getValues(), h = v[0], c = n => h.indexOf(n);
+  let S;
+  try { S = sales_(); } catch (err) { console.error(err); return []; }
+  const v = S.v, c = n => S.col[n];
   return v.slice(1).filter(r => r[c("Status")] === "Sold" && r[c("ZIP3s")] && r[c("Lead email")]).map(r => ({
     name: r[c("City")] + ", " + r[c("State")] + " (" + r[c("Company")] + ")", email: r[c("Lead email")],
     zip3: String(r[c("ZIP3s")]).split(/[^0-9]+/).filter(Boolean) }));
@@ -340,7 +392,12 @@ function ensureTerritory_(city, st) {
   const lock = LockService.getScriptLock(); lock.waitLock(20000);
   try {
     const S = sales_();
-    if (rowOf_(S, tid) < 0) {
+    if (rowOf_(S, tid) < 0 && S.db) {
+      const name = /[A-Z]/.test(city) ? city : city.replace(/\b\w/g, c => c.toUpperCase());
+      db_("post", "territories?on_conflict=slug", [{ slug: tid, city: name, state: st, tier: "E", price_annual: DEFAULT_PRICE,
+        price_monthly: Math.round(DEFAULT_PRICE / 12), status: "available", notes: "City added by a business " + new Date().toDateString() }],
+        "resolution=ignore-duplicates,return=minimal");
+    } else if (rowOf_(S, tid) < 0) {
       const row = H.map(h => ({ "Territory ID": tid, "City": /[A-Z]/.test(city) ? city : city.replace(/\b\w/g, c => c.toUpperCase()), "State": st, "Tier": "New",
         "Price per year": DEFAULT_PRICE, "Status": "Available", "Notes": "City added by a business " + new Date().toDateString() })[h] || "");
       S.sh.appendRow(row);
@@ -579,4 +636,31 @@ function ensureCols_(sh, names) {
   const head = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0];
   const missing = names.filter(n => head.indexOf(n) < 0);
   if (missing.length) sh.getRange(1, head.length + 1, 1, missing.length).setValues([missing]).setFontWeight("bold");
+}
+
+
+// Run ONCE from the editor after adding SUPABASE_SECRET_KEY: copies every row of the Territory Sales tab
+// (prices, statuses, buyers, ZIP3s, lead emails) into the database. Safe to re-run; the tab wins on conflicts.
+function migrateSalesToSupabase() {
+  if (!useDb_()) throw new Error("Add SUPABASE_SECRET_KEY in Project Settings > Script properties first");
+  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SALES_TAB);
+  if (!sh) throw new Error("No '" + SALES_TAB + "' tab to copy");
+  const v = sh.getDataRange().getValues(), h = v[0];
+  const rows = v.slice(1).filter(r => r[h.indexOf("Territory ID")]).map(r => {
+    const o = {};
+    H.forEach(k => { const i = h.indexOf(k); o[DB_COLS[k]] = i < 0 ? null : dbValue_(k, r[i]); });
+    if (!o.status) o.status = "available";
+    o.price_monthly = o.price_annual ? Math.round(Number(o.price_annual) / 12) : null;
+    return o;
+  }).filter(o => o.city && o.state);
+  for (let i = 0; i < rows.length; i += 100)
+    db_("post", "territories?on_conflict=slug", rows.slice(i, i + 100), "resolution=merge-duplicates,return=minimal");
+  Logger.log(rows.length + " territories copied to the database");
+}
+
+// Run from the editor to check the database connection.
+function testDatabase() {
+  const S = sales_();
+  Logger.log((S.db ? "Database" : "Sheet") + ": " + (S.v.length - 1) + " territories; " +
+    soldRoutes_(SpreadsheetApp.getActiveSpreadsheet()).length + " routing to licensees");
 }

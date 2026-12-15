@@ -1,5 +1,5 @@
 // FixAFlood database client (Supabase). Load after config.js.
-// Usage: const db = await window.fafDb(); const { data } = await db.from('territories').select('*');
+// Usage: const db = await window.fafDb(); const { data } = await db.from('public_territories').select('*');
 (function () {
   var promise = null;
   window.fafDb = function () {
