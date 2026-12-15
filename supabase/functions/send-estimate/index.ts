@@ -1,0 +1,97 @@
+// FixAFlood Edge Function: send-estimate
+// action "send":   a logged-in company user emails an estimate's signing link to the customer.
+// action "signed": the public signing page calls this after a signature; emails the company and a copy to the customer.
+// Secrets (Supabase > Edge Functions > Secrets): RESEND_API_KEY (required), FROM_EMAIL, SITE_URL (optional).
+import { createClient } from "npm:@supabase/supabase-js@2";
+
+const URL_ = Deno.env.get("SUPABASE_URL") || "";
+const SERVICE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+const ANON = Deno.env.get("SUPABASE_ANON_KEY") || "";
+const RESEND = Deno.env.get("RESEND_API_KEY") || "";
+const FROM = Deno.env.get("FROM_EMAIL") || "estimates@fixaflood.com";
+const SITE = (Deno.env.get("SITE_URL") || "https://fixaflood.com").replace(/\/$/, "");
+const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type", "Access-Control-Allow-Methods": "POST, OPTIONS" };
+const out = (o: unknown, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { ...cors, "Content-Type": "application/json" } });
+const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" } as Record<string, string>)[c]);
+const money = (n: unknown) => "$" + Number(n || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const okEmail = (e: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
+
+async function mail(to: string, subject: string, html: string, fromName: string, replyTo?: string) {
+  if (!RESEND) throw new Error("Email is not set up yet: add RESEND_API_KEY in Supabase Edge Function secrets.");
+  const r = await fetch("https://api.resend.com/emails", {
+    method: "POST", headers: { Authorization: "Bearer " + RESEND, "Content-Type": "application/json" },
+    body: JSON.stringify({ from: `${fromName.replace(/[<>"]/g, "")} <${FROM}>`, to: [to], subject, html, ...(replyTo ? { reply_to: replyTo } : {}) }),
+  });
+  if (!r.ok) throw new Error("Email service error: " + (await r.text()).slice(0, 300));
+}
+
+function shell(co: any, inner: string) {
+  const logo = co.logo_url ? `<img src="${esc(co.logo_url)}" alt="${esc(co.name)}" style="max-height:60px;max-width:220px;margin-bottom:12px">` : `<div style="font-size:20px;font-weight:700;margin-bottom:12px">${esc(co.name)}</div>`;
+  const foot = [co.phone, co.email, co.website].filter(Boolean).map(esc).join(" &middot; ");
+  return `<div style="font-family:Arial,Helvetica,sans-serif;background:#f4f6f9;padding:24px"><div style="max-width:560px;margin:0 auto;background:#fff;border-radius:10px;padding:28px;color:#14213d">${logo}${inner}
+  <hr style="border:none;border-top:1px solid #e3e7ee;margin:24px 0 12px"><div style="font-size:12px;color:#6b7385">${esc(co.name)}${foot ? "<br>" + foot : ""}${co.license_info ? "<br>" + esc(co.license_info) : ""}</div></div></div>`;
+}
+const button = (href: string, label: string) => `<p style="margin:24px 0"><a href="${esc(href)}" style="background:#0b5cad;color:#fff;text-decoration:none;padding:12px 22px;border-radius:8px;font-weight:700;display:inline-block">${esc(label)}</a></p>`;
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
+  if (req.method !== "POST") return out({ error: "POST only" }, 405);
+  let b: any = {}; try { b = await req.json(); } catch { return out({ error: "Bad request" }, 400); }
+  const admin = createClient(URL_, SERVICE, { auth: { persistSession: false } });
+  try {
+    if (b.action === "send") {
+      const auth = req.headers.get("Authorization") || "";
+      if (!auth.startsWith("Bearer ")) return out({ error: "Please sign in again." }, 401);
+      const userDb = createClient(URL_, ANON, { global: { headers: { Authorization: auth } }, auth: { persistSession: false } });
+      const { data: u } = await userDb.auth.getUser(auth.slice(7));
+      if (!u?.user) return out({ error: "Please sign in again." }, 401);
+      // Row-level security decides access: if this user cannot read the estimate, they cannot send it.
+      const { data: e } = await userDb.from("estimates").select("*").eq("id", b.estimate_id).maybeSingle();
+      if (!e) return out({ error: "Estimate not found, or you do not have access to it." }, 404);
+      if (e.status === "void" || e.status === "signed") return out({ error: "This estimate is " + e.status + " and cannot be sent." }, 400);
+      const to = String(b.to || "").trim().toLowerCase();
+      if (!okEmail(to)) return out({ error: "Please enter a valid customer email." }, 400);
+      const { data: co } = await admin.from("companies").select("*").eq("id", e.company_id).single();
+      const { data: lead } = await admin.from("leads").select("first_name,last_name").eq("id", e.lead_id).maybeSingle();
+      const first = (lead?.first_name || "").trim() || "there";
+      const link = `${SITE}/sign/?t=${e.public_token}`;
+      const note = String(b.message || "").trim().slice(0, 2000);
+      const html = shell(co, `<p>Hi ${esc(first)},</p><p>Here is your estimate <b>${esc(e.estimate_no)}</b>${e.title ? " for " + esc(e.title) : ""} from ${esc(co.name)}.</p>
+        <p style="font-size:22px;font-weight:700;margin:8px 0">${money(e.total)}</p>
+        ${note ? `<p style="white-space:pre-wrap;background:#f4f6f9;padding:12px;border-radius:8px">${esc(note)}</p>` : ""}
+        <p>You can review every line and sign online. It takes about a minute.</p>${button(link, "Review and sign")}
+        <p style="font-size:13px;color:#6b7385">Questions? Just reply to this email${co.phone ? " or call " + esc(co.phone) : ""}.</p>`);
+      await mail(to, `Your estimate ${e.estimate_no} from ${co.name}`, html, co.name, co.email || undefined);
+      await admin.from("estimates").update({ status: ["draft", "declined"].includes(e.status) ? "sent" : e.status, sent_at: new Date().toISOString(), sent_to: to, send_count: (e.send_count || 0) + 1 }).eq("id", e.id);
+      await admin.from("lead_activities").insert({ lead_id: e.lead_id, kind: "system", body: `Estimate ${e.estimate_no} emailed to ${to} for signature`, author_email: u.user.email });
+      return out({ ok: true, to });
+    }
+
+    if (b.action === "signed") {
+      const { data: e } = await admin.from("estimates").select("*").eq("public_token", b.t).maybeSingle();
+      if (!e || e.status !== "signed" || e.signed_notified_at) return out({ ok: true, skipped: true });
+      // claim it first so a double call cannot send twice
+      const { data: claimed } = await admin.from("estimates").update({ signed_notified_at: new Date().toISOString() }).eq("id", e.id).is("signed_notified_at", null).select("id");
+      if (!claimed?.length) return out({ ok: true, skipped: true });
+      const { data: co } = await admin.from("companies").select("*").eq("id", e.company_id).single();
+      const { data: lead } = await admin.from("leads").select("first_name,last_name,email,address").eq("id", e.lead_id).maybeSingle();
+      const { data: sg } = await admin.from("estimate_signatures").select("signer_email").eq("estimate_id", e.id).eq("action", "signed").order("created_at", { ascending: false }).limit(1).maybeSingle();
+      const link = `${SITE}/sign/?t=${e.public_token}`;
+      const when = new Date(e.signed_at).toLocaleString("en-US", { timeZone: "America/Los_Angeles" });
+      const sent: string[] = [];
+      if (co.email && okEmail(co.email)) {
+        await mail(co.email, `Signed: estimate ${e.estimate_no} (${money(e.total)})`, shell(co, `<p><b>${esc(e.signer_name)}</b> signed estimate <b>${esc(e.estimate_no)}</b> for <b>${money(e.total)}</b> on ${esc(when)}.</p>${lead?.address ? `<p>Property: ${esc(lead.address)}</p>` : ""}${button(SITE + "/portal/", "Open the Pro Portal")}`), "FixAFlood");
+        sent.push("company");
+      }
+      const cust = String(sg?.signer_email || lead?.email || "").trim();
+      if (cust && okEmail(cust)) {
+        await mail(cust, `Your signed estimate ${e.estimate_no} from ${co.name}`, shell(co, `<p>Thank you, ${esc(e.signer_name)}. We received your signature on estimate <b>${esc(e.estimate_no)}</b> for <b>${money(e.total)}</b>.</p><p>You can view or print your signed copy anytime:</p>${button(link, "View signed estimate")}`), co.name, co.email || undefined);
+        sent.push("customer");
+      }
+      return out({ ok: true, sent });
+    }
+    return out({ error: "Unknown action" }, 400);
+  } catch (err) {
+    return out({ error: String((err as Error).message || err) }, 500);
+  }
+});

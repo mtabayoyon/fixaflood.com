@@ -121,6 +121,7 @@ canvas{width:100%;height:180px;border:2px dashed #b9c7d6;border-radius:10px;back
       o.fillStyle = '#fff'; o.fillRect(0, 0, out.width, out.height); o.drawImage(cv, 0, 0);
       const { data, error } = await db.rpc('sign_estimate', { t, signer: $('#sName').value.trim(), signer_email: $('#sEmail').value.trim(), sig: out.toDataURL('image/png'), agree: true });
       if (error || (data && data.error)){ $('#signBtn').disabled = false; $('#signBtn').textContent = 'Sign and approve'; return msg((data && data.error) || 'Sorry, that did not go through. Please try again.'); }
+      try { db.functions.invoke('send-estimate', { body: { action: 'signed', t } }); } catch(_){}
       window.scrollTo(0, 0); load();
     };
     $('#declineBtn').onclick = async () => {

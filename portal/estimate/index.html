@@ -63,9 +63,11 @@ tr.sec td{background:#f3f7fb;font-weight:700;color:var(--navy)}
     <div class="bar"><strong>Customer signature</strong><span class="muted small" id="signStatus"></span><span style="margin-left:auto"></span>
       <button class="act" id="sendSign">Send for signature</button><button class="act alt" id="signHere">Sign on this device</button></div>
     <div id="sendBox" class="hide" style="margin-top:10px">
-      <div class="bar"><input id="signLink" readonly style="flex:1"><button class="act alt" id="copyLink">Copy link</button></div>
-      <div class="bar" style="margin-top:8px"><a class="act" id="mailLink" style="text-decoration:none">Email it</a><a class="act alt" id="smsLink" style="text-decoration:none">Text it</a>
-        <span class="muted small">Opens your email or text app with the message ready to send.</span></div>
+      <div class="bar"><input id="sendTo" type="email" placeholder="Customer email" style="flex:1"><button class="act" id="emailNow">Email it now</button></div>
+      <textarea id="sendNote" rows="2" placeholder="Optional note to the customer" style="width:100%;margin-top:8px"></textarea>
+      <div class="muted small" id="sentInfo" style="margin-top:4px"></div>
+      <div class="bar" style="margin-top:10px"><input id="signLink" readonly style="flex:1"><button class="act alt" id="copyLink">Copy link</button><a class="act alt" id="smsLink" style="text-decoration:none">Text it</a></div>
+      <div class="muted small">Email is sent from the system with your company name and logo. Replies go to your company email.</div>
     </div>
   </div>
   <div class="card hide" id="sigCard"></div>
@@ -368,13 +370,26 @@ tr.sec td{background:#f3f7fb;font-weight:700;color:var(--navy)}
     if (!await ensureSaved()) return;
     if (est.status === 'draft' || est.status === 'declined'){ $('#status').value = 'sent'; await save(); }
     const url = signUrl(), name = ((lead.first_name||'')+' '+(lead.last_name||'')).trim() || 'there';
-    const subj = 'Your estimate ' + est.estimate_no + ' from ' + (co.name||'');
-    const body = 'Hi ' + name.split(' ')[0] + ',\n\nHere is your estimate ' + est.estimate_no + ' for ' + money(est.total) + '. You can review and sign it here:\n' + url
-      + '\n\nCall us with any questions' + (co.phone ? ' at ' + co.phone : '') + '.\n\n' + (co.name||'');
     $('#signLink').value = url; $('#sendBox').classList.remove('hide');
-    $('#mailLink').href = 'mailto:' + encodeURIComponent(lead.email||'') + '?subject=' + encodeURIComponent(subj) + '&body=' + encodeURIComponent(body);
+    if (!$('#sendTo').value) $('#sendTo').value = lead.email || '';
+    $('#sentInfo').textContent = est.sent_at ? 'Last emailed to ' + (est.sent_to||'') + ' on ' + new Date(est.sent_at).toLocaleString() : '';
     $('#smsLink').href = 'sms:' + encodeURIComponent(lead.phone||'') + '?&body=' + encodeURIComponent('Your estimate from ' + (co.name||'') + ' (' + money(est.total) + '): ' + url);
     renderSignature();
+  };
+  $('#emailNow').onclick = async () => {
+    const to = $('#sendTo').value.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) return flash('Enter a valid customer email.', false);
+    if (!await ensureSaved()) return;
+    const b = $('#emailNow'); b.disabled = true; b.textContent = 'Sending...';
+    try {
+      const { data, error } = await db.functions.invoke('send-estimate', { body: { action: 'send', estimate_id: est.id, to, message: $('#sendNote').value } });
+      let err = (data && data.error) || null;
+      if (error && !err){ try { err = (await error.context.json()).error; } catch(_){ err = error.message; } }
+      if (err) return flash(err, false);
+      est.status = est.status === 'draft' || est.status === 'declined' ? 'sent' : est.status; est.sent_at = new Date().toISOString(); est.sent_to = to;
+      $('#status').value = est.status; $('#sendNote').value = '';
+      $('#sentInfo').textContent = 'Emailed to ' + to + ' just now.'; flash('Estimate emailed to ' + to + '.', true); renderSignature();
+    } finally { b.disabled = false; b.textContent = 'Email it now'; }
   };
   $('#copyLink').onclick = async () => { try { await navigator.clipboard.writeText($('#signLink').value); flash('Link copied.', true); } catch(e){ $('#signLink').select(); } };
   $('#signHere').onclick = async () => { if (!await ensureSaved()) return; window.open(signUrl(), '_blank'); };
