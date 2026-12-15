@@ -234,7 +234,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
     say('Password saved. You can now sign in with your email and password on any computer.', true);
     $('#pw1').value = $('#pw2').value = ''; setTimeout(() => { $('#pwSetView').classList.add('hide'); start(); }, 1800);
   };
-  if (/type=recovery/.test(location.hash)) setTimeout(showPwSet, 400);
+  if (/type=(recovery|invite)/.test(location.hash)) setTimeout(showPwSet, 400);
   $('#logout').onclick = async () => { await db.auth.signOut(); location.reload(); };
   db.auth.onAuthStateChange((ev) => { if (ev === 'PASSWORD_RECOVERY') return showPwSet(); if (ev === 'SIGNED_IN') start(); });
   $('#coPick').onchange = async () => { co = companies.find(c=>c.id===$('#coPick').value); localSet('faf_co', co.id); closeDrawer(); await loadCompany(); };

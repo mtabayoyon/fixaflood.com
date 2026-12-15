@@ -215,6 +215,38 @@ Deno.serve(async (req) => {
       return out({ ok: true, sent });
     }
 
+    if (b.action === "invite_owner") {
+      // FixAFlood staff only: create the owner's login and email a "set your password" link
+      const auth = req.headers.get("Authorization") || "";
+      if (!auth.startsWith("Bearer ")) return out({ error: "Please sign in again." }, 401);
+      const userDb = createClient(URL_, ANON, { global: { headers: { Authorization: auth } }, auth: { persistSession: false } });
+      const { data: staff } = await userDb.rpc("is_staff");
+      if (!staff) return out({ error: "Only the FixAFlood team can send invites." }, 403);
+      const { data: co } = await admin.from("companies").select("*").eq("id", b.company_id).single();
+      if (!co) return out({ error: "Company not found." }, 404);
+      const { data: own } = await admin.from("company_members").select("email,name").eq("company_id", co.id).eq("role", "owner").order("added_at").limit(1).maybeSingle();
+      const email = String(own?.email || "").toLowerCase();
+      if (!okEmail(email)) return out({ error: "This company has no owner email yet." }, 400);
+      let link = "";
+      const inv = await admin.auth.admin.generateLink({ type: "invite", email, options: { redirectTo: SITE + "/portal/" } });
+      if (inv.error) {
+        const rec = await admin.auth.admin.generateLink({ type: "recovery", email, options: { redirectTo: SITE + "/portal/" } });
+        if (rec.error) return out({ error: "Could not create the login: " + rec.error.message }, 500);
+        link = rec.data.properties.action_link;
+      } else link = inv.data.properties.action_link;
+      const first = String(own?.name || "").split(" ")[0] || "there";
+      const html = shell({ name: "FixAFlood", phone: "(855) 349-2356", email: "partners@fixaflood.com", website: "fixaflood.com" },
+        `<p>Hi ${esc(first)},</p><p>Your FixAFlood Pro Portal for <b>${esc(co.name)}</b> is ready${co.verified ? ", and your listing is now <b>Verified</b>" : ""}.</p>
+        <p>The portal is where you get leads, write estimates, send work authorizations for e-signature, keep the job file and collect reviews.</p>
+        ${button(link, "Set your password and sign in")}
+        <p style="font-size:13px;color:#6b7385">This link works once. After that, sign in anytime at fixaflood.com/portal with your email and password.</p>
+        <p><b>First steps:</b></p><ol><li>Company tab: add your logo, address, license and review links.</li><li>Forms tab: add the starter forms.</li><li>Team tab: add your office and field team.</li></ol>
+        <p>Questions? Reply to this email or call (855) 349-2356.</p>`);
+      await mail(email, `Your FixAFlood Pro Portal is ready: ${co.name}`, html, "FixAFlood Partners", "partners@fixaflood.com");
+      await admin.from("companies").update({ invited_at: new Date().toISOString(), onboarding_status: co.onboarding_status || "approved" }).eq("id", co.id);
+      return out({ ok: true, to: email });
+    }
+
     return out({ error: "Unknown action" }, 400);
   } catch (err) {
     return out({ error: String((err as Error).message || err) }, 500);

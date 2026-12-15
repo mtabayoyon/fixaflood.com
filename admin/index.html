@@ -64,7 +64,7 @@ tr.dirty td{background:#fff8e6}
 
 <main id="app" class="hide">
   <div id="msg" class="msg"></div>
-  <div class="tabs"><button data-tab="terr" class="on">Territories</button><button data-tab="plans">Pricing plans</button><button data-tab="cos">Companies</button><button data-tab="leads">Leads</button><button data-tab="inbox">Inbox</button><button data-tab="revs">Reviews</button><button data-tab="team" class="owner-only">Team</button></div>
+  <div class="tabs"><button data-tab="terr" class="on">Territories</button><button data-tab="plans">Pricing plans</button><button data-tab="onb">Onboarding</button><button data-tab="cos">Companies</button><button data-tab="leads">Leads</button><button data-tab="inbox">Inbox</button><button data-tab="revs">Reviews</button><button data-tab="team" class="owner-only">Team</button></div>
   <div id="roNote" class="msg" style="display:none;background:#eef4fb;color:#0a3566"></div>
 
   <section id="tab-terr">
@@ -152,6 +152,16 @@ tr.dirty td{background:#fff8e6}
         <tbody id="leadRows"></tbody>
       </table></div>
       <p class="muted small">Change the company to reassign a lead. It moves into that company's Pro Portal right away.</p>
+    </div>
+  </section>
+
+  <section id="tab-onb" class="hide">
+    <div class="stats" id="oStats" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-bottom:14px"></div>
+    <div class="card">
+      <div class="bar"><select id="oStage"><option value="claims">1. Claims to verify</option><option value="approved">2. Approved, waiting to set up</option><option value="live">3. Live</option><option value="unclaimed">Unclaimed directory listings</option></select>
+        <input id="oq" placeholder="Search company, city or email" style="min-width:240px"><span class="muted" id="oCount"></span></div>
+      <div class="scroll" id="oBody"></div>
+      <p class="muted small" id="oHelp"></p>
     </div>
   </section>
 
@@ -265,16 +275,17 @@ tr.dirty td{background:#fff8e6}
     say('Password saved. You can now sign in with your email and password on any computer.', true);
     $('#pw1').value = $('#pw2').value = ''; setTimeout(() => { $('#pwSetView').classList.add('hide'); start(); }, 1800);
   };
-  if (/type=recovery/.test(location.hash)) setTimeout(showPwSet, 400);
+  if (/type=(recovery|invite)/.test(location.hash)) setTimeout(showPwSet, 400);
   $('#logout').onclick = async () => { await db.auth.signOut(); location.reload(); };
   db.auth.onAuthStateChange((ev) => { if (ev === 'PASSWORD_RECOVERY') return showPwSet(); if (ev === 'SIGNED_IN') start(); });
 
   document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
     document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x === b));
-    ['terr','plans','cos','leads','inbox','revs','team'].forEach(t => $('#tab-'+t).classList.toggle('hide', b.dataset.tab !== t));
+    ['terr','plans','onb','cos','leads','inbox','revs','team'].forEach(t => $('#tab-'+t).classList.toggle('hide', b.dataset.tab !== t));
     if (b.dataset.tab === 'revs') loadReviews();
     if (b.dataset.tab === 'leads') loadLeads();
     if (b.dataset.tab === 'inbox') loadInbox();
+    if (b.dataset.tab === 'onb') loadOnb();
     if (b.dataset.tab === 'team') loadTeam();
   });
 
@@ -404,6 +415,95 @@ tr.dirty td{background:#fff8e6}
     const { error } = await db.from('plans').upsert(plans.map(({updated_at, ...p}) => p));
     flash($('#msg'), error ? 'Not saved: ' + error.message : 'Plans saved.', !error);
   };
+
+
+  // ---------- Onboarding: directory listing -> claim -> verified -> live ----------
+  let onbListings = null, onbClaims = [], onbCos = [];
+  const chip = (ok, t) => '<span style="display:inline-block;margin:0 4px 4px 0;padding:2px 8px;border-radius:999px;font-size:11.5px;font-weight:700;'+(ok?'background:#e6f6ea;color:#15803d':'background:#fdecec;color:#b42318')+'">'+(ok?'&#10003; ':'')+esc(t)+'</span>';
+  async function loadOnb(){
+    if (!onbListings){ try { onbListings = await (await fetch('/data/listings.json', { cache: 'no-store' })).json(); } catch(e){ onbListings = {}; } }
+    const [f, o] = await Promise.all([
+      db.from('form_submissions').select('*').eq('kind','directory_claim').order('received_at', { ascending:false }).limit(1000),
+      db.rpc('onboarding_overview')]);
+    if (f.error) return flash($('#msg'), f.error.message, false);
+    if (o.error) return flash($('#msg'), 'Run supabase/022_onboarding.sql first. ' + o.error.message, false);
+    onbClaims = f.data || []; onbCos = o.data || [];
+    const claimed = new Set([...onbClaims.map(c=>c.listing_id), ...onbCos.map(c=>c.listing_id)].filter(Boolean));
+    const open = onbClaims.filter(c => (!c.company_id && !['Rejected','Spam'].includes(c.status)));
+    const approved = onbCos.filter(c => c.onboarding_status !== 'live'), live = onbCos.filter(c => c.onboarding_status === 'live');
+    $('#oStats').innerHTML = [['Directory listings', Object.keys(onbListings).length], ['Unclaimed', Object.keys(onbListings).filter(k=>!claimed.has(k)).length],
+      ['Claims to verify', open.length], ['Waiting to set up', approved.length], ['Live', live.length]]
+      .map(([k,v])=>'<div class="card" style="margin:0;padding:12px 14px"><b style="display:block;font-size:22px;color:var(--navy)">'+v+'</b><span class="muted small">'+k+'</span></div>').join('');
+    renderOnb();
+  }
+  function setupChecks(c){ return [[!!c.owner_signed_in,'Signed in'],[c.has_logo,'Logo'],[c.has_address,'Address'],[c.has_license,'License'],[c.review_sites>0,'Review links'],[c.forms>0,'Forms']]; }
+  function renderOnb(){
+    const st = $('#oStage').value, q = $('#oq').value.toLowerCase(); let html = '', n = 0;
+    if (st === 'claims'){
+      const list = onbClaims.filter(c => (!c.company_id && !['Rejected','Spam'].includes(c.status)) && (!q || [c.company,c.name,c.email,c.city].join(' ').toLowerCase().includes(q)));
+      n = list.length;
+      html = '<table><thead><tr><th>Received</th><th>Company</th><th>Contact</th><th>License / IICRC / insurance</th><th>Checks</th><th></th></tr></thead><tbody>'
+        + list.map(c => { const d = c.data || {}, lic = d['License #'] || '', iicrc = d['IICRC #'] || '', ins = d['Insurance'] || '';
+          return '<tr data-id="'+c.id+'"><td class="small">'+new Date(c.received_at).toLocaleDateString()+'</td>'
+          + '<td><b>'+esc(c.company)+'</b><div class="small muted">'+esc([c.city,c.state].filter(Boolean).join(', '))+(c.listing_id?' &middot; listing '+esc(c.listing_id):' &middot; new listing')+'</div>'+(c.website?'<a class="small" target="_blank" href="'+esc(c.website)+'">'+esc(c.website)+'</a>':'')+'</td>'
+          + '<td class="small">'+esc(c.name)+'<br>'+esc(c.email)+'<br>'+esc(c.phone)+'</td>'
+          + '<td class="small">License: '+esc(lic||'none given')+' <a target="_blank" href="https://www.cslb.ca.gov/OnlineServices/CheckLicenseII/CheckLicense.aspx">check</a><br>IICRC: '+esc(iicrc||'none given')+' <a target="_blank" href="https://iicrcnet.org/#/locator">check</a><br>Insurance: '+esc(ins||'none given')+'</td>'
+          + '<td class="small"><label><input type="checkbox" data-ck="license_checked"'+(c.license_checked?' checked':'')+'> License</label><br><label><input type="checkbox" data-ck="iicrc_checked"'+(c.iicrc_checked?' checked':'')+'> IICRC</label><br><label><input type="checkbox" data-ck="insurance_checked"'+(c.insurance_checked?' checked':'')+'> Insurance</label></td>'
+          + '<td><button class="act" data-a="approve">Approve and invite</button><br><button class="link red" data-a="reject" style="margin-top:6px">Reject</button></td></tr>'; }).join('')
+        + '</tbody></table>';
+      $('#oHelp').textContent = 'Check each item against the state license board, the IICRC locator and their insurance certificate. Approving creates the company, makes the claimant the portal owner and emails them a link to set their password. Verified is set only when all three are checked.';
+    } else if (st === 'approved' || st === 'live'){
+      const list = onbCos.filter(c => (st === 'live') === (c.onboarding_status === 'live') && (!q || [c.name,c.owner_email].join(' ').toLowerCase().includes(q)));
+      n = list.length;
+      html = '<table><thead><tr><th>Company</th><th>Owner</th><th>Setup</th><th>Leads</th><th></th></tr></thead><tbody>'
+        + list.map(c => '<tr data-co="'+c.company_id+'"><td><b>'+esc(c.name)+'</b><div class="small muted">'+esc(c.listing_tier)+(c.verified?' &middot; verified':' &middot; not verified')+'</div></td>'
+          + '<td class="small">'+esc(c.owner_email||'no owner yet')+'<br>'+(c.invited_at?'Invited '+new Date(c.invited_at).toLocaleDateString():'Not invited yet')+(c.owner_signed_in?'<br>Last sign-in '+new Date(c.owner_signed_in).toLocaleDateString():'')+'</td>'
+          + '<td>'+setupChecks(c).map(([ok,t])=>chip(ok,t)).join('')+'</td><td>'+c.leads+'</td>'
+          + '<td><button class="act alt" data-a="invite">'+(c.invited_at?'Resend invite':'Send invite')+'</button>'
+          + (st==='approved' ? '<br><button class="act" data-a="live" style="margin-top:6px">Mark live</button>' : '<br><button class="link" data-a="unlive" style="margin-top:6px">Move back to setup</button>')+'</td></tr>').join('')
+        + '</tbody></table>';
+      $('#oHelp').textContent = st === 'approved' ? 'Green chips are done. Mark a company live once it has signed in and set up its profile. Its listing then shows as claimed and verified in the directory.' : 'Live companies get leads in their territories and appear as verified.';
+    } else {
+      const claimed = new Set([...onbClaims.map(c=>c.listing_id), ...onbCos.map(c=>c.listing_id)].filter(Boolean));
+      const list = Object.entries(onbListings).filter(([k,v]) => !claimed.has(k) && (!q || [v.n,v.c,v.s].join(' ').toLowerCase().includes(q)));
+      n = list.length;
+      html = '<table><thead><tr><th>Company</th><th>City</th><th>State</th><th>Listing page</th><th>Claim link to send them</th></tr></thead><tbody>'
+        + list.slice(0, 300).map(([k,v]) => '<tr><td><b>'+esc(v.n)+'</b></td><td>'+esc(v.c)+'</td><td>'+esc(v.s)+'</td><td><a target="_blank" href="'+esc(v.u)+'">View</a></td>'
+          + '<td><input readonly style="width:100%" value="'+esc(location.origin+'/directory/claim/?l='+encodeURIComponent(k))+'" onclick="this.select()"></td></tr>').join('')
+        + '</tbody></table>' + (list.length > 300 ? '<p class="muted small">Showing 300 of '+list.length+'. Search to narrow.</p>' : '');
+      $('#oHelp').textContent = 'These businesses are listed in the directory but have not claimed their page. Send them their claim link by email or text.';
+    }
+    $('#oCount').textContent = n + ' shown'; $('#oBody').innerHTML = html || '<p class="muted">Nothing here.</p>';
+  }
+  $('#oStage').onchange = renderOnb; $('#oq').oninput = renderOnb;
+  $('#oBody').addEventListener('change', async e => { const k = e.target.dataset.ck; if (!k) return; const id = e.target.closest('tr').dataset.id;
+    const { error } = await db.from('form_submissions').update({ [k]: e.target.checked }).eq('id', id); if (error){ e.target.checked = !e.target.checked; return flash($('#msg'), error.message, false); }
+    const c = onbClaims.find(x=>x.id===id); if (c) c[k] = e.target.checked; });
+  async function sendInvite(cid){
+    const call = () => db.functions.invoke('send-estimate', { body: { action: 'invite_owner', company_id: cid } });
+    let { data, error } = await call();
+    if (error && error.context && error.context.status === 401){ await db.auth.refreshSession(); ({ data, error } = await call()); }
+    let err = (data && data.error) || null; if (error && !err){ try { err = (await error.context.json()).error; } catch(_){ err = error.message; } }
+    if (err){ flash($('#msg'), err, false); return false; } flash($('#msg'), 'Invite emailed to ' + data.to + '.', true); return true;
+  }
+  $('#oBody').addEventListener('click', async e => {
+    const a = e.target.dataset.a; if (!a) return; const tr = e.target.closest('tr'); e.target.disabled = true;
+    try {
+      if (a === 'approve'){
+        const c = onbClaims.find(x=>x.id===tr.dataset.id);
+        if (!(c.license_checked && c.iicrc_checked && c.insurance_checked) && !confirm('Not all three checks are ticked. Approve without the Verified badge?')) return;
+        const r = await db.rpc('approve_claim', { sub: c.id }); if (r.error) return flash($('#msg'), r.error.message, false);
+        await sendInvite(r.data); await loadOnb(); await loadAll();
+      } else if (a === 'reject'){
+        if (!confirm('Reject this claim?')) return;
+        const { error } = await db.from('form_submissions').update({ status: 'Rejected' }).eq('id', tr.dataset.id); if (error) return flash($('#msg'), error.message, false); loadOnb();
+      } else if (a === 'invite'){ await sendInvite(tr.dataset.co); loadOnb(); }
+      else if (a === 'live' || a === 'unlive'){
+        const { error } = await db.from('companies').update(a === 'live' ? { onboarding_status: 'live', live_at: new Date().toISOString() } : { onboarding_status: 'approved' }).eq('id', tr.dataset.co);
+        if (error) return flash($('#msg'), error.message, false); flash($('#msg'), a === 'live' ? 'Company is live.' : 'Moved back to setup.', true); loadOnb();
+      }
+    } finally { e.target.disabled = false; }
+  });
 
   // ---------- Companies ----------
   const terrName = id => { const r = terr.find(x=>x.id===id); return r ? r.city + ', ' + r.state : ''; };
