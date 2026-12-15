@@ -41,7 +41,7 @@ h1{color:var(--navy);font-size:20px;margin:0}
   <div id="docView" class="hide">
     <div class="card noprint">
       <div class="bar"><h1 id="dTitle"></h1><span class="pill" id="dStatus"></span><span style="margin-left:auto"></span>
-        <button class="act alt" id="editWords">Edit wording</button><button class="act alt" id="printBtn">Print / PDF</button><button class="act" id="saveBtn">Save</button></div>
+        <button class="act alt hide" id="splitBtn">Split estimate into payments</button><button class="act alt" id="editWords">Edit wording</button><button class="act alt" id="printBtn">Print / PDF</button><button class="act" id="saveBtn">Save</button></div>
       <div class="muted small" id="dInfo" style="margin-top:6px"></div>
       <div class="bar" style="margin-top:10px"><label class="small muted">Linked estimate <select id="dEst"></select></label>
         <span class="small muted">Fields with a yellow box are yours to fill. Grey items are filled by the customer when they sign.</span></div>
@@ -121,7 +121,39 @@ h1{color:var(--navy);font-size:20px;margin:0}
     $('#dEst').innerHTML = '<option value="">None</option>' + ests.map(e=>'<option value="'+e.id+'"'+(e.id===doc.estimate_id?' selected':'')+'>'+esc(e.estimate_no)+' $'+Math.round(e.total||0).toLocaleString()+'</option>').join('');
     if (!$('#sendTo').value) $('#sendTo').value = (ctx.lead && ctx.lead.email) || '';
     $('#docView').classList.remove('hide'); draw();
+    if (await applyPlan(false)) draw();
   }
+  // ---------- split the linked estimate total into the payment rows of the form
+  const num = v => Number(String(v ?? '').replace(/[^0-9.]/g, '')) || 0;
+  const c2 = n => Math.round(n * 100) / 100;
+  function paymentPlan(){
+    const total = c2(Number(ctx.estimate && ctx.estimate.total) || 0); if (!total) return null;
+    const st = (ctx.company && ctx.company.settings) || {}, k = doc.kind;
+    if (k === 'eswa_residential'){
+      const p1 = c2(Math.min(1000, total * 0.10)), p2 = c2((total - p1) / 2);
+      return { estimated_contract_price: total, phase_1_amount: p1, phase_2_amount: p2, phase_3_amount: c2(total - p1 - p2) };
+    }
+    if (k === 'eswa_commercial'){
+      const first = Math.min(num(st.minimum_charge) || 1500, total), mid = c2((total - first) / 2);
+      return { midway_payment: mid, completion_payment: c2(total - first - mid) };
+    }
+    if (k === 'repair_contract'){
+      const dp = c2(Math.min(num(st.down_payment) || 1000, 1000, total * 0.10)), p2 = c2(total / 3), p3 = c2((total - dp - p2) / 2);
+      return { contract_price: total, down_payment: dp, second_payment: p2, third_payment: p3, fourth_payment: c2(total - dp - p2 - p3), total_contract_payments: total };
+    }
+    return null;
+  }
+  async function applyPlan(overwrite){
+    const plan = paymentPlan(); if (!plan || locked()) return false;
+    const fieldKeys = D.fields(doc.body).map(f => f.key), vals = Object.assign({}, doc.doc_values || {}, D.collect($('#paper'), 'staff'));
+    let changed = false;
+    Object.keys(plan).forEach(k => { if (!fieldKeys.includes(k)) return; if (overwrite || vals[k] == null || vals[k] === ''){ if (String(vals[k]) !== String(plan[k])){ vals[k] = plan[k]; changed = true; } } });
+    if (!changed) return false;
+    doc.doc_values = vals; draw(); return save();
+  }
+  $('#splitBtn').onclick = async () => { if (await applyPlan(true)){ draw(); flash('Payments filled in from estimate ' + ctx.estimate.estimate_no + '. You can still change any amount.', true); }
+    else flash('The payments already match the estimate.', true); };
+
   function locked(){ return ['signed','declined','void'].includes(doc.status); }
   function draw(){
     const st = doc.status;
@@ -133,6 +165,7 @@ h1{color:var(--navy);font-size:20px;margin:0}
     $('#paper').innerHTML = D.render(view, { mode: locked() ? 'final' : 'prepare' });
     $('#paper').querySelectorAll('[data-who="staff"]').forEach(el => el.addEventListener(el.type==='checkbox'?'change':'input', () => { dirty = true; }));
     ['saveBtn','editWords','dEst'].forEach(id => $('#'+id).disabled = locked());
+    $('#splitBtn').classList.toggle('hide', locked() || !paymentPlan() || !D.fields(doc.body).some(f => paymentPlan()[f.key] != null));
     $('#sendBox').classList.toggle('hide', locked());
     $('#delBtn').classList.toggle('hide', st !== 'draft'); $('#voidBtn').classList.toggle('hide', st === 'void' || st === 'signed');
     $('#signStatus').textContent = st === 'signed' ? 'Signed by ' + (doc.signer_name||'') + ' on ' + new Date(doc.signed_at).toLocaleString()
@@ -157,7 +190,7 @@ h1{color:var(--navy);font-size:20px;margin:0}
     return true;
   }
   $('#saveBtn').onclick = async () => { if (await save()){ flash('Saved.', true); draw(); } };
-  $('#dEst').onchange = async () => { if (await save()) draw(); };
+  $('#dEst').onchange = async () => { if (await save()){ await applyPlan(true); draw(); } };
   $('#printBtn').onclick = () => window.print();
   $('#editWords').onclick = () => { $('#bodyEdit').value = doc.body; $('#wordsCard').classList.remove('hide'); };
   $('#closeWords').onclick = () => $('#wordsCard').classList.add('hide');
