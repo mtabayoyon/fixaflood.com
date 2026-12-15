@@ -151,7 +151,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
 
   <section id="tab-team" class="hide">
     <div class="card"><strong>People who can use this portal</strong>
-      <table style="margin-top:10px"><thead><tr><th>Name</th><th>Email</th><th>Role</th><th></th></tr></thead><tbody id="teamRows"></tbody></table>
+      <table style="margin-top:10px"><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>New-lead emails</th><th></th></tr></thead><tbody id="teamRows"></tbody></table>
       <div class="bar owner-only" style="margin-top:12px"><input id="tmName" placeholder="Name"><input id="tmEmail" type="email" placeholder="Email" style="min-width:220px">
         <select id="tmRole"><option value="member">member</option><option value="owner">owner</option></select><button class="act" id="addTm">Add</button></div>
       <p class="muted small">Owners can add and remove people. Members can work leads. Everyone signs in at fixaflood.com/portal with their email.</p></div>
@@ -258,6 +258,15 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
     document.querySelectorAll('.owner-only').forEach(el => el.classList.toggle('hide', !isOwner));
     $('#fStage').innerHTML = '<option value="">All stages</option>' + STAGES.map(s=>'<option value="'+s[0]+'">'+s[1]+'</option>').join('');
     renderAll();
+    const want = new URLSearchParams(location.search).get('lead');
+    if (want && !openId){
+      if (leads.find(x => x.id === want)) { history.replaceState(null, '', '/portal/'); openLead(want); }
+      else {
+        const r = await db.from('leads').select('company_id').eq('id', want).maybeSingle();
+        const c2 = r.data && companies.find(c => c.id === r.data.company_id);
+        if (c2 && c2.id !== co.id){ co = c2; $('#coPick').value = co.id; localSet('faf_co', co.id); return loadCompany(); }
+      }
+    }
   }
 
   function filtered(q){
@@ -285,6 +294,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
     const due = l.next_follow_up && l.next_follow_up <= today();
     return '<div class="lc'+(hot?' hot':due?' due':'')+'" draggable="true" data-id="'+l.id+'"><b>'+esc(((l.first_name||'')+' '+(l.last_name||'')).trim() || 'Unknown caller')+'</b>'
       + '<div class="m">'+(l.damage_type?'<span class="tag">'+esc(l.damage_type)+'</span>':'')+esc(l.zip||'')+' &middot; '+ago(l.received_at)+'</div>'
+      + (l.stage==='new' && !l.first_contact_at ? '<div class="m" style="color:'+(hot?'#d00519':'#b45309')+';font-weight:700">Not contacted yet &middot; '+ago(l.received_at).replace(' ago','')+' waiting</div>' : '')
       + (l.job_value?'<div class="m">'+money(l.job_value)+'</div>':'') + (due?'<div class="m">Follow up '+l.next_follow_up+'</div>':'') + '</div>';
   }
   function renderBoard(){
@@ -322,7 +332,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
     const name = ((l.first_name||'')+' '+(l.last_name||'')).trim() || 'Unknown caller';
     const memberOpts = '<option value="">Unassigned</option>' + members.map(m=>'<option value="'+esc(m.email)+'"'+(m.email===l.assigned_to?' selected':'')+'>'+esc(m.name||m.email)+'</option>').join('');
     $('#drawer').innerHTML = '<div class="bar"><button class="link" id="dClose">&larr; Close</button><span class="muted small" style="margin-left:auto">'+esc(l.lead_code||'')+' &middot; received '+new Date(l.received_at).toLocaleString()+'</span></div>'
-      + '<h2>'+esc(name)+'</h2><div class="muted">'+esc(l.damage_type||'')+(l.address?' &middot; '+esc(l.address):'')+(l.zip?' '+esc(l.zip):'')+'</div>'
+      + '<h2>'+esc(name)+'</h2>'+speedLine(l)+'<div class="muted">'+esc(l.damage_type||'')+(l.address?' &middot; '+esc(l.address):'')+(l.zip?' '+esc(l.zip):'')+'</div>'
       + '<div class="contact">'+(l.phone?'<a href="tel:'+esc(l.phone)+'">Call '+esc(l.phone)+'</a><a class="alt" href="sms:'+esc(l.phone)+'">Text</a>':'')
       + (l.email?'<a class="alt" href="mailto:'+esc(l.email)+'">Email</a>':'')+(l.address?'<a class="alt" target="_blank" href="https://maps.google.com/?q='+encodeURIComponent((l.address||'')+' '+(l.zip||''))+'">Map</a>':'')
       + (l.photos_url?'<a class="alt" target="_blank" href="'+esc(l.photos_url)+'">Photos</a>':'')+'</div>'
@@ -337,13 +347,14 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
       + '<div class="card"><strong>Activity</strong><div class="bar" style="margin-top:8px"><select id="aKind"><option value="note">Note</option><option value="call">Call</option><option value="text">Text</option><option value="email">Email</option></select>'
       + '<input id="aBody" placeholder="What happened?" style="flex:1"><button class="act alt" id="aAdd">Add</button></div>'
       + '<div class="tl">'+(acts||[]).map(a=>'<div><div class="k">'+esc(a.kind)+' &middot; '+esc(a.author_email||'')+' &middot; '+new Date(a.created_at).toLocaleString()+'</div>'+esc(a.body)+'</div>').join('')+'</div></div>'
+      + '<div class="card" id="intakeCard"></div>'
       + '<div class="card" id="insCard"></div>'
       + '<div class="card" id="docCard"></div>'
       + '<div class="card" id="estCard"></div>'
       + '<div class="card" id="jobCard"></div>';
     $('#drawer').classList.add('open');
     $('#dClose').onclick = closeDrawer;
-    renderJob(l); renderEstimates(l); renderInsurance(l); renderDocs(l);
+    renderJob(l); renderEstimates(l); renderInsurance(l); renderDocs(l); renderIntake(l);
     $('#dStage').onchange = () => $('#dLostWrap').classList.toggle('hide', $('#dStage').value!=='lost');
     $('#dSave').onclick = async () => { if (await saveLead(id, { stage: $('#dStage').value, assigned_to: $('#dAssign').value || null,
       job_value: $('#dValue').value===''?null:Number($('#dValue').value), next_follow_up: $('#dFollow').value || null,
@@ -509,6 +520,44 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
         + '<span class="small">'+esc(e.status)+' &middot; '+money(e.total)+(e.gross_margin!=null?' &middot; '+Math.round(e.gross_margin*100)+'% GM':'')+'</span></div>').join('') || '<p class="muted small" style="margin:0">No estimates yet.</p>');
   }
 
+
+
+  // ================= Speed to lead =================
+  function dur(ms){ const m = Math.max(1, Math.round(ms/60000)); return m < 60 ? m+' min' : m < 1440 ? (Math.round(m/6)/10)+' hr' : Math.round(m/1440)+' days'; }
+  function speedLine(l){
+    if (l.first_contact_at) return '<div class="small" style="color:#15803d;font-weight:600">First contact '+dur(new Date(l.first_contact_at)-new Date(l.received_at))+' after the lead came in</div>';
+    if (l.stage === 'new') return '<div class="small" style="color:#d00519;font-weight:700">Not contacted yet: waiting '+dur(Date.now()-new Date(l.received_at))+'. Log a call, text or email below to stop the clock.</div>';
+    return '';
+  }
+
+  // ================= Intake checklist (call intake and job classification) =================
+  const INTAKE = [['other_contact','Other contact (name and phone)'],['caller_role','Caller is','sel',['Owner','Tenant','Property manager','HOA manager','Business owner','Other']],
+    ['property_kind','Property','sel',['Single-family home','Condo / townhome','Apartment (4 units or fewer)','Multifamily (5+ units)','Office building','Retail / restaurant','Warehouse / industrial','School / church / government','Healthcare / assisted living']],
+    ['access','Access instructions (gate code, lockbox, parking)'],['heard_about','How did they hear about us'],['incident_time','When did it happen','datetime-local'],
+    ['standing_water','Standing water','sel',['Yes','No','Not sure']],['water_source','Water source'],['rooms','Rooms / areas affected'],['mold','Mold seen or smelled','sel',['Yes','No','Not sure']],
+    ['actions_taken','Actions already taken'],['restrictions','Special restrictions'],['fee_approved','Site assessment fee approved','sel',['Yes','No']],['preferred_time','Preferred appointment time']];
+  const COMMERCIAL_KINDS = ['Multifamily (5+ units)','Office building','Retail / restaurant','Warehouse / industrial','School / church / government','Healthcare / assisted living'];
+  function classify(iv){
+    if (!iv.property_kind && !iv.caller_role) return null;
+    return COMMERCIAL_KINDS.includes(iv.property_kind) || ['HOA manager','Business owner'].includes(iv.caller_role) ? 'commercial' : 'residential';
+  }
+  function renderIntake(l){
+    const el = $('#intakeCard'); if (!el) return;
+    const iv = l.intake || {}, done = INTAKE.filter(f => iv[f[0]]).length, cls = l.property_type || classify(iv);
+    el.innerHTML = '<div class="bar" style="margin-bottom:6px"><strong>Intake checklist</strong><span class="small muted">'+done+' of '+INTAKE.length+' answered</span>'
+      + (cls ? '<span class="tag">'+esc(cls)+' &middot; use the '+(cls==='commercial'?'Commercial':'Residential')+' ESWA</span>' : '')
+      + '<span style="margin-left:auto"></span><button class="link" id="ikToggle">'+(done?'Edit':'Start')+'</button></div>'
+      + (done ? '<div class="small">'+INTAKE.filter(f=>iv[f[0]]).map(f=>'<span class="muted">'+esc(f[1])+':</span> '+esc(f[2]==='datetime-local'?new Date(iv[f[0]]).toLocaleString():iv[f[0]])).join(' &middot; ')+'</div>' : '<p class="muted small" style="margin:0">Ask these on the first call.</p>')
+      + '<div id="ikForm" class="hide" style="margin-top:8px"><div class="grid2">'+INTAKE.map(f=>'<label>'+esc(f[1])
+        + (f[2]==='sel' ? '<select data-ik="'+f[0]+'"><option value=""></option>'+f[3].map(o=>'<option'+(iv[f[0]]===o?' selected':'')+'>'+esc(o)+'</option>').join('')+'</select>'
+          : '<input data-ik="'+f[0]+'" type="'+(f[2]||'text')+'" value="'+esc(iv[f[0]]||'')+'">')+'</label>').join('')+'</div>'
+      + '<p class="small muted" style="margin:8px 0 0">1 to 4 units is residential. 5 or more units, a public building, an HOA manager or a business gets the Commercial ESWA.</p>'
+      + '<div class="bar" style="margin-top:8px;margin-bottom:0"><button class="act" id="ikSave">Save intake</button></div></div>';
+    $('#ikToggle').onclick = () => $('#ikForm').classList.toggle('hide');
+    $('#ikSave').onclick = async () => { const ni = Object.assign({}, iv); el.querySelectorAll('[data-ik]').forEach(i => { if (i.value) ni[i.dataset.ik] = i.value; else delete ni[i.dataset.ik]; });
+      const patch = { intake: ni }, c = classify(ni); if (c) patch.property_type = c;
+      if (await saveLead(l.id, patch)) flash('Intake saved' + (c ? ': ' + c + ' job.' : '.'), true); };
+  }
 
   // ================= Insurance and loss details on a lead =================
   const INS = [['date_of_loss','Date of loss','date'],['property_type','Property type','sel'],['insurance_company','Insurance company'],['claim_number','Claim #'],
@@ -772,9 +821,13 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
   };
 
   function renderTeam(){
-    $('#teamRows').innerHTML = members.map(m => '<tr data-email="'+esc(m.email)+'"><td>'+esc(m.name)+'</td><td>'+esc(m.email)+'</td><td>'+esc(m.role)+'</td><td>'
-      + (isOwner && m.email!==me ? '<button class="link red" data-a="del">Remove</button>' : '') + '</td></tr>').join('') || '<tr><td colspan="4" class="muted">No one added yet.</td></tr>';
+    $('#teamRows').innerHTML = members.map(m => '<tr data-email="'+esc(m.email)+'"><td>'+esc(m.name)+'</td><td>'+esc(m.email)+'</td><td>'+esc(m.role)+'</td><td><input type="checkbox" data-a="notify"'+(m.notify_leads!==false?' checked':'')+((isOwner||m.email===me)?'':' disabled')+'></td><td>'
+      + (isOwner && m.email!==me ? '<button class="link red" data-a="del">Remove</button>' : '') + '</td></tr>').join('') || '<tr><td colspan="5" class="muted">No one added yet.</td></tr>';
   }
+  $('#teamRows').addEventListener('change', async e => { if (e.target.dataset.a!=='notify') return; const email = e.target.closest('tr').dataset.email;
+    const { error } = await db.from('company_members').update({ notify_leads: e.target.checked }).eq('company_id', co.id).eq('email', email);
+    if (error){ e.target.checked = !e.target.checked; return flash(error.message, false); }
+    const m = members.find(x=>x.email===email); if (m) m.notify_leads = e.target.checked; flash('New-lead emails ' + (e.target.checked ? 'on' : 'off') + ' for ' + email + '.', true); });
   $('#teamRows').addEventListener('click', async e => { if (e.target.dataset.a!=='del') return; const email = e.target.closest('tr').dataset.email;
     if (!confirm('Remove '+email+' from this portal?')) return;
     const { error } = await db.from('company_members').delete().eq('company_id', co.id).eq('email', email);

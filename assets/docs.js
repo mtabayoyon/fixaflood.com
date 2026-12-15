@@ -79,8 +79,8 @@
         return '<span class="fd-ck">'+(v===true||v==='true'?'&#9745;':'&#9744;')+' '+esc(label)+'</span>';
       }
       if (type === 'rating'){
-        if (editable) return '<span class="fd-rate"'+attrs+'>'+[1,2,3,4,5,6,7,8,9,10].map(n=>'<label><input type="radio" name="r_'+esc(key)+'" value="'+n+'"'+(String(v)===String(n)?' checked':'')+'>'+n+'</label>').join('')+'</span>';
-        return '<span class="fd-val">'+(v ? esc(v)+' / 10' : (customer && mode !== 'final' ? '<i class="fd-pending">customer rates 1-10</i>' : '&nbsp;'))+'</span>';
+        if (editable) return '<span class="fd-rate"'+attrs+'>'+[1,2,3,4,5,6,7,8,9,10].map(n=>'<label><input type="radio" name="r_'+esc(key)+'" value="'+n+'"'+(String(v)===String(n)?' checked':'')+'><span>'+n+'</span></label>').join('')+'<span class="fd-rate-k">1 = strongly disagree &middot; 10 = strongly agree</span></span>';
+        return '<span class="fd-rate-v">'+(v ? '<b>'+esc(v)+'</b> / 10' : (customer && mode !== 'final' ? '<i class="fd-pending">Customer rates 1 to 10</i>' : '<span class="fd-blank" style="min-width:60px">&nbsp;</span> / 10'))+'</span>';
       }
       if (editable){
         const ph = esc(label);
@@ -134,6 +134,7 @@
         const h = t.match(/^(#{1,3})\s+(.*)$/);
         if (h){ flush(); const n = h[1].length; out += '<h'+n+' class="fd-h'+n+'">'+inline(h[2])+'</h'+n+'>'; continue; }
         if (/^[-*]\s+/.test(t)){ flushP(); list.push(t.replace(/^[-*]\s+/,'')); continue; }
+        if (/^\d+[.)]\s/.test(t)) flushP();
         flushL(); para.push(t);
       }
       flush(); return out;
@@ -191,7 +192,11 @@
     + '.fd-blank{display:inline-block;min-width:140px;border-bottom:1px solid #14213d}.fd-merge{font-weight:600}'
     + '.fd-missing{color:#b42318;background:#fdecec;padding:0 3px;border-radius:3px}.fd-pending{color:#6b7385;font-style:italic}'
     + '.fd-in{border:1px solid #9fb3c8;border-radius:5px;padding:3px 6px;font:inherit;background:#fffbe6;min-width:160px}.fd-num{width:120px;min-width:0}.fd-long{width:100%;display:block}'
-    + '.fd-ck{display:inline-block;margin-right:14px;white-space:nowrap}.fd-rate label{margin-right:6px;white-space:nowrap}'
+    + '.fd-ck{display:inline-block;margin-right:14px}'
+    + '.fd-rate{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 4px}.fd-rate label{position:relative;cursor:pointer}.fd-rate input{position:absolute;opacity:0;width:1px;height:1px}'
+    + '.fd-rate label span{display:inline-block;width:38px;height:38px;line-height:36px;text-align:center;border:1px solid #9fb3c8;border-radius:8px;background:#fffbe6;font-weight:700}'
+    + '.fd-rate input:checked+span{background:#00264d;color:#fff;border-color:#00264d}.fd-rate input:focus-visible+span{outline:2px solid #1fb5d6}'
+    + '.fd-rate-k{flex-basis:100%;font-size:11.5px;color:#6b7385}.fd-rate-v{display:block;margin:4px 0 2px}'
     + '.fd-ini{display:inline-block;min-width:54px;height:24px;border:1px solid #14213d;border-radius:3px;text-align:center;font-family:"Brush Script MT",cursive;font-size:18px;line-height:22px;vertical-align:middle;margin:0 4px}'
     + '.fd-sigs{display:flex;gap:24px;flex-wrap:wrap;margin-top:24px;border-top:1px solid #cdd6e1;padding-top:12px}.fd-sig{flex:1;min-width:240px}'
     + '.fd-sig img{max-width:300px;max-height:100px;display:block;border-bottom:1px solid #14213d}.fd-k{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:#6b7385}'

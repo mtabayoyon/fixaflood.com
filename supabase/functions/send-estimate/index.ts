@@ -21,7 +21,7 @@ async function mail(to: string, subject: string, html: string, fromName: string,
   if (!RESEND) throw new Error("Email is not set up yet: add RESEND_API_KEY in Supabase Edge Function secrets.");
   const r = await fetch("https://api.resend.com/emails", {
     method: "POST", headers: { Authorization: "Bearer " + RESEND, "Content-Type": "application/json" },
-    body: JSON.stringify({ from: `${fromName.replace(/[<>"]/g, "")} <${FROM}>`, to: [to], subject, html, ...(replyTo ? { reply_to: replyTo } : {}) }),
+    body: JSON.stringify({ from: `${fromName.replace(/[<>"]/g, "")} <${FROM}>`, to: to.split(",").map((x) => x.trim()).filter(Boolean), subject, html, ...(replyTo ? { reply_to: replyTo } : {}) }),
   });
   if (!r.ok) throw new Error("Email service error: " + (await r.text()).slice(0, 300));
 }
@@ -138,6 +138,29 @@ Deno.serve(async (req) => {
         sent.push("customer");
       }
       return out({ ok: true, sent });
+    }
+
+    if (b.action === "new_lead") {
+      const { data: l } = await admin.from("leads").select("*").eq("id", b.lead_id).maybeSingle();
+      if (!l || !l.company_id || l.alerted_at) return out({ ok: true, skipped: true });
+      const { data: claimed } = await admin.from("leads").update({ alerted_at: new Date().toISOString() }).eq("id", l.id).is("alerted_at", null).select("id");
+      if (!claimed?.length) return out({ ok: true, skipped: true });
+      const { data: co } = await admin.from("companies").select("*").eq("id", l.company_id).single();
+      const { data: mem } = await admin.from("company_members").select("email,notify_leads").eq("company_id", l.company_id);
+      const to = [...new Set([...(mem || []).filter((m: any) => m.notify_leads !== false).map((m: any) => String(m.email).toLowerCase()),
+        ...(co?.email ? [String(co.email).toLowerCase()] : [])].filter(okEmail))];
+      if (!to.length) return out({ ok: true, skipped: true, reason: "no recipients" });
+      const name = [l.first_name, l.last_name].filter(Boolean).join(" ") || "New caller";
+      const rows = [["Phone", l.phone ? `<a href="tel:${esc(l.phone)}">${esc(l.phone)}</a>` : ""], ["Email", l.email ? esc(l.email) : ""],
+        ["Address", esc([l.address, l.zip].filter(Boolean).join(" "))], ["Damage", esc(l.damage_type || "")], ["Source", esc(l.source || "")],
+        ["What they said", esc([l.description, l.answers].filter(Boolean).join("\n\n")).replace(/\n/g, "<br>")]]
+        .filter((r) => r[1]).map((r) => `<tr><td style="padding:4px 10px 4px 0;color:#6b7385;vertical-align:top">${r[0]}</td><td style="padding:4px 0">${r[1]}</td></tr>`).join("");
+      const html = shell(co, `<p style="font-size:18px;font-weight:700;margin:0 0 4px">New lead: ${esc(name)}</p>
+        <p style="margin:0 0 12px;color:#b42318;font-weight:700">Call within 15 minutes. The first company to call usually wins the job.</p>
+        <table style="font-size:14px;border-collapse:collapse">${rows}</table>
+        ${l.phone ? button("tel:" + l.phone, "Call " + l.phone) : ""}${button(SITE + "/portal/?lead=" + l.id, "Open in the Pro Portal")}`);
+      await mail(to.join(","), `New lead: ${name}${l.damage_type ? " · " + l.damage_type : ""}${l.zip ? " · " + l.zip : ""}`, html, "FixAFlood Leads");
+      return out({ ok: true, to });
     }
 
     return out({ error: "Unknown action" }, 400);

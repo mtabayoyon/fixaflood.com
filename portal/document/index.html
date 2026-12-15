@@ -87,6 +87,7 @@ h1{color:var(--navy);font-size:20px;margin:0}
     const leadId = q.get('lead'); if (!leadId) return flash('No job selected.', false);
     const lr = await db.from('leads').select('*').eq('id', leadId).single(); if (lr.error) return flash(lr.error.message, false);
     const lead = lr.data;
+    const rec = x => (lead.property_type === 'commercial' && x.kind === 'eswa_commercial') || (lead.property_type === 'residential' && x.kind === 'eswa_residential') || (!!lead.tpa && x.kind === 'eswa_tpa') ? 1 : 0;
     const showPick = async () => {
       const t = (await db.from('doc_templates').select('id,name,kind,company_signs,body').eq('company_id', lead.company_id).eq('archived', false).order('sort').order('name')).data || [];
       const ests = (await db.from('estimates').select('id,estimate_no,title,total,status').eq('lead_id', leadId).neq('status','void').order('created_at',{ascending:false})).data || [];
@@ -94,7 +95,7 @@ h1{color:var(--navy);font-size:20px;margin:0}
       $('#pickView').innerHTML = '<h1>New document for '+esc(name)+'</h1>'
         + (ests.length ? '<div class="bar" style="margin-top:10px"><label class="small muted">Link an estimate (fills the price and estimate number) <select id="pEst"><option value="">None</option>'
           + ests.map((e,i)=>'<option value="'+e.id+'"'+(i===0?' selected':'')+'>'+esc(e.estimate_no)+' '+esc(e.title||'')+' ($'+Math.round(e.total||0).toLocaleString()+', '+esc(e.status)+')</option>').join('')+'</select></label></div>' : '')
-        + (t.length ? '<div class="pick">'+t.map(x=>'<button data-id="'+x.id+'"><b>'+esc(x.name)+'</b><span class="small muted">'+esc((x.kind||'').replace(/_/g,' '))+'</span></button>').join('')+'</div>'
+        + (t.length ? '<div class="pick">'+t.slice().sort((a,b)=>(rec(b)-rec(a))).map(x=>'<button data-id="'+x.id+'"'+(rec(x)?' style="border-color:#15803d;background:#f3fbf5"':'')+'><b>'+esc(x.name)+'</b><span class="small muted">'+(rec(x)?'<b style="color:#15803d">Recommended for this '+esc(lead.property_type)+' job</b> &middot; ':'')+esc((x.kind||'').replace(/_/g,' '))+'</span></button>').join('')+'</div>'
           : '<p class="muted">Your company has no document templates yet.</p><button class="act" id="addLib">Add the starter forms</button> <span class="muted small">Adds the standard set (work authorizations, change order, releases, certificate of satisfaction). You can edit them in the Forms tab.</span>');
       $('#pickView').classList.remove('hide');
       if ($('#addLib')) $('#addLib').onclick = async () => { const r = await db.rpc('copy_doc_library', { cid: lead.company_id });
@@ -210,7 +211,9 @@ h1{color:var(--navy);font-size:20px;margin:0}
     const b = $('#emailNow'); b.disabled = true; b.textContent = 'Sending...';
     try {
       if (!await markSent()) return;
-      const { data, error } = await db.functions.invoke('send-estimate', { body: { action: 'send_doc', document_id: doc.id, to, message: $('#sendNote').value } });
+      const call = () => db.functions.invoke('send-estimate', { body: { action: 'send_doc', document_id: doc.id, to, message: $('#sendNote').value } });
+      let { data, error } = await call();
+      if (error && error.context && error.context.status === 401){ await db.auth.refreshSession(); ({ data, error } = await call()); }
       let err = (data && data.error) || null;
       if (error && !err){ try { err = (await error.context.json()).error; } catch(_){ err = error.message; } }
       if (err) return flash(err, false);

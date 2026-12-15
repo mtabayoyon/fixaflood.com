@@ -382,7 +382,9 @@ tr.sec td{background:#f3f7fb;font-weight:700;color:var(--navy)}
     if (!await ensureSaved()) return;
     const b = $('#emailNow'); b.disabled = true; b.textContent = 'Sending...';
     try {
-      const { data, error } = await db.functions.invoke('send-estimate', { body: { action: 'send', estimate_id: est.id, to, message: $('#sendNote').value } });
+      const call = () => db.functions.invoke('send-estimate', { body: { action: 'send', estimate_id: est.id, to, message: $('#sendNote').value } });
+      let { data, error } = await call();
+      if (error && error.context && error.context.status === 401){ await db.auth.refreshSession(); ({ data, error } = await call()); }
       let err = (data && data.error) || null;
       if (error && !err){ try { err = (await error.context.json()).error; } catch(_){ err = error.message; } }
       if (err) return flash(err, false);
