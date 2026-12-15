@@ -69,13 +69,23 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
 <body>
 <header><img src="/assets/fixaflood-logo-white.png" alt="FixAFlood"><strong>Pro Portal</strong>
   <select id="coPick" class="hide"></select>
-  <span class="who" id="who"></span><button id="logout" class="hide">Sign out</button></header>
+  <span class="who" id="who"></span><button id="setPwBtn" class="hide">Password</button><button id="logout" class="hide">Sign out</button></header>
 
 <div id="loginView" class="card login hide">
   <h1>Sign in to your FixAFlood portal</h1>
-  <p class="muted">Enter your work email. We'll send you a sign-in link.</p>
-  <div class="bar"><input id="email" type="email" placeholder="you@yourcompany.com" style="flex:1"><button class="act" id="sendLink">Send link</button></div>
+  <label class="small muted" style="display:block;margin-top:12px;font-weight:600">Email<input id="email" type="email" autocomplete="username" placeholder="you@yourcompany.com" style="width:100%;margin-top:4px"></label>
+  <label class="small muted" style="display:block;margin-top:10px;font-weight:600">Password<input id="pw" type="password" autocomplete="current-password" style="width:100%;margin-top:4px"></label>
+  <div class="bar" style="margin-top:12px"><button class="act" id="pwLogin">Sign in</button></div>
+  <div class="bar"><button class="link" id="forgot">Set up or reset my password</button><button class="link" id="sendLink">Email me a sign-in link instead</button></div>
   <div id="loginMsg" class="msg"></div>
+</div>
+<div id="pwSetView" class="card login hide">
+  <h1>Set your password</h1>
+  <p class="muted">Use at least 8 characters. After this you can sign in on any computer with your email and password.</p>
+  <input id="pw1" type="password" autocomplete="new-password" placeholder="New password" style="width:100%;margin-top:6px">
+  <input id="pw2" type="password" autocomplete="new-password" placeholder="Type it again" style="width:100%;margin-top:8px">
+  <div class="bar" style="margin-top:12px"><button class="act" id="pwSave">Save password</button><button class="link" id="pwCancel">Cancel</button></div>
+  <div id="pwMsg" class="msg"></div>
 </div>
 <div id="noCoView" class="card login hide"><h1>No company found</h1><p class="muted">This email isn't linked to a company on FixAFlood yet. Ask your company's portal owner to add you, or email <a href="mailto:partners@fixaflood.com">partners@fixaflood.com</a>.</p></div>
 
@@ -173,7 +183,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
     if (!session){ $('#loginView').classList.remove('hide'); return; }
     if (started) return; started = true; $('#loginView').classList.add('hide');
     me = session.user.email.toLowerCase();
-    $('#who').textContent = me; $('#logout').classList.remove('hide');
+    $('#who').textContent = me; $('#logout').classList.remove('hide'); $('#setPwBtn').classList.remove('hide');
     const { data: ids } = await db.rpc('my_company_ids');
     let { data: staff } = await db.rpc('is_staff');
     let q = db.from('companies').select('id,name,slug').order('name');
@@ -194,8 +204,37 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
     const { error } = await db.auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin + '/portal/' } });
     const m = $('#loginMsg'); m.textContent = error ? error.message : 'Check your email for the sign-in link.'; m.className = 'msg ' + (error?'err':'ok');
   };
+  const lmsg = (t, ok) => { const m = $('#loginMsg'); m.textContent = t; m.className = 'msg ' + (ok ? 'ok' : 'err'); };
+  $('#pwLogin').onclick = async () => {
+    const email = $('#email').value.trim(), password = $('#pw').value;
+    if (!email || !password) return lmsg('Enter your email and password.', false);
+    $('#pwLogin').disabled = true;
+    const { error } = await db.auth.signInWithPassword({ email, password });
+    $('#pwLogin').disabled = false;
+    if (error) return lmsg(/invalid/i.test(error.message) ? 'Wrong email or password. First time here? Tap "Set up or reset my password".' : error.message, false);
+  };
+  $('#pw').addEventListener('keydown', e => { if (e.key === 'Enter') $('#pwLogin').click(); });
+  $('#forgot').onclick = async () => {
+    const email = $('#email').value.trim(); if (!email) return lmsg('Type your email first.', false);
+    const { error } = await db.auth.resetPasswordForEmail(email, { redirectTo: location.origin + '/portal/' });
+    lmsg(error ? error.message : 'Check your email for a link to set your password.', !error);
+  };
+  function showPwSet(){ ['loginView','pwSetView'].forEach(id => $('#'+id).classList.toggle('hide', id !== 'pwSetView')); $('#pw1').focus(); }
+  $('#setPwBtn').onclick = showPwSet;
+  $('#pwCancel').onclick = () => { $('#pwSetView').classList.add('hide'); };
+  $('#pwSave').onclick = async () => {
+    const a = $('#pw1').value, b = $('#pw2').value, m = $('#pwMsg');
+    const say = (t, ok) => { m.textContent = t; m.className = 'msg ' + (ok ? 'ok' : 'err'); };
+    if (a.length < 8) return say('Use at least 8 characters.', false);
+    if (a !== b) return say('The two passwords do not match.', false);
+    const { error } = await db.auth.updateUser({ password: a });
+    if (error) return say(error.message, false);
+    say('Password saved. You can now sign in with your email and password on any computer.', true);
+    $('#pw1').value = $('#pw2').value = ''; setTimeout(() => { $('#pwSetView').classList.add('hide'); start(); }, 1800);
+  };
+  if (/type=recovery/.test(location.hash)) setTimeout(showPwSet, 400);
   $('#logout').onclick = async () => { await db.auth.signOut(); location.reload(); };
-  db.auth.onAuthStateChange(ev => { if (ev === 'SIGNED_IN') start(); });
+  db.auth.onAuthStateChange((ev) => { if (ev === 'PASSWORD_RECOVERY') return showPwSet(); if (ev === 'SIGNED_IN') start(); });
   $('#coPick').onchange = async () => { co = companies.find(c=>c.id===$('#coPick').value); localSet('faf_co', co.id); closeDrawer(); await loadCompany(); };
 
   document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {

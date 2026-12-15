@@ -41,13 +41,23 @@ tr.dirty td{background:#fff8e6}
 </style>
 </head>
 <body>
-<header><img src="/assets/fixaflood-logo-white.png" alt="FixAFlood"><strong>Admin</strong><a href="/portal/" style="color:#cfe3f3;font-size:13px">Open Pro Portal</a><span class="who" id="who"></span><button id="logout" class="hide">Sign out</button></header>
+<header><img src="/assets/fixaflood-logo-white.png" alt="FixAFlood"><strong>Admin</strong><a href="/portal/" style="color:#cfe3f3;font-size:13px">Open Pro Portal</a><span class="who" id="who"></span><button id="setPwBtn" class="hide">Password</button><button id="logout" class="hide">Sign out</button></header>
 
 <div id="loginView" class="card login hide">
   <h1>Admin sign-in</h1>
-  <p class="muted">Enter your admin email. We'll send you a sign-in link.</p>
-  <div class="bar"><input id="email" type="email" placeholder="you@fixaflood.com" style="flex:1"><button class="act" id="sendLink">Send link</button></div>
+  <label class="small muted" style="display:block;margin-top:12px;font-weight:600">Email<input id="email" type="email" autocomplete="username" placeholder="you@fixaflood.com" style="width:100%;margin-top:4px"></label>
+  <label class="small muted" style="display:block;margin-top:10px;font-weight:600">Password<input id="pw" type="password" autocomplete="current-password" style="width:100%;margin-top:4px"></label>
+  <div class="bar" style="margin-top:12px"><button class="act" id="pwLogin">Sign in</button></div>
+  <div class="bar"><button class="link" id="forgot">Set up or reset my password</button><button class="link" id="sendLink">Email me a sign-in link instead</button></div>
   <div id="loginMsg" class="msg"></div>
+</div>
+<div id="pwSetView" class="card login hide">
+  <h1>Set your password</h1>
+  <p class="muted">Use at least 8 characters. After this you can sign in on any computer with your email and password.</p>
+  <input id="pw1" type="password" autocomplete="new-password" placeholder="New password" style="width:100%;margin-top:6px">
+  <input id="pw2" type="password" autocomplete="new-password" placeholder="Type it again" style="width:100%;margin-top:8px">
+  <div class="bar" style="margin-top:12px"><button class="act" id="pwSave">Save password</button><button class="link" id="pwCancel">Cancel</button></div>
+  <div id="pwMsg" class="msg"></div>
 </div>
 
 <div id="denyView" class="card login hide"><h1>No admin access</h1><p class="muted">This account isn't on the FixAFlood team. Ask an owner to add your email on the Team tab.</p></div>
@@ -207,7 +217,7 @@ tr.dirty td{background:#fff8e6}
     const { data: { session } } = await db.auth.getSession();
     if (!session){ $('#loginView').classList.remove('hide'); return; }
     if (started) return; started = true; $('#loginView').classList.add('hide');
-    $('#who').textContent = session.user.email; $('#logout').classList.remove('hide');
+    $('#who').textContent = session.user.email; $('#logout').classList.remove('hide'); $('#setPwBtn').classList.remove('hide');
     const { data: r } = await db.rpc('staff_role');
     if (!r){ $('#denyView').classList.remove('hide'); return; }
     role = r; canEditPricing = role === 'owner' || role === 'admin';
@@ -227,8 +237,37 @@ tr.dirty td{background:#fff8e6}
     const { error } = await db.auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin + '/admin/', shouldCreateUser: true } });
     flash($('#loginMsg'), error ? error.message : 'Check your email for the sign-in link.', !error);
   };
+  const lmsg = (t, ok) => { const m = $('#loginMsg'); m.textContent = t; m.className = 'msg ' + (ok ? 'ok' : 'err'); };
+  $('#pwLogin').onclick = async () => {
+    const email = $('#email').value.trim(), password = $('#pw').value;
+    if (!email || !password) return lmsg('Enter your email and password.', false);
+    $('#pwLogin').disabled = true;
+    const { error } = await db.auth.signInWithPassword({ email, password });
+    $('#pwLogin').disabled = false;
+    if (error) return lmsg(/invalid/i.test(error.message) ? 'Wrong email or password. First time here? Tap "Set up or reset my password".' : error.message, false);
+  };
+  $('#pw').addEventListener('keydown', e => { if (e.key === 'Enter') $('#pwLogin').click(); });
+  $('#forgot').onclick = async () => {
+    const email = $('#email').value.trim(); if (!email) return lmsg('Type your email first.', false);
+    const { error } = await db.auth.resetPasswordForEmail(email, { redirectTo: location.origin + '/admin/' });
+    lmsg(error ? error.message : 'Check your email for a link to set your password.', !error);
+  };
+  function showPwSet(){ ['loginView','pwSetView'].forEach(id => $('#'+id).classList.toggle('hide', id !== 'pwSetView')); $('#pw1').focus(); }
+  $('#setPwBtn').onclick = showPwSet;
+  $('#pwCancel').onclick = () => { $('#pwSetView').classList.add('hide'); };
+  $('#pwSave').onclick = async () => {
+    const a = $('#pw1').value, b = $('#pw2').value, m = $('#pwMsg');
+    const say = (t, ok) => { m.textContent = t; m.className = 'msg ' + (ok ? 'ok' : 'err'); };
+    if (a.length < 8) return say('Use at least 8 characters.', false);
+    if (a !== b) return say('The two passwords do not match.', false);
+    const { error } = await db.auth.updateUser({ password: a });
+    if (error) return say(error.message, false);
+    say('Password saved. You can now sign in with your email and password on any computer.', true);
+    $('#pw1').value = $('#pw2').value = ''; setTimeout(() => { $('#pwSetView').classList.add('hide'); start(); }, 1800);
+  };
+  if (/type=recovery/.test(location.hash)) setTimeout(showPwSet, 400);
   $('#logout').onclick = async () => { await db.auth.signOut(); location.reload(); };
-  db.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_IN') start(); });
+  db.auth.onAuthStateChange((ev) => { if (ev === 'PASSWORD_RECOVERY') return showPwSet(); if (ev === 'SIGNED_IN') start(); });
 
   document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
     document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x === b));
