@@ -53,6 +53,16 @@ tbody tr{cursor:pointer}tbody tr:hover td{background:#f8fbfe}
 .msg{padding:10px 14px;border-radius:8px;margin-bottom:12px;display:none}.msg.ok{display:block;background:#e6f6ea;color:var(--green)}.msg.err{display:block;background:#fdecec;color:var(--red)}
 .muted{color:var(--muted)}.small{font-size:12px}.hide{display:none!important}
 pre{white-space:pre-wrap;font:inherit;margin:0}
+.jt{display:flex;gap:4px;margin:8px 0 12px;flex-wrap:wrap}.jt button{border:1px solid var(--line);background:#fff;padding:5px 10px;border-radius:7px;font-weight:600;cursor:pointer;color:var(--navy);font-size:13px}
+.jt button.on{background:var(--navy);color:#fff;border-color:var(--navy)}
+.ph{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px}
+.ph figure{margin:0;position:relative}.ph img{width:100%;height:96px;object-fit:cover;border-radius:7px;display:block;cursor:zoom-in;background:#eef2f6}
+.ph figcaption{font-size:11px;color:var(--muted);margin-top:2px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.ph .x{position:absolute;top:3px;right:3px;background:rgba(0,0,0,.55);color:#fff;border:0;border-radius:50%;width:20px;height:20px;cursor:pointer;font-size:12px;line-height:20px;padding:0}
+.mini{width:100%;font-size:13px}.mini th,.mini td{padding:5px 6px}.mini tbody tr{cursor:default}
+.form3{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:8px}.form3 input,.form3 select{width:100%}
+.ok{color:var(--green);font-weight:700}.wet{color:var(--red);font-weight:700}
+.lightbox{position:fixed;inset:0;background:rgba(0,0,0,.85);display:flex;align-items:center;justify-content:center;z-index:40;cursor:zoom-out}.lightbox img{max-width:95vw;max-height:92vh}
 </style>
 </head>
 <body>
@@ -70,7 +80,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
 
 <main id="app" class="hide">
   <div id="msg" class="msg"></div>
-  <div class="tabs"><button data-tab="board" class="on">Pipeline</button><button data-tab="list">All leads</button><button data-tab="team">Team</button></div>
+  <div class="tabs"><button data-tab="board" class="on">Pipeline</button><button data-tab="list">All leads</button><button data-tab="prices">Price list</button><button data-tab="team">Team</button></div>
   <div class="stats" id="stats"></div>
 
   <section id="tab-board">
@@ -82,6 +92,17 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
   <section id="tab-list" class="hide">
     <div class="card"><div class="bar"><input id="q2" placeholder="Search" style="min-width:240px"><select id="fStage"><option value="">All stages</option></select></div>
       <div style="overflow:auto"><table><thead><tr><th>Received</th><th>Customer</th><th>Phone</th><th>Damage</th><th>ZIP</th><th>Stage</th><th>Value</th><th>Follow-up</th></tr></thead><tbody id="listRows"></tbody></table></div></div>
+  </section>
+
+  <section id="tab-prices" class="hide">
+    <div class="card">
+      <div class="bar"><input id="pq" placeholder="Search items" style="min-width:240px"><select id="pCat"><option value="">All categories</option></select>
+        <span class="muted" id="pCount"></span><span style="margin-left:auto"></span><button class="act" id="pSave" disabled>Save changes</button></div>
+      <div style="max-height:62vh;overflow:auto"><table><thead><tr><th>Code</th><th>Category</th><th>Description</th><th>Unit</th><th>Price</th><th>Your cost</th><th>Active</th></tr></thead><tbody id="pRows"></tbody></table></div>
+      <div class="bar" style="margin-top:12px"><input id="npCode" placeholder="Code" style="width:110px"><input id="npCat" placeholder="Category" style="width:140px"><input id="npDesc" placeholder="Description" style="flex:1">
+        <input id="npUnit" placeholder="Unit" style="width:70px"><input id="npPrice" type="number" step="0.01" placeholder="Price" style="width:100px"><input id="npCost" type="number" step="0.01" placeholder="Cost" style="width:90px"><button class="act alt" id="npAdd">Add item</button></div>
+      <p class="muted small">Your cost is private to your team and is used to show gross margin on estimates. Customers never see it.</p>
+    </div>
   </section>
 
   <section id="tab-team" class="hide">
@@ -144,7 +165,8 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
 
   document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
     document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x===b));
-    ['board','list','team'].forEach(t => $('#tab-'+t).classList.toggle('hide', b.dataset.tab!==t));
+    ['board','list','prices','team'].forEach(t => $('#tab-'+t).classList.toggle('hide', b.dataset.tab!==t));
+    if (b.dataset.tab === 'prices') loadPrices();
   });
 
   async function loadCompany(){
@@ -237,9 +259,12 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
       + (l.description||l.answers ? '<div class="card"><strong>What the customer told us</strong><pre class="small" style="margin-top:6px">'+esc(l.description||'')+(l.answers?'\n\n'+esc(l.answers):'')+'</pre></div>' : '')
       + '<div class="card"><strong>Activity</strong><div class="bar" style="margin-top:8px"><select id="aKind"><option value="note">Note</option><option value="call">Call</option><option value="text">Text</option><option value="email">Email</option></select>'
       + '<input id="aBody" placeholder="What happened?" style="flex:1"><button class="act alt" id="aAdd">Add</button></div>'
-      + '<div class="tl">'+(acts||[]).map(a=>'<div><div class="k">'+esc(a.kind)+' &middot; '+esc(a.author_email||'')+' &middot; '+new Date(a.created_at).toLocaleString()+'</div>'+esc(a.body)+'</div>').join('')+'</div></div>';
+      + '<div class="tl">'+(acts||[]).map(a=>'<div><div class="k">'+esc(a.kind)+' &middot; '+esc(a.author_email||'')+' &middot; '+new Date(a.created_at).toLocaleString()+'</div>'+esc(a.body)+'</div>').join('')+'</div></div>'
+      + '<div class="card" id="estCard"></div>'
+      + '<div class="card" id="jobCard"></div>';
     $('#drawer').classList.add('open');
     $('#dClose').onclick = closeDrawer;
+    renderJob(l); renderEstimates(l);
     $('#dStage').onchange = () => $('#dLostWrap').classList.toggle('hide', $('#dStage').value!=='lost');
     $('#dSave').onclick = async () => { if (await saveLead(id, { stage: $('#dStage').value, assigned_to: $('#dAssign').value || null,
       job_value: $('#dValue').value===''?null:Number($('#dValue').value), next_follow_up: $('#dFollow').value || null,
@@ -249,6 +274,198 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
       if (error) return flash(error.message, false);
       if (l.stage==='new' && ['call','text','email'].includes($('#aKind').value)) await saveLead(id, { stage: 'contacted' }); else openLead(id); };
   }
+
+  // ================= Job file: photos, moisture, atmosphere, equipment =================
+  const MATERIALS = ['Drywall','Baseboard','Wood subfloor','Hardwood','Framing / studs','Cabinets','Carpet','Carpet pad','Concrete','Tile','Insulation','Plaster','Other'];
+  const EQUIP = ['Air mover','Dehumidifier (LGR)','Dehumidifier (desiccant)','Air scrubber / AFD','Injectidry / wall system','Heater / TES','Negative air','Other'];
+  let jobTab = 'photos';
+  const nowLocal = () => { const d = new Date(); d.setMinutes(d.getMinutes()-d.getTimezoneOffset()); return d.toISOString().slice(0,16); };
+  // Psychrometrics at sea level (Magnus formula): grains per pound and dew point
+  function psy(tempF, rh){
+    const tc = (tempF-32)*5/9, ps = 6.112*Math.exp(17.62*tc/(243.12+tc)), pv = ps*rh/100;
+    const gpp = 0.62198*pv/(1013.25-pv)*7000;
+    const g = Math.log(Math.max(rh,0.1)/100)+17.62*tc/(243.12+tc), dpc = 243.12*g/(17.62-g);
+    return { gpp: Math.round(gpp*10)/10, dew: Math.round((dpc*9/5+32)*10)/10 };
+  }
+
+  async function renderJob(l){
+    const el = $('#jobCard'); if (!el) return;
+    const tabs = [['photos','Photos'],['moisture','Moisture'],['atmo','Atmosphere'],['equip','Equipment']];
+    el.innerHTML = '<strong>Job file</strong><div class="jt">'+tabs.map(t=>'<button data-jt="'+t[0]+'"'+(t[0]===jobTab?' class="on"':'')+'>'+t[1]+'</button>').join('')+'</div><div id="jobBody" class="muted small">Loading...</div>';
+    el.querySelectorAll('[data-jt]').forEach(b => b.onclick = () => { jobTab = b.dataset.jt; renderJob(l); });
+    if (jobTab==='photos') return jobPhotos(l);
+    if (jobTab==='moisture') return jobMoisture(l);
+    if (jobTab==='atmo') return jobAtmo(l);
+    return jobEquip(l);
+  }
+  const roomList = async lid => { const [a,b] = await Promise.all([db.from('moisture_readings').select('room').eq('lead_id',lid), db.from('job_photos').select('room').eq('lead_id',lid)]);
+    return [...new Set([...(a.data||[]),...(b.data||[])].map(r=>r.room).filter(Boolean))].sort(); };
+  const roomInput = (id, rooms) => '<input id="'+id+'" list="'+id+'L" placeholder="Room (Kitchen, Hall bath...)"><datalist id="'+id+'L">'+rooms.map(r=>'<option value="'+esc(r)+'">').join('')+'</datalist>';
+
+  // ---- Photos ----
+  async function shrink(file){
+    if (!/^image\/(jpeg|png|webp)/.test(file.type)) return file;
+    const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = URL.createObjectURL(file); });
+    const k = Math.min(1, 1920/Math.max(img.width, img.height)); if (k === 1 && file.size < 1500000) return file;
+    const c = document.createElement('canvas'); c.width = Math.round(img.width*k); c.height = Math.round(img.height*k);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    return await new Promise(res => c.toBlob(b => res(b || file), 'image/jpeg', 0.82));
+  }
+  async function jobPhotos(l){
+    const [{ data: rows }, rooms] = await Promise.all([db.from('job_photos').select('*').eq('lead_id', l.id).order('created_at', { ascending:false }), roomList(l.id)]);
+    let urls = {};
+    if (rows && rows.length){ const { data: signed } = await db.storage.from('job-photos').createSignedUrls(rows.map(r=>r.path), 3600); (signed||[]).forEach(x => urls[x.path] = x.signedUrl); }
+    const byRoom = {}; (rows||[]).forEach(r => (byRoom[r.room||'General'] = byRoom[r.room||'General'] || []).push(r));
+    $('#jobBody').className = '';
+    $('#jobBody').innerHTML = '<div class="bar">'+roomInput('pRoom', rooms)+'<input id="pCap" placeholder="Caption (optional)" style="flex:1">'
+      + '<label class="act" style="display:inline-block">+ Add photos<input id="pFile" type="file" accept="image/*" multiple style="display:none"></label></div>'
+      + '<div id="pStatus" class="muted small"></div>'
+      + (Object.keys(byRoom).length ? Object.entries(byRoom).map(([room, list]) => '<div style="margin:10px 0 4px;font-weight:600;color:var(--navy)">'+esc(room)+' <span class="muted small">('+list.length+')</span></div><div class="ph">'
+        + list.map(r => '<figure><img src="'+esc(urls[r.path]||'')+'" data-full="'+esc(urls[r.path]||'')+'" loading="lazy" alt=""><button class="x" data-del="'+r.id+'" title="Delete">&times;</button><figcaption>'+esc(r.caption||new Date(r.created_at).toLocaleDateString())+'</figcaption></figure>').join('')+'</div>').join('')
+        : '<p class="muted small">No photos yet. On a phone, Add photos lets you take new pictures or pick from your library.</p>');
+    $('#pFile').onchange = async e => {
+      const files = [...e.target.files]; if (!files.length) return;
+      const room = $('#pRoom').value.trim() || null, caption = $('#pCap').value.trim() || null; let done = 0;
+      for (const f of files){
+        $('#pStatus').textContent = 'Uploading ' + (done+1) + ' of ' + files.length + '...';
+        const blob = await shrink(f), ext = blob.type === 'image/jpeg' ? 'jpg' : (f.name.split('.').pop() || 'jpg').toLowerCase();
+        const path = co.id + '/' + l.id + '/' + Date.now() + '-' + Math.random().toString(36).slice(2,7) + '.' + ext;
+        const up = await db.storage.from('job-photos').upload(path, blob, { contentType: blob.type || f.type, upsert: false });
+        if (up.error){ flash('Upload failed: ' + up.error.message, false); continue; }
+        const ins = await db.from('job_photos').insert({ lead_id: l.id, path, room, caption, uploaded_by: me });
+        if (ins.error) flash(ins.error.message, false); else done++;
+      }
+      flash(done + ' photo' + (done===1?'':'s') + ' added.', true); jobPhotos(l);
+    };
+    $('#jobBody').querySelectorAll('img[data-full]').forEach(img => img.onclick = () => {
+      const lb = document.createElement('div'); lb.className = 'lightbox'; lb.innerHTML = '<img src="'+img.dataset.full+'">'; lb.onclick = () => lb.remove(); document.body.appendChild(lb); });
+    $('#jobBody').querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
+      if (!confirm('Delete this photo?')) return; const r = rows.find(x=>x.id===b.dataset.del);
+      await db.storage.from('job-photos').remove([r.path]); const { error } = await db.from('job_photos').delete().eq('id', r.id);
+      if (error) return flash(error.message, false); jobPhotos(l); });
+  }
+
+  // ---- Moisture ----
+  async function jobMoisture(l){
+    const [{ data: rows }, rooms] = await Promise.all([db.from('moisture_readings').select('*').eq('lead_id', l.id).order('taken_at', { ascending:false }), roomList(l.id)]);
+    const isDry = r => r.dry_standard != null && Number(r.reading) <= Number(r.dry_standard);
+    // latest reading per point
+    const latest = {}; (rows||[]).forEach(r => { const k = [r.room,r.location,r.material].join('|'); if (!latest[k]) latest[k] = r; });
+    const points = Object.values(latest), dryCount = points.filter(isDry).length;
+    $('#jobBody').className = '';
+    $('#jobBody').innerHTML = (points.length ? '<div class="small" style="margin-bottom:6px"><b>'+dryCount+' of '+points.length+'</b> monitoring points at dry standard</div>' : '')
+      + '<div class="form3">'+roomInput('mRoom', rooms)+'<input id="mLoc" placeholder="Location (N wall 12 in up)"><select id="mMat">'+MATERIALS.map(m=>'<option>'+m+'</option>').join('')+'</select>'
+      + '<input id="mRead" type="number" step="0.1" placeholder="Reading"><input id="mDry" type="number" step="0.1" placeholder="Dry standard"><input id="mWhen" type="datetime-local" value="'+nowLocal()+'"></div>'
+      + '<div class="bar" style="margin-top:6px"><input id="mMeter" placeholder="Meter / scale (optional)" style="flex:1"><button class="act" id="mAdd">Add reading</button></div>'
+      + '<table class="mini"><thead><tr><th>When</th><th>Room</th><th>Location</th><th>Material</th><th>Reading</th><th>Dry std</th><th></th></tr></thead><tbody>'
+      + ((rows||[]).map(r => '<tr><td class="small">'+new Date(r.taken_at).toLocaleString([], {month:'numeric',day:'numeric',hour:'numeric',minute:'2-digit'})+'</td><td>'+esc(r.room)+'</td><td>'+esc(r.location)+'</td><td>'+esc(r.material)+'</td>'
+        + '<td class="'+(r.dry_standard==null?'':isDry(r)?'ok':'wet')+'">'+r.reading+'</td><td>'+(r.dry_standard??'')+'</td><td><button class="link red" data-del="'+r.id+'">&times;</button></td></tr>').join('') || '<tr><td colspan="7" class="muted">No readings yet.</td></tr>')
+      + '</tbody></table>';
+    // remember last dry standard per material while entering
+    $('#mMat').onchange = () => { const p = (rows||[]).find(r=>r.material===$('#mMat').value && r.dry_standard!=null); if (p && !$('#mDry').value) $('#mDry').value = p.dry_standard; };
+    $('#mAdd').onclick = async () => {
+      const reading = $('#mRead').value; if (reading==='') return flash('Enter a reading.', false);
+      const { error } = await db.from('moisture_readings').insert({ lead_id: l.id, room: $('#mRoom').value.trim() || null, location: $('#mLoc').value.trim() || null,
+        material: $('#mMat').value, reading: Number(reading), dry_standard: $('#mDry').value===''?null:Number($('#mDry').value), meter: $('#mMeter').value.trim() || null,
+        taken_at: new Date($('#mWhen').value).toISOString(), taken_by: me });
+      if (error) return flash(error.message, false); jobMoisture(l); };
+    $('#jobBody').querySelectorAll('[data-del]').forEach(b => b.onclick = async () => { if (!confirm('Delete this reading?')) return;
+      const { error } = await db.from('moisture_readings').delete().eq('id', b.dataset.del); if (error) return flash(error.message, false); jobMoisture(l); });
+  }
+
+  // ---- Atmosphere ----
+  async function jobAtmo(l){
+    const { data: rows } = await db.from('atmospheric_readings').select('*').eq('lead_id', l.id).order('taken_at', { ascending:false });
+    $('#jobBody').className = '';
+    $('#jobBody').innerHTML = '<div class="form3"><input id="aLoc" list="aLocL" placeholder="Location"><datalist id="aLocL"><option value="Outside"><option value="Unaffected area"><option value="Affected area"><option value="Dehu exhaust"><option value="HVAC"></datalist>'
+      + '<input id="aTemp" type="number" step="0.1" placeholder="Temp &deg;F"><input id="aRh" type="number" step="0.1" min="0" max="100" placeholder="RH %">'
+      + '<div id="aCalc" class="small muted" style="grid-column:1/3;align-self:center">GPP and dew point calculate as you type</div><input id="aWhen" type="datetime-local" value="'+nowLocal()+'"></div>'
+      + '<div class="bar" style="margin-top:6px"><span style="margin-left:auto"></span><button class="act" id="aAddR">Add reading</button></div>'
+      + '<table class="mini"><thead><tr><th>When</th><th>Location</th><th>&deg;F</th><th>RH</th><th>GPP</th><th>Dew pt</th><th></th></tr></thead><tbody>'
+      + ((rows||[]).map(r => '<tr><td class="small">'+new Date(r.taken_at).toLocaleString([], {month:'numeric',day:'numeric',hour:'numeric',minute:'2-digit'})+'</td><td>'+esc(r.location)+'</td><td>'+r.temp_f+'</td><td>'+r.rh+'%</td><td><b>'+(r.gpp??'')+'</b></td><td>'+(r.dew_point_f??'')+'</td><td><button class="link red" data-del="'+r.id+'">&times;</button></td></tr>').join('') || '<tr><td colspan="7" class="muted">No readings yet.</td></tr>')
+      + '</tbody></table><p class="muted small">GPP = grains of moisture per pound of dry air. Drying is working when the affected area GPP drops toward the unaffected area and the dehu exhaust is well below the affected area.</p>';
+    const calc = () => { const t = Number($('#aTemp').value), h = Number($('#aRh').value);
+      $('#aCalc').innerHTML = $('#aTemp').value && $('#aRh').value ? (p => 'GPP <b>'+p.gpp+'</b> &middot; dew point <b>'+p.dew+'&deg;F</b>')(psy(t,h)) : 'GPP and dew point calculate as you type'; };
+    $('#aTemp').oninput = calc; $('#aRh').oninput = calc;
+    $('#aAddR').onclick = async () => {
+      const loc = $('#aLoc').value.trim(), t = $('#aTemp').value, h = $('#aRh').value;
+      if (!loc || t==='' || h==='') return flash('Enter location, temperature and RH.', false);
+      const p = psy(Number(t), Number(h));
+      const { error } = await db.from('atmospheric_readings').insert({ lead_id: l.id, location: loc, temp_f: Number(t), rh: Number(h), gpp: p.gpp, dew_point_f: p.dew,
+        taken_at: new Date($('#aWhen').value).toISOString(), taken_by: me });
+      if (error) return flash(error.message, false); jobAtmo(l); };
+    $('#jobBody').querySelectorAll('[data-del]').forEach(b => b.onclick = async () => { if (!confirm('Delete this reading?')) return;
+      const { error } = await db.from('atmospheric_readings').delete().eq('id', b.dataset.del); if (error) return flash(error.message, false); jobAtmo(l); });
+  }
+
+  // ---- Equipment ----
+  async function jobEquip(l){
+    const [{ data: rows }, rooms] = await Promise.all([db.from('job_equipment').select('*').eq('lead_id', l.id).order('placed_on'), roomList(l.id)]);
+    const days = r => Math.max(1, Math.round(((r.removed_on ? new Date(r.removed_on) : new Date()) - new Date(r.placed_on)) / 86400000) + (r.removed_on ? 0 : 1));
+    const onSite = (rows||[]).filter(r=>!r.removed_on).reduce((a,r)=>a+r.quantity,0);
+    $('#jobBody').className = '';
+    $('#jobBody').innerHTML = '<div class="small" style="margin-bottom:6px"><b>'+onSite+'</b> pieces on site now</div>'
+      + '<div class="form3"><select id="eType">'+EQUIP.map(x=>'<option>'+x+'</option>').join('')+'</select><input id="eQty" type="number" min="1" value="1" placeholder="Qty">'+roomInput('eRoom', rooms)
+      + '<input id="ePlaced" type="date" value="'+today()+'"><span></span><button class="act" id="eAdd">Add equipment</button></div>'
+      + '<table class="mini" style="margin-top:8px"><thead><tr><th>Equipment</th><th>Qty</th><th>Room</th><th>Placed</th><th>Removed</th><th>Days</th><th></th></tr></thead><tbody>'
+      + ((rows||[]).map(r => '<tr><td>'+esc(r.equipment)+'</td><td>'+r.quantity+'</td><td>'+esc(r.room)+'</td><td>'+r.placed_on+'</td>'
+        + '<td>'+(r.removed_on || '<button class="link" data-rm="'+r.id+'">Remove today</button>')+'</td><td>'+days(r)+'</td><td><button class="link red" data-del="'+r.id+'">&times;</button></td></tr>').join('') || '<tr><td colspan="7" class="muted">No equipment logged.</td></tr>')
+      + '</tbody></table><p class="muted small">Days count the placed day; equipment still on site counts through today.</p>';
+    $('#eAdd').onclick = async () => {
+      const { error } = await db.from('job_equipment').insert({ lead_id: l.id, equipment: $('#eType').value, quantity: Math.max(1, Number($('#eQty').value)||1),
+        room: $('#eRoom').value.trim() || null, placed_on: $('#ePlaced').value || today(), added_by: me });
+      if (error) return flash(error.message, false); jobEquip(l); };
+    $('#jobBody').querySelectorAll('[data-rm]').forEach(b => b.onclick = async () => {
+      const { error } = await db.from('job_equipment').update({ removed_on: today() }).eq('id', b.dataset.rm); if (error) return flash(error.message, false); jobEquip(l); });
+    $('#jobBody').querySelectorAll('[data-del]').forEach(b => b.onclick = async () => { if (!confirm('Delete this equipment entry?')) return;
+      const { error } = await db.from('job_equipment').delete().eq('id', b.dataset.del); if (error) return flash(error.message, false); jobEquip(l); });
+  }
+
+  // ================= Estimates on a lead =================
+  async function renderEstimates(l){
+    const el = $('#estCard'); if (!el) return;
+    const { data } = await db.from('estimates').select('id,estimate_no,title,status,total,gross_margin,updated_at').eq('lead_id', l.id).order('created_at', { ascending:false });
+    el.innerHTML = '<div class="bar" style="margin-bottom:6px"><strong>Estimates</strong><span style="margin-left:auto"></span><a class="act" style="text-decoration:none" href="/portal/estimate/?lead='+l.id+'">+ New estimate</a></div>'
+      + ((data||[]).map(e => '<div style="display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid var(--line)"><a href="/portal/estimate/?id='+e.id+'"><b>'+esc(e.estimate_no)+'</b> '+esc(e.title||'')+'</a>'
+        + '<span class="small">'+esc(e.status)+' &middot; '+money(e.total)+(e.gross_margin!=null?' &middot; '+Math.round(e.gross_margin*100)+'% GM':'')+'</span></div>').join('') || '<p class="muted small" style="margin:0">No estimates yet.</p>');
+  }
+
+  // ================= Price list =================
+  let priceRows = [], priceDirty = new Set();
+  async function loadPrices(){
+    const { data, error } = await db.from('price_items').select('*').eq('company_id', co.id).order('category').order('description').limit(5000);
+    if (error) return flash(error.message, false);
+    priceRows = data || []; priceDirty.clear();
+    $('#pCat').innerHTML = '<option value="">All categories</option>' + [...new Set(priceRows.map(p=>p.category).filter(Boolean))].sort().map(c=>'<option>'+esc(c)+'</option>').join('');
+    renderPrices();
+  }
+  function renderPrices(){
+    const qq = $('#pq').value.toLowerCase(), cat = $('#pCat').value;
+    const list = priceRows.filter(p => (!cat || p.category===cat) && (!qq || (p.item_code+' '+p.description+' '+(p.category||'')).toLowerCase().includes(qq)));
+    $('#pRows').innerHTML = list.slice(0, 600).map(p => '<tr data-id="'+p.id+'"><td class="small">'+esc(p.item_code)+'</td><td class="small">'+esc(p.category)+'</td>'
+      + '<td><input data-f="description" value="'+esc(p.description)+'" style="width:100%;min-width:220px"></td><td><input data-f="unit" value="'+esc(p.unit)+'" style="width:60px"></td>'
+      + '<td><input data-f="price" type="number" step="0.01" value="'+p.price+'" style="width:95px"></td><td><input data-f="unit_cost" type="number" step="0.01" value="'+(p.unit_cost??'')+'" style="width:85px"></td>'
+      + '<td><input type="checkbox" data-f="active"'+(p.active?' checked':'')+'></td></tr>').join('') || '<tr><td colspan="7" class="muted">No items yet.</td></tr>';
+    $('#pCount').textContent = list.length + ' item' + (list.length===1?'':'s') + (list.length>600?' (showing 600, search to narrow)':'');
+    $('#pSave').disabled = !priceDirty.size;
+  }
+  ['#pq','#pCat'].forEach(sel => $(sel).addEventListener('input', renderPrices));
+  $('#pRows').addEventListener('input', e => { const f = e.target.dataset.f; if (!f) return; const p = priceRows.find(x=>x.id===e.target.closest('tr').dataset.id);
+    p[f] = e.target.type==='checkbox' ? e.target.checked : (f==='price'||f==='unit_cost') ? (e.target.value===''?null:Number(e.target.value)) : e.target.value;
+    priceDirty.add(p.id); e.target.closest('tr').style.background='#fff8e6'; $('#pSave').disabled = false; });
+  $('#pSave').onclick = async () => {
+    const rows = priceRows.filter(p=>priceDirty.has(p.id)).map(({ id, company_id, item_code, category, description, unit, price, unit_cost, source, notes, active }) =>
+      ({ id, company_id, item_code, category, description, unit, price: price ?? 0, unit_cost, source, notes, active }));
+    const { error } = await db.from('price_items').upsert(rows); if (error) return flash(error.message, false);
+    flash(rows.length + ' item' + (rows.length===1?'':'s') + ' saved.', true); loadPrices(); };
+  $('#npAdd').onclick = async () => {
+    const desc = $('#npDesc').value.trim(); if (!desc) return flash('Enter a description.', false);
+    const code = $('#npCode').value.trim() || ('ITEM-' + Date.now().toString(36).toUpperCase());
+    const { error } = await db.from('price_items').insert({ company_id: co.id, item_code: code, category: $('#npCat').value.trim() || null, description: desc,
+      unit: $('#npUnit').value.trim() || 'EA', price: Number($('#npPrice').value)||0, unit_cost: $('#npCost').value===''?null:Number($('#npCost').value), source: 'manual' });
+    if (error) return flash(error.message, false);
+    ['#npCode','#npCat','#npDesc','#npUnit','#npPrice','#npCost'].forEach(sel=>$(sel).value=''); flash(desc + ' added.', true); loadPrices(); };
+
   function closeDrawer(){ openId = null; $('#drawer').classList.remove('open'); }
 
   $('#newLead').onclick = async () => {

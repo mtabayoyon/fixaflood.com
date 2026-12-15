@@ -1,0 +1,322 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Estimate | FixAFlood Pro Portal</title>
+<link rel="icon" href="/assets/favicon.ico" sizes="any">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{--navy:#00264d;--aqua:#1fb5d6;--aqua-d:#0e8fae;--red:#d00519;--ink:#14213d;--muted:#5b6b82;--line:#dfe6ee;--soft:#f3f7fb;--green:#15803d;--amber:#b45309}
+*{box-sizing:border-box}
+body{margin:0;font-family:Inter,system-ui,sans-serif;color:var(--ink);background:var(--soft);font-size:14px}
+header{background:var(--navy);color:#fff;padding:12px 20px;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+header img{height:28px}header a{color:#cfe3f3;font-size:13px}
+main{max-width:1200px;margin:0 auto;padding:18px}
+.card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:14px}
+.bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+input,select,textarea{font:inherit;border:1px solid var(--line);border-radius:7px;padding:6px 8px;background:#fff;color:var(--ink)}
+button.act{background:var(--navy);color:#fff;border:0;border-radius:8px;padding:8px 14px;font-weight:600;cursor:pointer}
+button.act.alt{background:#fff;color:var(--navy);border:1px solid var(--navy)}
+button.link{background:none;border:0;color:var(--aqua-d);cursor:pointer;font-weight:600;padding:2px 4px}button.link.red{color:var(--red)}
+h1{color:var(--navy);font-size:22px;margin:0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px}.grid label{font-size:12px;color:var(--muted);font-weight:600}.grid input{width:100%;margin-top:3px}
+table{width:100%;border-collapse:collapse}
+th,td{padding:6px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle}
+th{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+td input{width:100%}td.num,th.num{text-align:right}td.num input{text-align:right}
+tr.sec td{background:#f3f7fb;font-weight:700;color:var(--navy)}
+.tot{max-width:380px;margin-left:auto}.tot div{display:flex;justify-content:space-between;padding:4px 0}.tot .big{font-size:18px;font-weight:800;color:var(--navy);border-top:2px solid var(--navy);margin-top:4px;padding-top:8px}
+.internal{background:#fff8e6;border:1px solid #f3d9a4;border-radius:10px;padding:10px 12px;margin-top:10px;font-size:13px}
+.warn{color:var(--red);font-weight:700}.good{color:var(--green);font-weight:700}
+.results{max-height:260px;overflow:auto;border:1px solid var(--line);border-radius:8px;margin-top:6px;display:none;background:#fff}
+.results div{padding:6px 10px;cursor:pointer;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;gap:10px}.results div:hover{background:#eef6fb}
+.msg{padding:10px 14px;border-radius:8px;margin-bottom:12px;display:none}.msg.ok{display:block;background:#e6f6ea;color:var(--green)}.msg.err{display:block;background:#fdecec;color:var(--red)}
+.muted{color:var(--muted)}.small{font-size:12px}.hide{display:none!important}
+.printonly{display:none}
+@media print{
+  body{background:#fff;font-size:12px}header,.noprint,.internal,.msg{display:none!important}.printonly{display:block}
+  .card{border:0;padding:0;margin-bottom:12px}main{padding:0;max-width:none}
+  td input,td select{border:0;padding:0}td .link{display:none}
+  input,textarea{border:0!important;padding:0!important}
+}
+</style>
+</head>
+<body>
+<header class="noprint"><img src="/assets/fixaflood-logo-white.png" alt="FixAFlood"><strong>Estimate</strong><a href="/portal/" id="back">&larr; Back to portal</a></header>
+<main id="app">
+  <div id="msg" class="msg"></div>
+  <div class="card printonly" id="printHead"></div>
+
+  <div class="card">
+    <div class="bar"><h1 id="estNo">New estimate</h1>
+      <select id="status" class="noprint"><option value="draft">Draft</option><option value="sent">Sent</option><option value="signed">Signed</option><option value="declined">Declined</option><option value="void">Void</option></select>
+      <span style="margin-left:auto"></span>
+      <button class="act alt noprint" id="printBtn">Print / PDF for customer</button>
+      <button class="act noprint" id="saveBtn">Save</button></div>
+    <div class="bar" style="margin-top:10px"><input id="title" placeholder="Estimate title (e.g. Water mitigation - kitchen leak)" style="flex:1"></div>
+    <div class="muted" id="cust" style="margin-top:8px"></div>
+  </div>
+
+  <div class="card noprint">
+    <strong>Job measurements</strong> <span class="muted small">(equipment days and rooms fill in from the job file; enter square footage)</span>
+    <div class="grid" style="margin-top:8px" id="measures"></div>
+  </div>
+
+  <div class="card noprint">
+    <div class="bar">
+      <select id="tpl" style="min-width:280px"><option value="">Start from a template...</option></select>
+      <button class="act alt" id="applyTpl">Add template lines</button>
+      <span class="muted small" id="tplDesc"></span>
+    </div>
+    <div style="margin-top:10px"><input id="search" placeholder="Search the price list to add a line (e.g. dehu, air mover, drywall)" style="width:100%">
+      <div class="results" id="results"></div></div>
+  </div>
+
+  <div class="card">
+    <table><thead><tr><th style="width:34%">Description</th><th class="num">Qty</th><th>Unit</th><th class="num">Unit price</th><th class="num">Total</th><th class="noprint"></th></tr></thead>
+      <tbody id="lines"></tbody></table>
+    <div class="bar noprint" style="margin-top:8px"><button class="link" id="addBlank">+ Add a blank line</button><button class="link" id="addSection">+ Add a section heading</button></div>
+    <div class="tot" id="totals"></div>
+    <div class="internal" id="internal"></div>
+  </div>
+
+  <div class="card">
+    <div class="grid noprint" style="grid-template-columns:repeat(3,1fr)">
+      <label>O&amp;P %<input id="op" type="number" step="0.5" min="0"></label>
+      <label>Tax %<input id="tax" type="number" step="0.01" min="0"></label>
+      <label>Minimum charge ($)<input id="min" type="number" step="1" min="0"></label>
+    </div>
+    <label class="small muted" style="display:block;margin-top:10px">Notes for the customer<textarea id="notes" rows="3" style="width:100%;margin-top:3px"></textarea></label>
+    <label class="small muted" style="display:block;margin-top:8px">Terms<textarea id="terms" rows="3" style="width:100%;margin-top:3px"></textarea></label>
+  </div>
+
+  <div class="card noprint">
+    <div class="bar"><strong>Save these lines as a template</strong><input id="tName" placeholder="Template name"><select id="tPc"><option>Water</option><option>Recon</option><option>Enviro</option><option>Contents</option><option>Other</option></select>
+      <button class="act alt" id="saveTpl">Save as new template</button></div>
+    <p class="muted small" style="margin:6px 0 0">Quantities are saved as entered. Anyone on your team can use the template on other jobs.</p>
+  </div>
+</main>
+
+<script src="/assets/config.js"></script>
+<script src="/assets/db.js"></script>
+<script>
+(async function(){
+  const $ = s => document.querySelector(s);
+  const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const money = n => (Number(n)||0).toLocaleString('en-US', { style:'currency', currency:'USD' });
+  const r2 = n => Math.round((Number(n)||0)*100)/100;
+  const TARGET = 0.70;   // gross margin target
+  const MEASURES = [['days','Job days'],['rooms','Rooms'],['floor_sf','Floor SF'],['wall_sf','Wall SF'],['ceiling_sf','Ceiling SF'],['perim_lf','Perimeter LF'],['dehu_days','Dehu-days'],['am_days','Air mover-days'],['afd_days','AFD-days']];
+  const q = new URLSearchParams(location.search);
+  let db, me, lead, est, lines = [], prices = [], templates = [], dirty = false;
+  function flash(t, ok){ const el=$('#msg'); el.textContent=t; el.className='msg '+(ok?'ok':'err'); if(ok) setTimeout(()=>el.className='msg',3500); }
+
+  try { db = await window.fafDb(); } catch(e){ return flash(e.message, false); }
+  const { data: { session } } = await db.auth.getSession();
+  if (!session){ location.href = '/portal/'; return; }
+  me = session.user.email.toLowerCase();
+
+  // ---- load estimate or start a new one on a lead
+  if (q.get('id')){
+    const r = await db.from('estimates').select('*').eq('id', q.get('id')).single();
+    if (r.error) return flash(r.error.message, false);
+    est = r.data;
+    lines = ((await db.from('estimate_lines').select('*').eq('estimate_id', est.id).order('seq')).data || []);
+  } else if (q.get('lead')) {
+    est = { lead_id: q.get('lead'), status: 'draft', op_pct: 20, tax_pct: 0, minimum: 0, measures: {}, title: '', notes: '', terms: '' };
+  } else return flash('No estimate or lead selected.', false);
+  const lr = await db.from('leads').select('*').eq('id', est.lead_id).single();
+  if (lr.error) return flash(lr.error.message, false);
+  lead = lr.data;
+  const co = (await db.from('companies').select('id,name,phone,email,website').eq('id', lead.company_id).single()).data || {};
+  $('#back').href = '/portal/';
+
+  // ---- price list + templates for this company
+  prices = (await db.from('price_items').select('*').eq('company_id', lead.company_id).eq('active', true).order('category').order('description').limit(5000)).data || [];
+  templates = (await db.from('estimate_templates').select('*, estimate_template_lines(*)').eq('company_id', lead.company_id).eq('archived', false).order('profit_center').order('sort').order('name')).data || [];
+  const pcs = [...new Set(templates.map(t=>t.profit_center))];
+  $('#tpl').innerHTML = '<option value="">Start from a template...</option>' + pcs.map(pc => '<optgroup label="'+esc(pc)+'">' + templates.filter(t=>t.profit_center===pc)
+    .map(t=>'<option value="'+t.id+'">'+esc(t.name)+' ('+(t.estimate_template_lines||[]).length+' lines)</option>').join('') + '</optgroup>').join('');
+  if (!templates.length) $('#tpl').innerHTML = '<option value="">No templates yet</option>';
+  $('#tpl').onchange = () => { const t = templates.find(x=>x.id===$('#tpl').value); $('#tplDesc').textContent = t ? (t.description||'') : ''; };
+
+  // ---- job measurements from the job file
+  async function jobMeasures(){
+    const [eq, mo, ph] = await Promise.all([
+      db.from('job_equipment').select('*').eq('lead_id', lead.id),
+      db.from('moisture_readings').select('room').eq('lead_id', lead.id),
+      db.from('job_photos').select('room').eq('lead_id', lead.id)]);
+    const today = new Date(new Date().toISOString().slice(0,10));
+    const days = r => Math.max(1, Math.round(((r.removed_on ? new Date(r.removed_on) : today) - new Date(r.placed_on)) / 86400000) + (r.removed_on ? 0 : 1));
+    const E = eq.data || [], m = {};
+    const sum = re => E.filter(r => re.test(r.equipment)).reduce((a,r)=>a + r.quantity*days(r), 0);
+    m.dehu_days = sum(/dehumid/i); m.am_days = sum(/air mover/i); m.afd_days = sum(/scrubber|afd|negative air/i);
+    if (E.length){ const start = Math.min(...E.map(r=>+new Date(r.placed_on))), end = Math.max(...E.map(r=>+(r.removed_on ? new Date(r.removed_on) : today)));
+      m.days = Math.max(1, Math.round((end-start)/86400000) + (E.some(r=>!r.removed_on) ? 1 : 0)); }
+    const rooms = new Set([...(mo.data||[]),...(ph.data||[]),...E].map(r=>r.room).filter(Boolean)); if (rooms.size) m.rooms = rooms.size;
+    return m;
+  }
+  const auto = await jobMeasures();
+  est.measures = Object.assign({}, auto, est.measures || {});   // saved values win
+  $('#measures').innerHTML = MEASURES.map(([k,n]) => '<label>'+n+'<input type="number" step="any" min="0" data-m="'+k+'" value="'+(est.measures[k]??'')+'"'+(auto[k]!=null?' title="From the job file: '+auto[k]+'"':'')+'></label>').join('');
+  $('#measures').addEventListener('input', e => { const k = e.target.dataset.m; if (!k) return; est.measures[k] = e.target.value===''?null:Number(e.target.value); dirty = true; });
+
+  // ---- header
+  const custName = ((lead.first_name||'')+' '+(lead.last_name||'')).trim() || 'Customer';
+  $('#cust').innerHTML = esc(custName) + (lead.address ? ' &middot; ' + esc(lead.address) : '') + (lead.zip ? ' ' + esc(lead.zip) : '') + (lead.phone ? ' &middot; ' + esc(lead.phone) : '') + (lead.email ? ' &middot; ' + esc(lead.email) : '');
+  function fillHeader(){
+    $('#estNo').textContent = est.estimate_no || 'New estimate';
+    $('#status').value = est.status; $('#title').value = est.title || ''; $('#op').value = est.op_pct; $('#tax').value = est.tax_pct; $('#min').value = est.minimum;
+    $('#notes').value = est.notes || ''; $('#terms').value = est.terms || '';
+    $('#printHead').innerHTML = '<div style="display:flex;justify-content:space-between;gap:20px"><div><div style="font-size:20px;font-weight:800;color:#00264d">'+esc(co.name||'')+'</div>'
+      + '<div class="small">'+[co.phone, co.email, co.website].filter(Boolean).map(esc).join(' &middot; ')+'</div></div>'
+      + '<div style="text-align:right"><div style="font-size:18px;font-weight:800">ESTIMATE '+esc(est.estimate_no||'')+'</div><div class="small">'+new Date(est.created_at||Date.now()).toLocaleDateString()+'</div></div></div>'
+      + '<div style="margin-top:14px"><b>Prepared for:</b> '+esc(custName)+(lead.address?'<br>'+esc(lead.address)+' '+esc(lead.zip||''):'')+'</div>';
+    document.title = (est.estimate_no || 'Estimate') + ' - ' + custName;
+  }
+  fillHeader();
+  ['#title','#op','#tax','#min','#notes','#terms','#status'].forEach(s => $(s).addEventListener('input', () => { dirty = true; renderTotals(); }));
+
+  // ---- formulas (e.g. "days", "dehu_days", "floor_sf*0.5", "ceil(rooms/2)")
+  function evalQty(f){
+    if (f == null || String(f).trim() === '') return 0;
+    const src = String(f).trim(), names = MEASURES.map(m=>m[0]);
+    if (!/^[\w\s.+\-*/(),]*$/.test(src)) return 0;
+    const ids = src.match(/[A-Za-z_]\w*/g) || [];
+    if (ids.some(id => !names.includes(id) && !['ceil','floor','round','max','min'].includes(id))) return 0;
+    try {
+      const v = Function(...names, 'ceil','floor','round','max','min', '"use strict";return (' + src + ');')(...names.map(n => Number(est.measures[n])||0), Math.ceil, Math.floor, Math.round, Math.max, Math.min);
+      return Number.isFinite(v) ? Math.round(v*100)/100 : 0;
+    } catch(e){ return 0; }
+  }
+
+  // ---- lines
+  function priceFor(code){ return prices.find(p => p.item_code === code); }
+  function renderLines(){
+    $('#lines').innerHTML = lines.map((l,i) => l.is_section
+      ? '<tr class="sec" data-i="'+i+'"><td colspan="5"><input data-f="section" value="'+esc(l.section)+'" style="font-weight:700;color:#00264d;border:0;background:transparent"></td><td class="noprint"><button class="link red" data-del="'+i+'">&times;</button></td></tr>'
+      : '<tr data-i="'+i+'"><td><input data-f="description" value="'+esc(l.description)+'"></td>'
+        + '<td class="num"><input data-f="qty" type="number" step="any" value="'+l.qty+'" style="width:80px"></td>'
+        + '<td><input data-f="unit" value="'+esc(l.unit)+'" style="width:60px"></td>'
+        + '<td class="num"><input data-f="unit_price" type="number" step="0.01" value="'+l.unit_price+'" style="width:100px"></td>'
+        + '<td class="num">'+money(r2(l.qty*l.unit_price))+'</td><td class="noprint"><button class="link red" data-del="'+i+'">&times;</button></td></tr>').join('')
+      || '<tr><td colspan="6" class="muted">No lines yet. Pick a template or search the price list.</td></tr>';
+    renderTotals();
+  }
+  $('#lines').addEventListener('input', e => {
+    const f = e.target.dataset.f; if (!f) return; const l = lines[+e.target.closest('tr').dataset.i];
+    l[f] = (f==='qty'||f==='unit_price') ? (e.target.value===''?0:Number(e.target.value)) : e.target.value; dirty = true;
+    if (f==='qty'||f==='unit_price') { e.target.closest('tr').children[4].textContent = money(r2(l.qty*l.unit_price)); renderTotals(); }
+  });
+  $('#lines').addEventListener('click', e => { if (e.target.dataset.del==null) return; lines.splice(+e.target.dataset.del, 1); dirty = true; renderLines(); });
+  $('#addBlank').onclick = () => { lines.push({ description:'', qty:1, unit:'EA', unit_price:0 }); dirty = true; renderLines(); };
+  $('#addSection').onclick = () => { const s = prompt('Section heading (e.g. Kitchen, Emergency services)'); if (!s) return; lines.push({ is_section:true, section:s, description:'', qty:0, unit_price:0 }); dirty = true; renderLines(); };
+
+  function totals(){
+    const items = lines.filter(l=>!l.is_section);
+    const subtotal = r2(items.reduce((a,l)=>a + l.qty*l.unit_price, 0));
+    const op = r2(subtotal * (Number($('#op').value)||0)/100);
+    let pre = subtotal + op; const minimum = Number($('#min').value)||0; const minApplied = minimum > 0 && pre < minimum; if (minApplied) pre = minimum;
+    const tax = r2(pre * (Number($('#tax').value)||0)/100), total = r2(pre + tax);
+    const costed = items.filter(l => l.unit_cost != null), cost = r2(costed.reduce((a,l)=>a + l.qty*l.unit_cost, 0));
+    const revenue = pre, margin = revenue > 0 && costed.length ? (revenue - cost)/revenue : null;
+    return { subtotal, op, tax, total, minApplied, cost, margin, costedCount: costed.length, itemCount: items.length };
+  }
+  function renderTotals(){
+    const t = totals();
+    $('#totals').innerHTML = '<div><span>Subtotal</span><span>'+money(t.subtotal)+'</span></div>'
+      + (t.op ? '<div><span>Overhead &amp; profit ('+($('#op').value||0)+'%)</span><span>'+money(t.op)+'</span></div>' : '')
+      + (t.minApplied ? '<div><span>Minimum charge applies</span><span>'+money(Number($('#min').value))+'</span></div>' : '')
+      + (t.tax ? '<div><span>Tax ('+($('#tax').value||0)+'%)</span><span>'+money(t.tax)+'</span></div>' : '')
+      + '<div class="big"><span>Total</span><span>'+money(t.total)+'</span></div>';
+    $('#internal').innerHTML = '<b>Internal only (not printed):</b> '
+      + (t.costedCount ? 'cost '+money(t.cost)+' on '+t.costedCount+' of '+t.itemCount+' lines &middot; gross margin <span class="'+(t.margin>=TARGET?'good':'warn')+'">'+Math.round(t.margin*1000)/10+'%</span> (target '+Math.round(TARGET*100)+'%)'
+        + (t.margin < TARGET ? ' &middot; <span class="warn">below target, needs owner approval</span>' : '') : 'no costs on file for these lines yet, so margin can\'t be calculated.');
+  }
+
+  // ---- add from template
+  $('#applyTpl').onclick = () => {
+    const t = templates.find(x=>x.id===$('#tpl').value); if (!t) return flash('Pick a template first.', false);
+    const tl = (t.estimate_template_lines||[]).slice().sort((a,b)=>(a.seq||0)-(b.seq||0));
+    let lastSec = null;
+    tl.forEach(x => {
+      if (x.section && x.section !== lastSec){ lines.push({ is_section:true, section:x.section, description:'', qty:0, unit_price:0 }); lastSec = x.section; }
+      const p = x.item_code ? priceFor(x.item_code) : null;
+      lines.push({ item_code: x.item_code || null, section: x.section || null, description: x.description, unit: x.unit || (p&&p.unit) || '',
+        qty: evalQty(x.qty_formula), unit_price: Number(p ? p.price : (x.default_price||0)), unit_cost: p && p.unit_cost!=null ? Number(p.unit_cost) : null, note: x.note || null });
+    });
+    est.template_code = t.code; if (!$('#title').value) $('#title').value = t.name;
+    dirty = true; renderLines(); flash(tl.length + ' lines added from ' + t.name + '. Check quantities.', true);
+  };
+
+  // ---- price list search
+  $('#search').addEventListener('input', () => {
+    const s = $('#search').value.toLowerCase().trim(), box = $('#results');
+    if (s.length < 2){ box.style.display='none'; return; }
+    const words = s.split(/\s+/), hits = prices.filter(p => words.every(w => (p.description+' '+p.item_code+' '+(p.category||'')).toLowerCase().includes(w))).slice(0, 40);
+    box.innerHTML = hits.map(p => '<div data-code="'+esc(p.item_code)+'"><span>'+esc(p.description)+' <span class="muted small">'+esc(p.category||'')+'</span></span><span>'+money(p.price)+' / '+esc(p.unit||'EA')+'</span></div>').join('')
+      || '<div class="muted">No match in your price list.</div>';
+    box.style.display = 'block';
+  });
+  $('#results').addEventListener('click', e => {
+    const d = e.target.closest('[data-code]'); if (!d) return; const p = priceFor(d.dataset.code);
+    lines.push({ item_code: p.item_code, description: p.description, unit: p.unit || 'EA', qty: 1, unit_price: Number(p.price), unit_cost: p.unit_cost!=null ? Number(p.unit_cost) : null });
+    $('#search').value = ''; $('#results').style.display = 'none'; dirty = true; renderLines();
+  });
+
+  // ---- save
+  async function save(){
+    const t = totals();
+    const row = { lead_id: lead.id, title: $('#title').value.trim() || null, status: $('#status').value, template_code: est.template_code || null,
+      measures: est.measures, op_pct: Number($('#op').value)||0, tax_pct: Number($('#tax').value)||0, minimum: Number($('#min').value)||0,
+      subtotal: t.subtotal, op_amount: t.op, tax_amount: t.tax, total: t.total, cost: t.costedCount ? t.cost : null, gross_margin: t.margin,
+      notes: $('#notes').value || null, terms: $('#terms').value || null };
+    if ($('#status').value==='sent' && !est.sent_at) row.sent_at = new Date().toISOString();
+    let r;
+    if (est.id) r = await db.from('estimates').update(row).eq('id', est.id).select().single();
+    else r = await db.from('estimates').insert(Object.assign(row, { created_by: me })).select().single();
+    if (r.error) return flash('Not saved: ' + r.error.message, false);
+    est = r.data;
+    const del = await db.from('estimate_lines').delete().eq('estimate_id', est.id);
+    if (del.error) return flash('Lines not saved: ' + del.error.message, false);
+    if (lines.length){
+      const ins = await db.from('estimate_lines').insert(lines.map((l,i) => ({ estimate_id: est.id, seq: i, section: l.is_section ? l.section : (l.section||null),
+        item_code: l.item_code || null, description: l.is_section ? ('## ' + l.section) : (l.description || '(no description)'), unit: l.unit || null,
+        qty: l.is_section ? 0 : (Number(l.qty)||0), unit_price: l.is_section ? 0 : (Number(l.unit_price)||0), unit_cost: l.unit_cost ?? null, note: l.note || null })));
+      if (ins.error) return flash('Lines not saved: ' + ins.error.message, false);
+    }
+    if (!q.get('id')) history.replaceState(null, '', '?id=' + est.id);
+    dirty = false; fillHeader(); flash('Saved ' + est.estimate_no + '.', true);
+  }
+  $('#saveBtn').onclick = save;
+  $('#printBtn').onclick = async () => { if (dirty || !est.id) await save(); window.print(); };
+  window.addEventListener('beforeunload', e => { if (dirty){ e.preventDefault(); e.returnValue = ''; } });
+
+  // ---- save as template
+  $('#saveTpl').onclick = async () => {
+    const name = $('#tName').value.trim(); if (!name) return flash('Name the template first.', false);
+    const items = lines; if (!items.filter(l=>!l.is_section).length) return flash('Add some lines first.', false);
+    const code = name.toUpperCase().replace(/[^A-Z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,30) + '-' + Date.now().toString(36).toUpperCase().slice(-4);
+    const t = await db.from('estimate_templates').insert({ company_id: lead.company_id, code, profit_center: $('#tPc').value, name }).select().single();
+    if (t.error) return flash(t.error.message, false);
+    let sec = null; const rows = [];
+    items.forEach((l,i) => { if (l.is_section){ sec = l.section; return; }
+      rows.push({ template_id: t.data.id, seq: i, section: sec, item_code: l.item_code || null, description: l.description, unit: l.unit || null, qty_formula: String(l.qty||0), default_price: Number(l.unit_price)||0 }); });
+    const r = await db.from('estimate_template_lines').insert(rows);
+    if (r.error) return flash(r.error.message, false);
+    t.data.estimate_template_lines = rows; templates.push(t.data);
+    $('#tpl').insertAdjacentHTML('beforeend', '<option value="'+t.data.id+'">'+esc(name)+' ('+rows.length+' lines)</option>');
+    $('#tName').value = ''; flash('Template "' + name + '" saved.', true);
+  };
+
+  // lines loaded from the database: rebuild section rows
+  lines = lines.map(l => /^## /.test(l.description) && Number(l.qty)===0 ? { is_section:true, section: l.description.slice(3), description:'', qty:0, unit_price:0 }
+    : Object.assign(l, { qty: Number(l.qty), unit_price: Number(l.unit_price), unit_cost: l.unit_cost==null ? null : Number(l.unit_cost) }));
+  if (!est.id && !est.terms) est.terms = 'This estimate is based on conditions observed at the time of inspection. Hidden damage found during work may require a revised estimate. Valid for 30 days.';
+  fillHeader(); renderLines();
+})();
+</script>
+</body>
+</html>
