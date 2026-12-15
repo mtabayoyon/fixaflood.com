@@ -41,6 +41,23 @@ tr.sec td{background:#f3f7fb;font-weight:700;color:var(--navy)}
   td input,td select{border:0;padding:0}td .link{display:none}
   input,textarea{border:0!important;padding:0!important}
 }
+/* Phones and small tablets */
+@media (max-width:760px){
+  main{padding:10px}
+  .card{padding:12px;border-radius:10px}
+  header{padding:10px 12px;gap:8px}header .who{font-size:11px;flex-basis:100%;order:9;margin-left:0}
+  .tabs{overflow-x:auto;flex-wrap:nowrap;-webkit-overflow-scrolling:touch;padding-bottom:4px}.tabs button{flex:0 0 auto;padding:8px 12px}
+  input,select,textarea{font-size:16px}
+  button.act,a.act,.btn{min-height:42px}
+  button.link{min-height:34px}
+  .form3{grid-template-columns:1fr 1fr}.grid2{grid-template-columns:1fr}
+  .card table,.drawer table,.scroll table{display:block;overflow-x:auto;-webkit-overflow-scrolling:touch}
+  .drawer{padding:14px}
+  .bar input,.bar select{max-width:100%}
+  .fd-head{flex-direction:column}.fd-addr{text-align:left}
+  .fd-sigs{flex-direction:column}
+}
+@media (max-width:420px){.form3{grid-template-columns:1fr}}
 </style>
 </head>
 <body>

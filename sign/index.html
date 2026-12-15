@@ -34,13 +34,30 @@ canvas{width:100%;height:180px;border:2px dashed #b9c7d6;border-radius:10px;back
 .banner.no{background:#fdecec;color:var(--red)}
 .sigimg{max-width:320px;max-height:110px;border-bottom:1px solid var(--ink);display:block}
 @media print{body{background:#fff}.noprint{display:none!important}.card{border:0;padding:0}}
+/* Phones and small tablets */
+@media (max-width:760px){
+  main{padding:10px}
+  .card{padding:12px;border-radius:10px}
+  header{padding:10px 12px;gap:8px}header .who{font-size:11px;flex-basis:100%;order:9;margin-left:0}
+  .tabs{overflow-x:auto;flex-wrap:nowrap;-webkit-overflow-scrolling:touch;padding-bottom:4px}.tabs button{flex:0 0 auto;padding:8px 12px}
+  input,select,textarea{font-size:16px}
+  button.act,a.act,.btn{min-height:42px}
+  button.link{min-height:34px}
+  .form3{grid-template-columns:1fr 1fr}.grid2{grid-template-columns:1fr}
+  .card table,.drawer table,.scroll table{display:block;overflow-x:auto;-webkit-overflow-scrolling:touch}
+  .drawer{padding:14px}
+  .bar input,.bar select{max-width:100%}
+  .fd-head{flex-direction:column}.fd-addr{text-align:left}
+  .fd-sigs{flex-direction:column}
+}
+@media (max-width:420px){.form3{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
 <main id="app"><div class="card muted">Loading your estimate...</div></main>
 <script src="/assets/config.js"></script>
 <script src="/assets/db.js"></script>
-<script src="/assets/docs.js?v=5"></script>
+<script src="/assets/docs.js?v=6"></script>
 <script>
 (async function(){
   const $ = s => document.querySelector(s);
@@ -50,6 +67,8 @@ canvas{width:100%;height:180px;border:2px dashed #b9c7d6;border-radius:10px;back
   const app = $('#app');
   const dtok = new URLSearchParams(location.search).get('d');
   if (dtok) return docFlow(dtok);
+  const atok = new URLSearchParams(location.search).get('a');
+  if (atok) return agreementFlow(atok);
   if (!t || !/^[0-9a-f-]{36}$/i.test(t)){ app.innerHTML = '<div class="card">This link is missing or incomplete. Please use the full link you were sent.</div>'; return; }
   let db; try { db = await window.fafDb(); } catch(e){ app.innerHTML = '<div class="card">Sorry, the estimate could not load. Please try again.</div>'; return; }
 
@@ -193,6 +212,56 @@ canvas{width:100%;height:180px;border:2px dashed #b9c7d6;border-radius:10px;back
       };
     }
     dload();
+  }
+  async function agreementFlow(at){
+    document.title = 'Review and sign your agreement';
+    if (!/^[0-9a-f-]{36}$/i.test(at)){ app.innerHTML = '<div class="card">This link is missing or incomplete. Please use the full link you were sent.</div>'; return; }
+    let db; try { db = await window.fafDb(); } catch(e){ app.innerHTML = '<div class="card">Sorry, the agreement could not load. Please try again.</div>'; return; }
+    const D = window.FAFDocs;
+    async function aload(){
+      const { data, error } = await db.rpc('agreement_for_signing', { t: at });
+      if (error || !data || data.error){ app.innerHTML = '<div class="card">'+esc((data && data.error) || 'Sorry, the agreement could not load.')+'</div>'; return; }
+      arender(data);
+    }
+    function arender(ctx){
+      const d = ctx.document, st = (ctx.company.settings||{}), signed = d.status === 'signed', declined = d.status === 'declined', live = !signed && !declined;
+      document.title = d.title + ' | FixAFlood';
+      app.innerHTML = (signed ? '<div class="banner noprint" style="margin-bottom:14px">Signed by '+esc(d.signer_name)+' on '+new Date(d.signed_at).toLocaleString()+'. Thank you! FixAFlood will be in touch to finish setup.</div>' : '')
+        + (declined ? '<div class="banner no noprint" style="margin-bottom:14px">This agreement was declined. Questions? Call (855) 349-2356 or email partners@fixaflood.com.</div>' : '')
+        + (live ? '<div class="card noprint small">Please read the agreement below, then sign at the bottom. Questions before signing? Call (855) 349-2356 or email partners@fixaflood.com.</div>' : '')
+        + '<div class="card" id="docPaper">'+D.render(ctx, { mode: live ? 'sign' : 'final', party: 'Partner' })+'</div>'
+        + (live ? '<div class="card noprint" id="signCard"><h1 style="font-size:18px">Sign for '+esc(st.partner_name||'your company')+'</h1>'
+          + '<label for="sName">Your full name</label><input id="sName" autocomplete="name">'
+          + '<label for="sTitle">Your title (you must be authorized to sign for the company)</label><input id="sTitle" placeholder="Owner, President, Manager">'
+          + '<label for="sEmail">Your email (for your copy)</label><input id="sEmail" type="email" autocomplete="email" value="'+esc(ctx.lead.email||'')+'">'
+          + '<label>Sign below with your finger or mouse</label><canvas id="pad"></canvas><button class="link" id="clearPad" style="margin-top:6px">Clear signature</button>'
+          + '<label class="agree"><input type="checkbox" id="agree"> <span>I have read this agreement, I am authorized to sign it for '+esc(st.partner_name||'the company')+', I agree to its terms, and I agree that my electronic signature is the legal equivalent of my handwritten signature.</span></label>'
+          + '<div id="sMsg" class="msg"></div>'
+          + '<div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px"><button class="btn" id="signBtn">Sign agreement</button><button class="btn alt" id="declineBtn">Decline</button></div></div>'
+          : '<p class="noprint"><button class="btn alt" onclick="window.print()">Print or save a copy</button></p>');
+      if (!live) return;
+      const pad = sigPad($('#pad')); $('#clearPad').onclick = pad.clear;
+      const msg = (t2, ok) => { const m = $('#sMsg'); m.textContent = t2; m.className = 'msg ' + (ok ? 'ok' : 'err'); };
+      $('#signBtn').onclick = async () => {
+        if ($('#sName').value.trim().length < 2) return msg('Please type your full name.');
+        if ($('#sTitle').value.trim().length < 2) return msg('Please type your title.');
+        if (pad.inked() < 40) return msg('Please draw your signature in the box.');
+        if (!$('#agree').checked) return msg('Please check the box to agree.');
+        $('#signBtn').disabled = true; $('#signBtn').textContent = 'Signing...';
+        const { data, error } = await db.rpc('sign_agreement', { t: at, signer: $('#sName').value.trim(), signer_title: $('#sTitle').value.trim(),
+          signer_email: $('#sEmail').value.trim(), sig: pad.png(), agree: true });
+        if (error || (data && data.error)){ $('#signBtn').disabled = false; $('#signBtn').textContent = 'Sign agreement'; return msg((data && data.error) || 'Sorry, that did not go through. Please try again.'); }
+        try { db.functions.invoke('send-estimate', { body: { action: 'agreement_signed', t: at } }); } catch(_){}
+        window.scrollTo(0, 0); aload();
+      };
+      $('#declineBtn').onclick = async () => {
+        const why = prompt('Anything you want to tell us? (optional)'); if (why === null) return;
+        const { data, error } = await db.rpc('decline_agreement', { t: at, signer: $('#sName').value.trim(), why });
+        if (error || (data && data.error)) return msg((data && data.error) || 'Sorry, that did not go through.');
+        aload();
+      };
+    }
+    aload();
   }
   function sigPad(cv){
     const ctx = cv.getContext('2d'); let drawing = false, inked = 0, last = null;

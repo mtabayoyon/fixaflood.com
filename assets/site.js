@@ -121,7 +121,7 @@
     var base = (window.FAF_CONFIG || {}).LEAD_URL;
     if (!base || !window.fetch) return;
     fetch(base + "?action=status").then(function (r) { return r.json(); }).then(function (j) {
-      [].concat(j.sold || [], j.pending || []).forEach(function (tid) {
+      [].concat(j.sold || [], j.pending || [], j.house || []).forEach(function (tid) {
         Array.prototype.forEach.call(document.querySelectorAll('[data-tid="' + tid + '"]'), function (el) {
           el.classList.remove("open"); el.classList.add("taken");
           var i = el.querySelector("i"); if (i && el.classList.contains("tchip")) i.textContent = "Claimed";
@@ -265,7 +265,7 @@
     }
     if (holder && holder.getAttribute("data-static")) { hideOthers(); return; }
     var tid = ctx.getAttribute("data-tid"), city = ctx.getAttribute("data-city");
-    var taken = (j.sold || []).concat(j.pending || []).indexOf(tid) > -1, p = (j.partners || {})[tid];
+    var taken = (j.sold || []).concat(j.pending || [], j.house || []).indexOf(tid) > -1, p = (j.partners || {})[tid];
     if (!taken) return;
     // Territory is licensed: competitors can't buy it
     Array.prototype.forEach.call(document.querySelectorAll('a[data-buy="' + tid + '"]'), function (a) {

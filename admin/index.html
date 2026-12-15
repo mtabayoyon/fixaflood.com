@@ -38,6 +38,23 @@ tr.dirty td{background:#fff8e6}
 .msg{padding:10px 14px;border-radius:8px;margin-bottom:12px;display:none}.msg.ok{display:block;background:#e6f6ea;color:var(--green)}.msg.err{display:block;background:#fdecec;color:var(--red)}
 .login{max-width:420px;margin:80px auto}.login h1{color:var(--navy);font-size:22px}
 .muted{color:var(--muted)}.small{font-size:12px}button.link{background:none;border:0;color:var(--aqua-d);cursor:pointer;font-weight:600;padding:2px 4px}button.link.red{color:var(--red)}.stars{color:#f59e0b;white-space:nowrap}.hide{display:none!important}
+/* Phones and small tablets */
+@media (max-width:760px){
+  main{padding:10px}
+  .card{padding:12px;border-radius:10px}
+  header{padding:10px 12px;gap:8px}header .who{font-size:11px;flex-basis:100%;order:9;margin-left:0}
+  .tabs{overflow-x:auto;flex-wrap:nowrap;-webkit-overflow-scrolling:touch;padding-bottom:4px}.tabs button{flex:0 0 auto;padding:8px 12px}
+  input,select,textarea{font-size:16px}
+  button.act,a.act,.btn{min-height:42px}
+  button.link{min-height:34px}
+  .form3{grid-template-columns:1fr 1fr}.grid2{grid-template-columns:1fr}
+  .card table,.drawer table,.scroll table{display:block;overflow-x:auto;-webkit-overflow-scrolling:touch}
+  .drawer{padding:14px}
+  .bar input,.bar select{max-width:100%}
+  .fd-head{flex-direction:column}.fd-addr{text-align:left}
+  .fd-sigs{flex-direction:column}
+}
+@media (max-width:420px){.form3{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
@@ -64,7 +81,7 @@ tr.dirty td{background:#fff8e6}
 
 <main id="app" class="hide">
   <div id="msg" class="msg"></div>
-  <div class="tabs"><button data-tab="terr" class="on">Territories</button><button data-tab="plans">Pricing plans</button><button data-tab="onb">Onboarding</button><button data-tab="cos">Companies</button><button data-tab="leads">Leads</button><button data-tab="inbox">Inbox</button><button data-tab="revs">Reviews</button><button data-tab="team" class="owner-only">Team</button></div>
+  <div class="tabs"><button data-tab="terr" class="on">Territories</button><button data-tab="plans">Pricing plans</button><button data-tab="onb">Onboarding</button><button data-tab="cos">Companies</button><button data-tab="agr">Agreements</button><button data-tab="leads">Leads</button><button data-tab="inbox">Inbox</button><button data-tab="revs">Reviews</button><button data-tab="team" class="owner-only">Team</button></div>
   <div id="roNote" class="msg" style="display:none;background:#eef4fb;color:#0a3566"></div>
 
   <section id="tab-terr">
@@ -124,7 +141,7 @@ tr.dirty td{background:#fff8e6}
         <button class="act" id="saveCos" disabled>Save changes</button>
       </div>
       <div class="scroll"><table>
-        <thead><tr><th>Company</th><th>Territory</th><th>Email</th><th>Phone</th><th>Tier</th><th>Claimed</th><th>Verified</th><th>Has login</th><th>Added</th></tr></thead>
+        <thead><tr><th>Company</th><th>Territory</th><th>Email</th><th>Phone</th><th>Tier</th><th>Claimed</th><th>Verified</th><th>Portal suite</th><th>Suite $/mo</th><th>PPC mgmt</th><th>PPC $/mo min</th><th>PPC % of spend</th><th>Has login</th><th>Added</th></tr></thead>
         <tbody id="coRows"></tbody>
       </table></div>
     </div>
@@ -138,6 +155,48 @@ tr.dirty td{background:#fff8e6}
       </div>
     </div>
   </section>
+
+  <section id="tab-agr" class="hide">
+    <div class="card">
+      <h2 style="margin-top:0">New Territory and Services Agreement</h2>
+      <p class="muted small">Pick the company, its territories and services. Prices come from the territory and the Pricing plans, and you can change them for this agreement. The agreement is created as a draft so you can preview it before sending.</p>
+      <div class="bar"><label class="small">Company <select id="agCo" style="min-width:min(260px,100%)"></select></label>
+        <label class="small">Listing <select id="agListing"><option value="exclusive">Exclusive territory</option><option value="basic">Basic listing</option></select></label></div>
+      <div class="bar"><input id="agTerrIn" list="agTerrList" placeholder="Add a territory: type a city" style="min-width:min(260px,100%)"><datalist id="agTerrList"></datalist><button class="act" id="agTerrAdd">Add territory</button></div>
+      <div id="agTerrs" class="small"></div>
+      <div class="bar"><label class="small"><input type="checkbox" id="agSuite"> Pro Portal suite</label>
+        <label class="small">Suite $/mo <input id="agSuitePrice" class="num" type="number" min="0"></label>
+        <label class="small">Users included <input id="agUsers" class="num" type="number" min="1" value="3"></label>
+        <label class="small">Extra users <input id="agExtra" class="num" type="number" min="0" value="0"></label>
+        <label class="small">$/extra user <input id="agExtraPrice" class="num" type="number" min="0"></label></div>
+      <div class="bar"><label class="small"><input type="checkbox" id="agPpc"> Pay-per-click ad management</label>
+        <label class="small">Monthly fee (minimum) <input id="agPpcFee" class="num" type="number" min="0"></label>
+        <label class="small">or % of ad spend <input id="agPpcPct" class="num" type="number" min="0" step="0.5" value="15"></label>
+        <label class="small">Planned ad spend $/mo <input id="agPpcBudget" class="num" type="number" min="0" value="0"></label></div>
+      <div class="bar"><label class="small">Start date <input id="agStart" type="date"></label>
+        <label class="small">Initial term (months) <input id="agTerm" class="num" type="number" min="1" value="12"></label>
+        <label class="small">One-time setup fee <input id="agSetup" class="num" type="number" min="0" value="0"></label>
+        <label class="small">Payments platform fee % <input id="agPayFee" class="num" type="number" min="0" step="0.1" value="1"></label></div>
+      <label class="small" style="display:block">Special terms (optional, printed in Section 4)<textarea id="agNotes" rows="2" style="width:100%"></textarea></label>
+      <div class="bar" style="margin-top:10px"><strong id="agTotal"></strong><button class="act" id="agCreate">Create draft</button></div>
+      <div id="agMsg" class="msg"></div>
+    </div>
+    <div class="card">
+      <h2 style="margin-top:0">Agreements</h2>
+      <div class="scroll"><table><thead><tr><th>No.</th><th>Company</th><th>Monthly</th><th>Status</th><th>Sent</th><th>Signed</th><th></th></tr></thead><tbody id="agRows"></tbody></table></div>
+      <p class="muted small">Flow: Create draft, Preview, Send (FixAFlood signs when it is sent), the partner signs online, you collect the first payment, then Activate. Activate assigns the territories, sets the listing and turns on the portal suite.</p>
+    </div>
+    <div class="card" id="agTplCard">
+      <h2 style="margin-top:0">Agreement template</h2>
+      <p class="muted small">DRAFT terms: have your attorney review this before sending real agreements. Merge fields in double braces fill in automatically: {{partner_name}}, {{fee_schedule}}, {{monthly_total}}, {{start_date}}, {{term_months}} and others. Changes apply to new agreements; agreements already created keep their own copy.</p>
+      <div class="bar"><label class="small">FixAFlood legal name <input id="agLegal" style="min-width:240px"></label><label class="small">Address <input id="agAddr" style="min-width:260px"></label><label class="small">Notices email <input id="agFafEmail" style="min-width:200px"></label></div>
+      <div class="bar"><label class="small">Response time (minutes) <input id="agResp" class="num"></label><label class="small">Minimum liability insurance <input id="agGl" style="width:130px"></label><label class="small">Governing state <input id="agGov" style="width:120px"></label><label class="small">Venue <input id="agVenue" style="min-width:200px"></label></div>
+      <textarea id="agBody" rows="18" style="width:100%;font-family:ui-monospace,Consolas,monospace;font-size:12.5px"></textarea>
+      <div class="bar"><button class="act" id="agTplSave">Save template</button><span id="agTplMsg" class="msg"></span></div>
+    </div>
+  </section>
+  <div id="agModal" class="hide" style="position:fixed;inset:0;background:rgba(10,20,40,.55);z-index:50;overflow:auto;padding:30px 12px"><div style="max-width:860px;margin:0 auto;background:#fff;border-radius:12px;padding:22px">
+    <div class="bar" style="justify-content:space-between"><strong>Preview</strong><button class="link" id="agClose">Close</button></div><div id="agPaper"></div></div></div>
 
   <section id="tab-leads" class="hide">
     <div class="card">
@@ -211,6 +270,7 @@ tr.dirty td{background:#fff8e6}
 
 <script src="/assets/config.js"></script>
 <script src="/assets/db.js"></script>
+<script src="/assets/docs.js?v=6"></script>
 <script>
 (async function(){
   const $ = s => document.querySelector(s);
@@ -281,12 +341,13 @@ tr.dirty td{background:#fff8e6}
 
   document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
     document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x === b));
-    ['terr','plans','onb','cos','leads','inbox','revs','team'].forEach(t => $('#tab-'+t).classList.toggle('hide', b.dataset.tab !== t));
+    ['terr','plans','onb','cos','agr','leads','inbox','revs','team'].forEach(t => $('#tab-'+t).classList.toggle('hide', b.dataset.tab !== t));
     if (b.dataset.tab === 'revs') loadReviews();
     if (b.dataset.tab === 'leads') loadLeads();
     if (b.dataset.tab === 'inbox') loadInbox();
     if (b.dataset.tab === 'onb') loadOnb();
     if (b.dataset.tab === 'team') loadTeam();
+    if (b.dataset.tab === 'agr') loadAgr();
   });
 
   async function loadAll(){
@@ -534,7 +595,129 @@ tr.dirty td{background:#fff8e6}
     } finally { e.target.disabled = false; }
   });
 
+  // ---------- Agreements ----------
+  let agTerrs = [], agTpl = null, agLoaded = false;
+  const planPrice = (k, d) => { const p = (plans||[]).find(x=>x.key===k); return p ? Number(p.price_monthly) : d; };
+  function agTotal(){
+    let t = agTerrs.reduce((a,x)=>a+Number(x.price||0),0);
+    if ($('#agSuite').checked) t += Number($('#agSuitePrice').value||0) + Number($('#agExtra').value||0)*Number($('#agExtraPrice').value||0);
+    if ($('#agPpc').checked) t += Math.max(Number($('#agPpcFee').value||0), Number($('#agPpcPct').value||0)/100*Number($('#agPpcBudget').value||0));
+    $('#agTotal').textContent = 'Monthly total: $' + t.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+  }
+  function agDrawTerrs(){
+    $('#agTerrs').innerHTML = agTerrs.length ? '<table><thead><tr><th>Territory</th><th>$/mo</th><th></th></tr></thead><tbody>' + agTerrs.map((x,i)=>'<tr><td>'+esc(x.city)+', '+esc(x.st)
+      + (x.taken ? ' <span class="badge s-sold">held by '+esc(x.taken)+'</span>' : '')+'</td><td><input class="num" type="number" min="0" data-i="'+i+'" value="'+x.price+'"></td><td><button class="link red" data-rm="'+i+'">Remove</button></td></tr>').join('') + '</tbody></table>'
+      : '<p class="muted">No territories yet.</p>';
+    $('#agTerrs').querySelectorAll('input[data-i]').forEach(el => el.oninput = () => { agTerrs[+el.dataset.i].price = Number(el.value||0); agTotal(); });
+    $('#agTerrs').querySelectorAll('[data-rm]').forEach(el => el.onclick = () => { agTerrs.splice(+el.dataset.rm,1); agDrawTerrs(); });
+    agTotal();
+  }
+  const terrLabel = r => r.city + ', ' + r.state;
+  function agAddTerr(r){
+    if (!r || agTerrs.some(x=>x.slug===r.slug)) return;
+    const coId = $('#agCo').value, holder = r.exclusive_company_id && r.exclusive_company_id !== coId ? (companies.find(c=>c.id===r.exclusive_company_id)||{}).name || 'another company' : '';
+    agTerrs.push({ slug: r.slug, city: r.city, st: r.state, price: Number($('#agListing').value === 'basic' ? planPrice('basic', 39) : (r.price_monthly ?? planPrice('exclusive', 199))), taken: holder });
+    agDrawTerrs();
+  }
+  function agPickCompany(){
+    const c = companies.find(x=>x.id===$('#agCo').value); agTerrs = [];
+    if (c){ terr.filter(r=>r.exclusive_company_id===c.id).forEach(agAddTerr); $('#agSuite').checked = true; $('#agPpc').checked = !!c.ppc_management; if (c.ppc_fee!=null) $('#agPpcFee').value = c.ppc_fee; if (c.ppc_pct!=null) $('#agPpcPct').value = c.ppc_pct; if (c.ppc_ad_budget!=null) $('#agPpcBudget').value = c.ppc_ad_budget; $('#agSuitePrice').value = c.portal_suite_price ?? planPrice('portal_suite', 149); }
+    agDrawTerrs();
+  }
+  async function loadAgr(){
+    if (!agLoaded){
+      agLoaded = true;
+      $('#agCo').innerHTML = '<option value="">Choose a company</option>' + companies.map(c=>'<option value="'+c.id+'">'+esc(c.name)+'</option>').join('');
+      $('#agTerrList').innerHTML = terr.map(r=>'<option value="'+esc(terrLabel(r))+'">').join('');
+      $('#agSuitePrice').value = planPrice('portal_suite', 149); $('#agExtraPrice').value = planPrice('portal_suite_user', 29);
+      $('#agStart').value = new Date(Date.now()+86400000*7).toISOString().slice(0,10);
+      $('#agCo').onchange = agPickCompany;
+      $('#agListing').onchange = () => { agTerrs.forEach(x => { const r = terr.find(t=>t.slug===x.slug); x.price = $('#agListing').value === 'basic' ? planPrice('basic', 39) : Number(r?.price_monthly ?? 199); }); agDrawTerrs(); };
+      $('#agTerrAdd').onclick = () => { const v = $('#agTerrIn').value.trim().toLowerCase(); const r = terr.find(t=>terrLabel(t).toLowerCase()===v) || terr.find(t=>t.city.toLowerCase()===v);
+        if (!r) return flash($('#agMsg'), 'Pick a territory from the list.', false); agAddTerr(r); $('#agTerrIn').value = ''; };
+      $('#agTerrIn').addEventListener('keydown', e => { if (e.key === 'Enter') $('#agTerrAdd').click(); });
+      $('#agPpcFee').value = ppcPrice();
+      ['#agSuite','#agSuitePrice','#agExtra','#agExtraPrice','#agPpc','#agPpcFee','#agPpcPct','#agPpcBudget'].forEach(sel => $(sel).oninput = agTotal);
+      $('#agCreate').onclick = agCreate;
+      $('#agClose').onclick = () => $('#agModal').classList.add('hide');
+      $('#agTplSave').onclick = agTplSave;
+      if (!canEditPricing) $('#agTplCard').classList.add('hide');
+      agDrawTerrs();
+    }
+    const [t, a] = await Promise.all([db.from('agreement_templates').select('*').eq('key','territory_services').maybeSingle(), db.from('partner_agreements').select('*').order('created_at', { ascending: false })]);
+    if (t.error || a.error) return flash($('#agMsg'), 'Run Script 25 (025_partner_agreements.sql) in Supabase first.', false);
+    agTpl = t.data;
+    if (agTpl){ const st = agTpl.settings||{}; $('#agBody').value = agTpl.body; $('#agLegal').value = st.faf_legal_name||''; $('#agAddr').value = st.faf_address||''; $('#agFafEmail').value = st.faf_email||'';
+      $('#agResp').value = st.response_minutes||''; $('#agGl').value = st.min_gl_insurance||''; $('#agGov').value = st.governing_state||''; $('#agVenue').value = st.venue||''; }
+    const total = x => { const tm = x.terms||{}; let n = (tm.territories||[]).reduce((s,y)=>s+Number(y.price||0),0); if (tm.suite) n += Number(tm.suite_price||0) + Number(tm.extra_users||0)*Number(tm.extra_user_price||0); if (tm.ppc) n += Math.max(Number(tm.ppc_fee||0), Number(tm.ppc_pct||0)/100*Number(tm.ppc_budget||0)); return n; };
+    const d = v => v ? new Date(v).toLocaleDateString() : '';
+    $('#agRows').innerHTML = (a.data||[]).map(x => { const co = companies.find(c=>c.id===x.company_id)||{};
+      return '<tr data-id="'+x.id+'"><td>'+x.agreement_no+'</td><td>'+esc(co.name||'')+'<br><span class="muted small">'+esc((x.terms.territories||[]).map(y=>y.city).join(', '))+(x.terms.suite?' · portal suite':'')+(x.terms.ppc?' · PPC':'')+'</span></td>'
+        + '<td>$'+total(x).toLocaleString()+'</td><td><span class="badge">'+x.status+'</span>'+(x.activated_at?' <span class="badge s-sold">active</span>':'')+'</td>'
+        + '<td class="small">'+d(x.sent_at)+(x.sent_to?'<br><span class="muted">'+esc(x.sent_to)+'</span>':'')+'</td><td class="small">'+d(x.signed_at)+(x.signer_name?'<br><span class="muted">'+esc(x.signer_name)+(x.signer_title?', '+esc(x.signer_title):'')+'</span>':'')+(x.decline_reason?'<br><span class="muted">'+esc(x.decline_reason)+'</span>':'')+'</td>'
+        + '<td style="white-space:nowrap"><button class="link" data-a="preview">Preview</button>'
+        + (['draft','sent'].includes(x.status) ? '<button class="link" data-a="send">'+(x.status==='sent'?'Resend':'Send')+'</button>' : '')
+        + (x.status!=='draft' ? '<button class="link" data-a="link">Copy link</button>' : '')
+        + (x.status==='signed' && !x.activated_at ? '<button class="link" data-a="activate">Activate</button>' : '')
+        + (['draft','sent'].includes(x.status) ? '<button class="link red" data-a="void">Void</button>' : '') + '</td></tr>'; }).join('') || '<tr><td colspan="7" class="muted">No agreements yet.</td></tr>';
+    $('#agRows').querySelectorAll('button[data-a]').forEach(btn => btn.onclick = () => agAction(btn.dataset.a, (a.data||[]).find(x=>x.id===btn.closest('tr').dataset.id)));
+  }
+  async function agCreate(){
+    const coId = $('#agCo').value;
+    if (!coId) return flash($('#agMsg'), 'Choose a company.', false);
+    if (!agTerrs.length && !$('#agSuite').checked && !$('#agPpc').checked) return flash($('#agMsg'), 'Add at least one territory or service.', false);
+    if (!agTpl) return flash($('#agMsg'), 'Run Script 25 first.', false);
+    const terms = { listing: $('#agListing').value, territories: agTerrs.map(({slug,city,st,price})=>({slug,city,st,price:Number(price)})),
+      suite: $('#agSuite').checked, suite_price: Number($('#agSuitePrice').value||0), included_users: Number($('#agUsers').value||3),
+      extra_users: Number($('#agExtra').value||0), extra_user_price: Number($('#agExtraPrice').value||0), start_date: $('#agStart').value || null,
+      term_months: Number($('#agTerm').value||12),
+      ppc: $('#agPpc').checked, ppc_fee: Number($('#agPpcFee').value||0), ppc_pct: Number($('#agPpcPct').value||0), ppc_budget: Number($('#agPpcBudget').value||0), setup_fee: Number($('#agSetup').value||0), payment_fee_pct: Number($('#agPayFee').value||1), notes: $('#agNotes').value.trim() };
+    const { data: s0 } = await db.auth.getSession();
+    const { error } = await db.from('partner_agreements').insert({ company_id: coId, title: agTpl.name, body: agTpl.body, terms, created_by: s0?.session?.user?.email });
+    if (error) return flash($('#agMsg'), error.message, false);
+    flash($('#agMsg'), 'Draft created. Preview it below, then Send.', true); loadAgr();
+  }
+  async function agAction(act, x){
+    if (!x) return;
+    if (act === 'preview'){
+      const { data, error } = await db.rpc('agreement_for_staff', { aid: x.id });
+      if (error || data?.error) return flash($('#agMsg'), (data && data.error) || error.message, false);
+      $('#agPaper').innerHTML = window.FAFDocs.render(data, { mode: x.status === 'draft' ? 'preview' : 'final', party: 'Partner' });
+      $('#agModal').classList.remove('hide'); return;
+    }
+    if (act === 'link'){ const u = location.origin + '/sign/?a=' + x.public_token; try { await navigator.clipboard.writeText(u); } catch(_){} return flash($('#agMsg'), 'Signing link copied: ' + u, true); }
+    if (act === 'void'){ if (!confirm('Void this agreement? The signing link will stop working.')) return; await db.from('partner_agreements').update({ status: 'void' }).eq('id', x.id); return loadAgr(); }
+    if (act === 'activate'){
+      if (!confirm('Activate this agreement? This assigns its territories to the company, sets its listing and turns on the portal suite. Do this after the first payment is collected.')) return;
+      const { data, error } = await db.rpc('activate_agreement', { aid: x.id });
+      if (error || data?.error) return flash($('#agMsg'), (data && data.error) || error.message, false);
+      flash($('#agMsg'), 'Activated: ' + data.territories + ' territories assigned' + (data.already_taken ? '. Already held by another company, not assigned: ' + data.already_taken : '') + '.', !data.already_taken);
+      await loadAll(); return loadAgr();
+    }
+    if (act === 'send'){
+      const co = companies.find(c=>c.id===x.company_id)||{};
+      const to = prompt('Email the agreement to:', x.sent_to || co.email || ''); if (!to) return;
+      const { data: s0 } = await db.auth.getSession();
+      const me = (s0?.session?.user?.email||'');
+      const name = prompt('FixAFlood signs when this is sent. Your full name:', localStorage.getItem('fafSignerName') || ''); if (!name) return;
+      const title = prompt('Your title:', localStorage.getItem('fafSignerTitle') || 'Founder'); if (title === null) return;
+      try { localStorage.setItem('fafSignerName', name); localStorage.setItem('fafSignerTitle', title); } catch(_){}
+      await db.auth.refreshSession();
+      const { data, error } = await db.functions.invoke('send-estimate', { body: { action: 'send_agreement', agreement_id: x.id, to, signer_name: name, signer_title: title } });
+      if (error || data?.error) return flash($('#agMsg'), (data && data.error) || 'Could not send: ' + (error && error.message), false);
+      flash($('#agMsg'), 'Sent to ' + to + '. You will get an email when it is signed.', true); return loadAgr();
+    }
+  }
+  async function agTplSave(){
+    const settings = Object.assign({}, agTpl?.settings || {}, { faf_legal_name: $('#agLegal').value.trim(), faf_address: $('#agAddr').value.trim(), faf_email: $('#agFafEmail').value.trim(),
+      response_minutes: $('#agResp').value.trim(), min_gl_insurance: $('#agGl').value.trim(), governing_state: $('#agGov').value.trim(), venue: $('#agVenue').value.trim() });
+    const { error } = await db.from('agreement_templates').update({ body: $('#agBody').value, settings, updated_at: new Date().toISOString() }).eq('key', 'territory_services');
+    flash($('#agTplMsg'), error ? error.message : 'Template saved. New agreements will use it.', !error);
+  }
+
   // ---------- Companies ----------
+  const ppcPrice = () => { const p = (plans||[]).find(x=>x.key==='ppc_management'); return p ? Number(p.price_monthly) : 299; };
+  const suitePrice = () => { const p = (plans||[]).find(x=>x.key==='portal_suite'); return p ? Number(p.price_monthly) : 149; };
   const terrName = id => { const r = terr.find(x=>x.id===id); return r ? r.city + ', ' + r.state : ''; };
   function renderCos(){
     const q = $('#cq').value.toLowerCase(), ti = $('#cTier').value, ve = $('#cVer').value;
@@ -547,9 +730,15 @@ tr.dirty td{background:#fff8e6}
       + '<td><select data-f="listing_tier">'+['free','basic','exclusive'].map(t=>'<option'+(t===c.listing_tier?' selected':'')+'>'+t+'</option>').join('')+'</select></td>'
       + '<td><input type="checkbox" data-f="claimed"'+(c.claimed?' checked':'')+'></td>'
       + '<td><input type="checkbox" data-f="verified"'+(c.verified?' checked':'')+'></td>'
+      + '<td><input type="checkbox" data-f="portal_suite"'+(c.portal_suite?' checked':'')+'></td>'
+      + '<td><input data-f="portal_suite_price" type="number" step="1" style="width:80px" placeholder="'+suitePrice()+'" value="'+(c.portal_suite_price??'')+'"></td>'
+      + '<td><input type="checkbox" data-f="ppc_management"'+(c.ppc_management?' checked':'')+'></td>'
+      + '<td><input data-f="ppc_fee" type="number" step="1" style="width:80px" placeholder="'+ppcPrice()+'" value="'+(c.ppc_fee??'')+'"></td>'
+      + '<td><input data-f="ppc_pct" type="number" step="0.5" style="width:64px" placeholder="15" value="'+(c.ppc_pct??'')+'"></td>'
       + '<td>'+(c.owner_id?'Yes':'<span class="muted">No</span>')+'</td>'
-      + '<td class="small">'+(c.created_at||'').slice(0,10)+'</td></tr>').join('') || '<tr><td colspan="9" class="muted">No companies yet.</td></tr>';
-    $('#cCount').textContent = list.length + ' of ' + cos.length + ' shown';
+      + '<td class="small">'+(c.created_at||'').slice(0,10)+'</td></tr>').join('') || '<tr><td colspan="14" class="muted">No companies yet.</td></tr>';
+    const suite = cos.filter(c=>c.portal_suite), mrr = suite.reduce((a,c)=>a+Number(c.portal_suite_price ?? suitePrice()),0);
+    $('#cCount').textContent = list.length + ' of ' + cos.length + ' shown · ' + suite.length + ' on the portal suite ($' + mrr.toLocaleString() + '/mo) · ' + cos.filter(c=>c.ppc_management).length + ' on PPC management ($' + cos.filter(c=>c.ppc_management).reduce((a,c)=>a+Number(c.ppc_fee ?? ppcPrice()),0).toLocaleString() + '/mo minimum)';
     $('#saveCos').disabled = !coDirty.size;
   }
   ['#cq','#cTier','#cVer'].forEach(sel => $(sel).addEventListener('input', renderCos));
@@ -561,7 +750,7 @@ tr.dirty td{background:#fff8e6}
   $('#saveCos').onclick = async () => {
     const rows = cos.filter(c=>coDirty.has(c.id));
     for (const c of rows){
-      const { error } = await db.from('companies').update({ name:c.name, email:c.email, phone:c.phone, listing_tier:c.listing_tier, claimed:c.claimed, verified:c.verified }).eq('id', c.id);
+      const { error } = await db.from('companies').update({ name:c.name, email:c.email, phone:c.phone, listing_tier:c.listing_tier, claimed:c.claimed, verified:c.verified, portal_suite:!!c.portal_suite, portal_suite_price: c.portal_suite_price===''||c.portal_suite_price==null ? null : Number(c.portal_suite_price), portal_suite_since: c.portal_suite ? (c.portal_suite_since || new Date().toISOString().slice(0,10)) : null, ppc_management: !!c.ppc_management, ppc_fee: c.ppc_fee===''||c.ppc_fee==null ? null : Number(c.ppc_fee), ppc_pct: c.ppc_pct===''||c.ppc_pct==null ? null : Number(c.ppc_pct), ppc_since: c.ppc_management ? (c.ppc_since || new Date().toISOString().slice(0,10)) : null }).eq('id', c.id);
       if (error) return flash($('#msg'), 'Not saved (' + c.name + '): ' + error.message, false);
     }
     flash($('#msg'), 'Saved ' + rows.length + ' compan' + (rows.length>1?'ies':'y') + '.', true); await loadAll();

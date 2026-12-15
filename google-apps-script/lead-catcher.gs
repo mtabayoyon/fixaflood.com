@@ -218,7 +218,7 @@ function status_() {
     else if (st === "House") house.push(id);
     else if (st === "Pending" && !isOpen_(S, i)) pending.push(id);
     else if (st === "Reserved" || st === "Paused") pending.push(id);
-    if (st === "Sold") partners[id] = { company: r[S.col["Company"]], phone: String(r[S.col["Phone"]] || ""),
+    if (st === "Sold" || (st === "House" && r[S.col["Company"]])) partners[id] = { company: r[S.col["Company"]], phone: String(r[S.col["Phone"]] || ""),
       website: String(r[S.col["Website"]] || ""), listing: String(r[S.col["Listing ID"]] || "") };
   }
   const verified = [], ch = useDb_() ? null : SpreadsheetApp.getActiveSpreadsheet().getSheetByName(CLAIMS_TAB);

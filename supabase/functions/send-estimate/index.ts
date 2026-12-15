@@ -2,6 +2,7 @@
 // action "send":   a logged-in company user emails an estimate's signing link to the customer.
 // action "signed": the public signing page calls this after a signature; emails the company and a copy to the customer.
 // action "send_doc" / "doc_signed": the same two steps for job documents (work authorizations, change orders, releases).
+// action "send_agreement" / "agreement_signed": the Territory and Services Agreement between FixAFlood and a partner company.
 // Secrets (Supabase > Edge Functions > Secrets): RESEND_API_KEY (required), FROM_EMAIL, SITE_URL (optional).
 import { createClient } from "npm:@supabase/supabase-js@2";
 
@@ -213,6 +214,55 @@ Deno.serve(async (req) => {
         } catch (_) { /* try again next run */ }
       }
       return out({ ok: true, sent });
+    }
+
+    if (b.action === "send_agreement") {
+      // FixAFlood staff only: countersign and email the Territory and Services Agreement to the partner
+      const auth = req.headers.get("Authorization") || "";
+      if (!auth.startsWith("Bearer ")) return out({ error: "Please sign in again." }, 401);
+      const userDb = createClient(URL_, ANON, { global: { headers: { Authorization: auth } }, auth: { persistSession: false } });
+      const { data: staff } = await userDb.rpc("is_staff");
+      if (!staff) return out({ error: "Only the FixAFlood team can send agreements." }, 403);
+      const { data: u } = await userDb.auth.getUser(auth.slice(7));
+      const { data: a } = await admin.from("partner_agreements").select("*").eq("id", b.agreement_id).maybeSingle();
+      if (!a) return out({ error: "Agreement not found." }, 404);
+      if (["void", "signed", "declined"].includes(a.status)) return out({ error: "This agreement is " + a.status + " and cannot be sent." }, 400);
+      const to = String(b.to || "").trim().toLowerCase();
+      if (!okEmail(to)) return out({ error: "Please enter a valid email." }, 400);
+      const signer = String(b.signer_name || "").trim(), title = String(b.signer_title || "").trim();
+      if (signer.length < 2) return out({ error: "Type the name of the FixAFlood person signing." }, 400);
+      const { data: co } = await admin.from("companies").select("name").eq("id", a.company_id).single();
+      const link = `${SITE}/sign/?a=${a.public_token}`;
+      const note = String(b.message || "").trim().slice(0, 2000);
+      const faf = { name: "FixAFlood", phone: "(855) 349-2356", email: "partners@fixaflood.com", website: "fixaflood.com" };
+      const html = shell(faf, `<p>Hello,</p><p>Here is the FixAFlood <b>${esc(a.title)}</b> for <b>${esc(co?.name)}</b>, with your territories, services and monthly fees.</p>
+        ${note ? `<p style="white-space:pre-wrap;background:#f4f6f9;padding:12px;border-radius:8px">${esc(note)}</p>` : ""}
+        <p>Please read it and sign online. It takes a few minutes from a phone or computer.</p>${button(link, "Review and sign the agreement")}
+        <p style="font-size:13px;color:#6b7385">Questions? Reply to this email or call (855) 349-2356.</p>`);
+      await mail(to, `Please sign: FixAFlood ${a.title} for ${co?.name}`, html, "FixAFlood Partners", "partners@fixaflood.com");
+      await admin.from("partner_agreements").update({ status: a.status === "draft" ? "sent" : a.status, sent_at: new Date().toISOString(), sent_to: to,
+        send_count: (a.send_count || 0) + 1, faf_signer_name: signer, faf_signer_title: title || null, faf_signed_at: a.faf_signed_at || new Date().toISOString(),
+        created_by: a.created_by || u?.user?.email }).eq("id", a.id);
+      return out({ ok: true, to });
+    }
+
+    if (b.action === "agreement_signed") {
+      const { data: a } = await admin.from("partner_agreements").select("*").eq("public_token", b.t).maybeSingle();
+      if (!a || a.status !== "signed" || a.signed_notified_at) return out({ ok: true, skipped: true });
+      const { data: claimed } = await admin.from("partner_agreements").update({ signed_notified_at: new Date().toISOString() }).eq("id", a.id).is("signed_notified_at", null).select("id");
+      if (!claimed?.length) return out({ ok: true, skipped: true });
+      const { data: co } = await admin.from("companies").select("name").eq("id", a.company_id).single();
+      const { data: tp } = await admin.from("agreement_templates").select("settings").eq("key", "territory_services").maybeSingle();
+      const fafEmail = String(tp?.settings?.faf_email || "partners@fixaflood.com");
+      const faf = { name: "FixAFlood", phone: "(855) 349-2356", email: fafEmail, website: "fixaflood.com" };
+      const when = new Date(a.signed_at).toLocaleString("en-US", { timeZone: "America/Los_Angeles" });
+      const link = `${SITE}/sign/?a=${a.public_token}`;
+      const notify = [fafEmail, a.created_by].filter((x, i, arr) => x && okEmail(x) && arr.indexOf(x) === i).join(",");
+      if (notify) await mail(notify, `Agreement signed: ${co?.name} (${a.signer_name})`, shell(faf, `<p><b>${esc(a.signer_name)}</b>${a.signer_title ? ", " + esc(a.signer_title) : ""} signed the <b>${esc(a.title)}</b> for <b>${esc(co?.name)}</b> on ${esc(when)}.</p>
+        <p>Next: collect the first payment, then open Admin, Agreements, and click Activate to assign the territories and turn on the portal suite.</p>${button(SITE + "/admin/", "Open Admin")}${button(link, "View the signed agreement")}`), "FixAFlood");
+      if (a.signer_email && okEmail(a.signer_email)) await mail(a.signer_email, `Your signed copy: FixAFlood ${a.title}`, shell(faf, `<p>Thank you, ${esc(a.signer_name)}. We received your signature on the <b>${esc(a.title)}</b> for <b>${esc(co?.name)}</b>.</p>
+        <p>We will be in touch shortly to finish setup. You can view or print your signed copy anytime:</p>${button(link, "View signed agreement")}`), "FixAFlood Partners", fafEmail);
+      return out({ ok: true });
     }
 
     if (b.action === "invite_owner") {

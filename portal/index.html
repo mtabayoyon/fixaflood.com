@@ -63,7 +63,25 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
 .mini{width:100%;font-size:13px}.mini th,.mini td{padding:5px 6px}.mini tbody tr{cursor:default}
 .form3{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:8px}.form3 input,.form3 select{width:100%}
 .ok{color:var(--green);font-weight:700}.wet{color:var(--red);font-weight:700}
+.mp{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:10px 0}.mp-h{display:flex;justify-content:space-between;gap:10px;align-items:flex-start;margin-bottom:6px}.mp summary{cursor:pointer;color:var(--navy)}
 .lightbox{position:fixed;inset:0;background:rgba(0,0,0,.85);display:flex;align-items:center;justify-content:center;z-index:40;cursor:zoom-out}.lightbox img{max-width:95vw;max-height:92vh}
+/* Phones and small tablets */
+@media (max-width:760px){
+  main{padding:10px}
+  .card{padding:12px;border-radius:10px}
+  header{padding:10px 12px;gap:8px}header .who{font-size:11px;flex-basis:100%;order:9;margin-left:0}
+  .tabs{overflow-x:auto;flex-wrap:nowrap;-webkit-overflow-scrolling:touch;padding-bottom:4px}.tabs button{flex:0 0 auto;padding:8px 12px}
+  input,select,textarea{font-size:16px}
+  button.act,a.act,.btn{min-height:42px}
+  button.link{min-height:34px}
+  .form3{grid-template-columns:1fr 1fr}.grid2{grid-template-columns:1fr}
+  .card table,.drawer table,.scroll table{display:block;overflow-x:auto;-webkit-overflow-scrolling:touch}
+  .drawer{padding:14px}
+  .bar input,.bar select{max-width:100%}
+  .fd-head{flex-direction:column}.fd-addr{text-align:left}
+  .fd-sigs{flex-direction:column}
+}
+@media (max-width:420px){.form3{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
@@ -166,7 +184,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
 
 <script src="/assets/config.js"></script>
 <script src="/assets/db.js"></script>
-<script src="/assets/docs.js?v=5"></script>
+<script src="/assets/docs.js?v=6"></script>
 <script>
 (async function(){
   const $ = s => document.querySelector(s);
@@ -177,7 +195,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
   const stageName = k => (STAGES.find(s=>s[0]===k)||[k,k])[1];
   const ago = d => { const m = (Date.now()-new Date(d))/60000; return m<60 ? Math.max(1,Math.round(m))+'m ago' : m<1440 ? Math.round(m/60)+'h ago' : Math.round(m/1440)+'d ago'; };
   const today = () => new Date().toISOString().slice(0,10);
-  let db, me, companies = [], co = null, isOwner = false, leads = [], members = [], openId = null, started = false;
+  let hasSuite = true, db, me, companies = [], co = null, isOwner = false, leads = [], members = [], openId = null, started = false;
   function flash(text, ok){ const el=$('#msg'); el.textContent=text; el.className='msg '+(ok?'ok':'err'); if(ok) setTimeout(()=>el.className='msg',3500); }
 
   try { db = await window.fafDb(); } catch(e){ document.body.innerHTML = '<p style="padding:20px">'+esc(e.message)+'</p>'; return; }
@@ -261,11 +279,14 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
     const { data: own } = await db.rpc('is_company_owner', { cid: co.id }); const { data: st } = await db.rpc('is_staff');
     isOwner = !!own || !!st;
     // New companies only get the profile until FixAFlood verifies them (staff always see everything)
-    const cr = await db.from('companies').select('verified,onboarding_status').eq('id', co.id).single();
+    const cr = await db.from('companies').select('verified,onboarding_status,portal_suite').eq('id', co.id).single();
+    hasSuite = !!st || !!(cr.data && cr.data.portal_suite);
     const pending = !st && cr.data && cr.data.onboarding_status && cr.data.onboarding_status !== 'live' && !cr.data.verified;
     $('#pendingBanner').classList.toggle('hide', !pending); $('#stats').classList.toggle('hide', !!pending);
     document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('hide', !!pending && b.dataset.tab !== 'profile'));
     if (pending){ document.querySelector('.tabs button[data-tab="profile"]').click(); return; }
+    // Without the Pro Portal suite: leads, intake, team and profile only
+    ['tpls','forms','prices'].forEach(t => { const b = document.querySelector('.tabs button[data-tab="'+t+'"]'); if (b) b.classList.toggle('hide', !hasSuite); });
     document.querySelectorAll('.owner-only').forEach(el => el.classList.toggle('hide', !isOwner));
     $('#fStage').innerHTML = '<option value="">All stages</option>' + STAGES.map(s=>'<option value="'+s[0]+'">'+s[1]+'</option>').join('');
     renderAll();
@@ -365,7 +386,11 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
       + '<div class="card" id="jobCard"></div>';
     $('#drawer').classList.add('open');
     $('#dClose').onclick = closeDrawer;
-    renderJob(l); renderEstimates(l); renderInsurance(l); renderDocs(l); renderIntake(l);
+    renderInsurance(l); renderIntake(l);
+    if (hasSuite){ renderJob(l); renderEstimates(l); renderDocs(l); }
+    else ['docCard','estCard','jobCard'].forEach((id, i) => { const el = $('#'+id); if (!el) return;
+      el.innerHTML = i ? '' : '<strong>Estimates, e-signature documents and the job file</strong><p class="small muted" style="margin:6px 0 0">These come with the Pro Portal suite: estimates customers sign online, work authorizations and change orders for e-signature, the job file with photos, moisture and drying logs, and automatic review requests. Ask FixAFlood to turn it on: (855) 349-2356 or partners@fixaflood.com.</p>';
+      if (i) el.classList.add('hide'); });
     $('#dStage').onchange = () => $('#dLostWrap').classList.toggle('hide', $('#dStage').value!=='lost');
     $('#dSave').onclick = async () => { if (await saveLead(id, { stage: $('#dStage').value, assigned_to: $('#dAssign').value || null,
       job_value: $('#dValue').value===''?null:Number($('#dValue').value), next_follow_up: $('#dFollow').value || null,
@@ -377,7 +402,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
   }
 
   // ================= Job file: photos, moisture, atmosphere, equipment =================
-  const MATERIALS = ['Drywall','Baseboard','Wood subfloor','Hardwood','Framing / studs','Cabinets','Carpet','Carpet pad','Concrete','Tile','Insulation','Plaster','Other'];
+  const MATERIALS = ['Drywall','Baseboard','Wood subfloor','Hardwood floor','Framing / studs','Cabinets','Carpet','Carpet pad','Concrete','Tile','Insulation','Plaster','Other'];
   const EQUIP = ['Air mover','Dehumidifier (LGR)','Dehumidifier (desiccant)','Air scrubber / AFD','Injectidry / wall system','Heater / TES','Negative air','Other'];
   let jobTab = 'photos';
   const nowLocal = () => { const d = new Date(); d.setMinutes(d.getMinutes()-d.getTimezoneOffset()); return d.toISOString().slice(0,16); };
@@ -447,29 +472,87 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
   }
 
   // ---- Moisture ----
+  // Monitoring points: each job starts with hardwood floor, drywall and framing; add any other material.
+  // Each point shows a target drying curve from its first reading down to its dry standard over 3 days, and the real readings against it.
+  const DRY_DEFAULTS = { 'Hardwood floor': 12, 'Drywall': 1, 'Framing / studs': 15, 'Wood subfloor': 15, 'Baseboard': 12, 'Cabinets': 12, 'Plaster': 1 };
+  const dayMs = 86400000;
+  const targetAt = (S, D, N, d) => d >= N ? D : D + (S - D) * Math.pow(1 - d / N, 2);
+  function pointStatus(pt, rs){
+    if (!rs.length) return ['No readings yet', 'muted'];
+    const last = rs[rs.length-1], D = pt.dry_standard;
+    if (D == null) return ['Set a dry standard', 'muted'];
+    if (Number(last.reading) <= Number(D)) return ['Dry', 'ok'];
+    const S = Number(rs[0].reading), d = (new Date(last.taken_at) - new Date(rs[0].taken_at)) / dayMs, tgt = targetAt(S, Number(D), pt.target_days || 3, d);
+    return Number(last.reading) <= tgt * 1.1 + 0.05 ? ['On track', 'ok'] : ['Behind target', 'wet'];
+  }
+  function dryChart(pt, rs){
+    const D = pt.dry_standard == null ? null : Number(pt.dry_standard), N = pt.target_days || 3;
+    const W = 320, H = 130, L = 30, R = 8, T = 8, B = 22;
+    const t0 = rs.length ? new Date(rs[0].taken_at).getTime() : Date.now();
+    const days = rs.map(r => (new Date(r.taken_at).getTime() - t0) / dayMs);
+    const maxD = Math.max(N, ...days, 1) + 0.3;
+    const S = rs.length ? Number(rs[0].reading) : null;
+    const vals = rs.map(r => Number(r.reading)).concat(D != null ? [D] : []);
+    const maxY = Math.max(1, ...vals) * 1.15;
+    const x = d => L + (W - L - R) * d / maxD, y = v => T + (H - T - B) * (1 - v / maxY);
+    let g = '<svg viewBox="0 0 '+W+' '+H+'" style="width:100%;max-width:520px;height:auto;display:block" role="img" aria-label="Drying chart for '+esc(pt.material)+'">';
+    for (let i = 0; i <= 4; i++){ const v = maxY * i / 4; g += '<line x1="'+L+'" x2="'+(W-R)+'" y1="'+y(v)+'" y2="'+y(v)+'" stroke="#eef2f6"/><text x="'+(L-4)+'" y="'+(y(v)+3)+'" font-size="9" text-anchor="end" fill="#6b7385">'+(Math.round(v*10)/10)+'</text>'; }
+    for (let d = 0; d <= Math.floor(maxD); d++) g += '<text x="'+x(d)+'" y="'+(H-6)+'" font-size="9" text-anchor="middle" fill="#6b7385">Day '+d+'</text>';
+    if (D != null) g += '<line x1="'+L+'" x2="'+(W-R)+'" y1="'+y(D)+'" y2="'+y(D)+'" stroke="#15803d" stroke-dasharray="4 3"/><text x="'+(W-R)+'" y="'+(y(D)-3)+'" font-size="9" text-anchor="end" fill="#15803d">Dry standard '+D+'</text>';
+    if (D != null && S != null && S > D){
+      let path = ''; for (let i = 0; i <= 30; i++){ const d = N * i / 30; path += (i ? 'L' : 'M') + x(d).toFixed(1) + ' ' + y(targetAt(S, D, N, d)).toFixed(1); }
+      path += 'L' + x(maxD).toFixed(1) + ' ' + y(D).toFixed(1);
+      g += '<path d="'+path+'" fill="none" stroke="#9aa6b8" stroke-width="1.5" stroke-dasharray="5 4"/>';
+    }
+    if (rs.length){
+      g += '<polyline fill="none" stroke="#00264d" stroke-width="2" points="'+rs.map((r,i)=>x(days[i]).toFixed(1)+','+y(Number(r.reading)).toFixed(1)).join(' ')+'"/>';
+      rs.forEach((r,i) => { const dry = D != null && Number(r.reading) <= D; g += '<circle cx="'+x(days[i]).toFixed(1)+'" cy="'+y(Number(r.reading)).toFixed(1)+'" r="3.2" fill="'+(dry?'#15803d':'#00264d')+'"><title>'+r.reading+' on '+new Date(r.taken_at).toLocaleString()+'</title></circle>'; });
+    } else g += '<text x="'+((W+L)/2)+'" y="'+(H/2)+'" font-size="11" text-anchor="middle" fill="#6b7385">The target curve appears after the first reading</text>';
+    return g + '</svg><div class="small muted" style="margin-top:2px"><span style="color:#00264d;font-weight:700">&#9472;</span> Readings &nbsp; <span style="color:#9aa6b8">- - -</span> Target (' + N + ' days) &nbsp; <span style="color:#15803d">- - -</span> Dry standard</div>';
+  }
   async function jobMoisture(l){
-    const [{ data: rows }, rooms] = await Promise.all([db.from('moisture_readings').select('*').eq('lead_id', l.id).order('taken_at', { ascending:false }), roomList(l.id)]);
-    const isDry = r => r.dry_standard != null && Number(r.reading) <= Number(r.dry_standard);
-    // latest reading per point
-    const latest = {}; (rows||[]).forEach(r => { const k = [r.room,r.location,r.material].join('|'); if (!latest[k]) latest[k] = r; });
-    const points = Object.values(latest), dryCount = points.filter(isDry).length;
+    try { await db.rpc('ensure_moisture_points', { lid: l.id }); } catch(_){}
+    const [{ data: pts, error: pe }, { data: rows }, rooms] = await Promise.all([
+      db.from('moisture_points').select('*').eq('lead_id', l.id).eq('archived', false).order('sort').order('created_at'),
+      db.from('moisture_readings').select('*').eq('lead_id', l.id).order('taken_at'), roomList(l.id)]);
     $('#jobBody').className = '';
-    $('#jobBody').innerHTML = (points.length ? '<div class="small" style="margin-bottom:6px"><b>'+dryCount+' of '+points.length+'</b> monitoring points at dry standard</div>' : '')
-      + '<div class="form3">'+roomInput('mRoom', rooms)+'<input id="mLoc" placeholder="Location (N wall 12 in up)"><select id="mMat">'+MATERIALS.map(m=>'<option>'+m+'</option>').join('')+'</select>'
-      + '<input id="mRead" type="number" step="0.1" placeholder="Reading"><input id="mDry" type="number" step="0.1" placeholder="Dry standard"><input id="mWhen" type="datetime-local" value="'+nowLocal()+'"></div>'
-      + '<div class="bar" style="margin-top:6px"><input id="mMeter" placeholder="Meter / scale (optional)" style="flex:1"><button class="act" id="mAdd">Add reading</button></div>'
-      + '<table class="mini"><thead><tr><th>When</th><th>Room</th><th>Location</th><th>Material</th><th>Reading</th><th>Dry std</th><th></th></tr></thead><tbody>'
-      + ((rows||[]).map(r => '<tr><td class="small">'+new Date(r.taken_at).toLocaleString([], {month:'numeric',day:'numeric',hour:'numeric',minute:'2-digit'})+'</td><td>'+esc(r.room)+'</td><td>'+esc(r.location)+'</td><td>'+esc(r.material)+'</td>'
-        + '<td class="'+(r.dry_standard==null?'':isDry(r)?'ok':'wet')+'">'+r.reading+'</td><td>'+(r.dry_standard??'')+'</td><td><button class="link red" data-del="'+r.id+'">&times;</button></td></tr>').join('') || '<tr><td colspan="7" class="muted">No readings yet.</td></tr>')
-      + '</tbody></table>';
-    // remember last dry standard per material while entering
-    $('#mMat').onchange = () => { const p = (rows||[]).find(r=>r.material===$('#mMat').value && r.dry_standard!=null); if (p && !$('#mDry').value) $('#mDry').value = p.dry_standard; };
-    $('#mAdd').onclick = async () => {
-      const reading = $('#mRead').value; if (reading==='') return flash('Enter a reading.', false);
-      const { error } = await db.from('moisture_readings').insert({ lead_id: l.id, room: $('#mRoom').value.trim() || null, location: $('#mLoc').value.trim() || null,
-        material: $('#mMat').value, reading: Number(reading), dry_standard: $('#mDry').value===''?null:Number($('#mDry').value), meter: $('#mMeter').value.trim() || null,
-        taken_at: new Date($('#mWhen').value).toISOString(), taken_by: me });
+    if (pe){ $('#jobBody').innerHTML = '<p class="muted">Moisture points need Script 26 in Supabase.</p>'; return; }
+    const byPt = {}; (rows||[]).forEach(r => (byPt[r.point_id||'none'] = byPt[r.point_id||'none'] || []).push(r));
+    const st = (pts||[]).map(p => pointStatus(p, byPt[p.id]||[])), dry = st.filter(x=>x[0]==='Dry').length;
+    const mats = [...new Set(Object.keys(DRY_DEFAULTS).concat(MATERIALS.filter(m=>m!=='Hardwood')))];
+    $('#jobBody').innerHTML = '<div class="bar"><b>'+dry+' of '+(pts||[]).length+'</b>&nbsp;points dry<span style="margin-left:auto" class="small muted">Reading time</span><input id="mWhen" type="datetime-local" value="'+nowLocal()+'"><button class="act" id="mSaveAll">Save readings</button></div>'
+      + (pts||[]).map((p,i) => { const rs = byPt[p.id]||[], last = rs[rs.length-1];
+        return '<div class="mp" data-p="'+p.id+'"><div class="mp-h"><div><b>'+esc(p.material)+'</b> <span class="muted small">'+esc([p.room,p.location].filter(Boolean).join(' · '))+'</span>'
+          + '<div class="small muted">Dry standard <b>'+(p.dry_standard??'not set')+'</b>'+(p.meter?' · '+esc(p.meter):'')+(last?' · last '+last.reading:'')+'</div></div>'
+          + '<span class="'+st[i][1]+' small">'+st[i][0]+'</span></div>'
+          + dryChart(p, rs)
+          + '<div class="bar" style="margin:8px 0 0"><input class="mIn" data-p="'+p.id+'" type="number" step="0.1" inputmode="decimal" placeholder="New reading" style="width:130px">'
+          + '<button class="link" data-edit="'+p.id+'">Edit point</button><button class="link" data-hist="'+p.id+'">Readings ('+rs.length+')</button><button class="link red" data-rm="'+p.id+'">Remove</button></div>'
+          + '<table class="mini hide" id="h'+p.id+'"><tbody>'+rs.slice().reverse().map(r=>'<tr><td class="small">'+new Date(r.taken_at).toLocaleString([], {month:'numeric',day:'numeric',hour:'numeric',minute:'2-digit'})+'</td><td class="'+(p.dry_standard!=null&&Number(r.reading)<=Number(p.dry_standard)?'ok':'wet')+'">'+r.reading+'</td><td class="small">'+esc(r.taken_by||'')+'</td><td><button class="link red" data-del="'+r.id+'">&times;</button></td></tr>').join('')+'</tbody></table></div>'; }).join('')
+      + '<details class="mp"><summary><b>+ Add a moisture point</b></summary><div class="form3">'+roomInput('mRoom', rooms)+'<input id="mLoc" placeholder="Location (N wall 12 in up)">'
+      + '<select id="mMat">'+mats.map(m=>'<option>'+esc(m)+'</option>').join('')+'</select><input id="mDry" type="number" step="0.1" placeholder="Dry standard"><input id="mMeter" placeholder="Meter / scale"><input id="mDays" type="number" min="1" value="3" placeholder="Target days"></div>'
+      + '<div class="bar" style="margin-top:6px"><button class="act" id="mAddPt">Add point</button></div><p class="small muted">Tip: take a reading of the same material in an unaffected room and use it as the dry standard.</p></details>';
+    const fillDry = () => { const v = DRY_DEFAULTS[$('#mMat').value]; $('#mDry').value = v ?? ''; }; $('#mMat').onchange = fillDry; fillDry();
+    $('#mAddPt').onclick = async () => {
+      const { error } = await db.from('moisture_points').insert({ lead_id: l.id, room: $('#mRoom').value.trim() || null, location: $('#mLoc').value.trim() || null, material: $('#mMat').value,
+        dry_standard: $('#mDry').value === '' ? null : Number($('#mDry').value), meter: $('#mMeter').value.trim() || null, target_days: Number($('#mDays').value || 3), created_by: me });
       if (error) return flash(error.message, false); jobMoisture(l); };
+    $('#mSaveAll').onclick = async () => {
+      const when = new Date($('#mWhen').value).toISOString();
+      const ins = [...document.querySelectorAll('.mIn')].filter(i => i.value !== '').map(i => { const p = pts.find(x=>x.id===i.dataset.p);
+        return { lead_id: l.id, point_id: p.id, room: p.room, location: p.location, material: p.material, dry_standard: p.dry_standard, meter: p.meter, reading: Number(i.value), taken_at: when, taken_by: me }; });
+      if (!ins.length) return flash('Type at least one reading.', false);
+      const { error } = await db.from('moisture_readings').insert(ins); if (error) return flash(error.message, false);
+      flash(ins.length + ' reading' + (ins.length===1?'':'s') + ' saved.', true); jobMoisture(l); };
+    document.querySelectorAll('.mIn').forEach(i => i.addEventListener('keydown', e => { if (e.key === 'Enter') $('#mSaveAll').click(); }));
+    $('#jobBody').querySelectorAll('[data-hist]').forEach(b => b.onclick = () => $('#h'+b.dataset.hist).classList.toggle('hide'));
+    $('#jobBody').querySelectorAll('[data-edit]').forEach(b => b.onclick = async () => { const p = pts.find(x=>x.id===b.dataset.edit);
+      const room = prompt('Room', p.room || ''); if (room === null) return; const loc = prompt('Location on the wall or floor', p.location || ''); if (loc === null) return;
+      const ds = prompt('Dry standard', p.dry_standard ?? ''); if (ds === null) return; const days = prompt('Target days to dry', p.target_days || 3); if (days === null) return;
+      const { error } = await db.from('moisture_points').update({ room: room.trim() || null, location: loc.trim() || null, dry_standard: ds === '' ? null : Number(ds), target_days: Math.max(1, Number(days) || 3) }).eq('id', p.id);
+      if (error) return flash(error.message, false); jobMoisture(l); });
+    $('#jobBody').querySelectorAll('[data-rm]').forEach(b => b.onclick = async () => { if (!confirm('Remove this moisture point? Its readings stay in the job history.')) return;
+      const { error } = await db.from('moisture_points').update({ archived: true }).eq('id', b.dataset.rm); if (error) return flash(error.message, false); jobMoisture(l); });
     $('#jobBody').querySelectorAll('[data-del]').forEach(b => b.onclick = async () => { if (!confirm('Delete this reading?')) return;
       const { error } = await db.from('moisture_readings').delete().eq('id', b.dataset.del); if (error) return flash(error.message, false); jobMoisture(l); });
   }

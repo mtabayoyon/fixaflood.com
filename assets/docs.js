@@ -156,19 +156,20 @@
     const head = '<div class="fd-head">'+(c.logo_url ? '<img src="'+esc(c.logo_url)+'" alt="'+esc(c.name)+'">' : '<b class="fd-co">'+esc(c.name)+'</b>')
       + '<div class="fd-addr">'+esc(c.name||'')+'<br>'+esc([c.address_line,[c.city,c.state].filter(Boolean).join(', '),c.zip].filter(Boolean).join(', '))
       + '<br>'+esc([c.phone,c.email].filter(Boolean).join(' · '))+(c.license_info||c.iicrc_firm ? '<br>'+esc([c.license_info, c.iicrc_firm ? 'IICRC '+c.iicrc_firm : ''].filter(Boolean).join(' · ')) : '')+'</div></div>';
+    const party = opts.party || 'Customer';
     let foot = '<div class="fd-sigs">';
     if (d.company_signs){
       foot += '<div class="fd-sig"><div class="fd-k">'+esc(c.name||'Contractor')+'</div>'
         + (d.company_signed_at ? '<div class="fd-esig">'+esc(d.company_signer_name||'')+'</div><div class="fd-small">'+esc([d.company_signer_name, d.company_signer_title].filter(Boolean).join(', '))+' &middot; signed electronically '+fdate(d.company_signed_at)+'</div>'
-          : '<div class="fd-small fd-pending">Signed by the sender when this document is sent</div>') + '</div>';
+          : '<div class="fd-small fd-pending">Signed by '+esc(c.name||'the sender')+' when this document is sent</div>') + '</div>';
     }
     if (sig.action === 'signed' && mode === 'final'){
-      foot += '<div class="fd-sig"><div class="fd-k">Customer</div>'+(sig.signature_png ? '<img src="'+esc(sig.signature_png)+'" alt="Signature">' : '')
-        + '<div class="fd-small">'+esc(sig.signer_name||'')+(sig.signer_email?' &middot; '+esc(sig.signer_email):'')+' &middot; '+new Date(sig.created_at).toLocaleString()+'</div></div>';
+      foot += '<div class="fd-sig"><div class="fd-k">'+esc(party)+'</div>'+(sig.signature_png ? '<img src="'+esc(sig.signature_png)+'" alt="Signature">' : '')
+        + '<div class="fd-small">'+esc(sig.signer_name||'')+(sig.signer_title?', '+esc(sig.signer_title):'')+(sig.signer_email?' &middot; '+esc(sig.signer_email):'')+' &middot; '+new Date(sig.created_at).toLocaleString()+'</div></div>';
     } else if (sig.action === 'declined' && mode === 'final'){
-      foot += '<div class="fd-sig"><div class="fd-k">Customer</div><div class="fd-small">Declined by '+esc(sig.signer_name||'customer')+' on '+fdate(sig.created_at)+(sig.reason?': '+esc(sig.reason):'')+'</div></div>';
+      foot += '<div class="fd-sig"><div class="fd-k">'+esc(party)+'</div><div class="fd-small">Declined by '+esc(sig.signer_name||party)+' on '+fdate(sig.created_at)+(sig.reason?': '+esc(sig.reason):'')+'</div></div>';
     } else if (mode !== 'sign'){
-      foot += '<div class="fd-sig"><div class="fd-k">Customer</div><div class="fd-small fd-pending">Customer signs online</div></div>';
+      foot += '<div class="fd-sig"><div class="fd-k">'+esc(party)+'</div><div class="fd-small fd-pending">'+esc(party)+' signs online</div></div>';
     }
     foot += '</div>';
     return '<div class="fd">'+head+blocks(d.body, 0)+foot+'</div>';
