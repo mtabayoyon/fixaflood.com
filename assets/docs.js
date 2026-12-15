@@ -62,7 +62,7 @@
   // Review sites from the company's document settings (shown to every customer the same way)
   function reviewLinks(ctx){
     const st = (ctx.company && ctx.company.settings) || {}, ok = u => /^https?:\/\//i.test(String(u||'').trim());
-    return [['google_review_url','Review us on Google'],['yelp_url','Review us on Yelp'],['facebook_url','Review us on Facebook'],['bbb_url','Review us on the BBB'],['other_review_url', st.other_review_label || 'Leave a review']]
+    return [["google_review_url", "Review us on Google"], ["yelp_url", "Review us on Yelp"], ["facebook_url", "Review us on Facebook"], ["bbb_url", "Review us on the BBB"], ["angi_url", "Review us on Angi"], ["homeadvisor_url", "Review us on HomeAdvisor"], ["nextdoor_url", "Recommend us on Nextdoor"], ["houzz_url", "Review us on Houzz"], ["thumbtack_url", "Review us on Thumbtack"],['other_review_url', st.other_review_label || 'Leave a review']]
       .filter(x => ok(st[x[0]])).map(x => ({ url: String(st[x[0]]).trim(), label: x[1] }));
   }
 

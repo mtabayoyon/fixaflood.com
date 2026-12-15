@@ -34,6 +34,15 @@ function shell(co: any, inner: string) {
 }
 const button = (href: string, label: string) => `<p style="margin:24px 0"><a href="${esc(href)}" style="background:#0b5cad;color:#fff;text-decoration:none;padding:12px 22px;border-radius:8px;font-weight:700;display:inline-block">${esc(label)}</a></p>`;
 
+
+// Review buttons that go through fixaflood.com/r/ so a click stops the weekly reminders
+const REVIEW_SITES = [["google", "google_review_url", "Review us on Google"], ["yelp", "yelp_url", "Review us on Yelp"], ["facebook", "facebook_url", "Review us on Facebook"], ["bbb", "bbb_url", "Review us on the BBB"], ["angi", "angi_url", "Review us on Angi"], ["homeadvisor", "homeadvisor_url", "Review us on HomeAdvisor"], ["nextdoor", "nextdoor_url", "Recommend us on Nextdoor"], ["houzz", "houzz_url", "Review us on Houzz"], ["thumbtack", "thumbtack_url", "Review us on Thumbtack"], ["other", "other_review_url", ""]];
+function reviewButtons(co: any, token: string) {
+  const st = co?.doc_settings || {};
+  return REVIEW_SITES.filter((x) => /^https?:\/\//i.test(String(st[x[1]] || ""))).map((x) =>
+    `<a href="${esc(SITE + "/r/?t=" + token + "&s=" + x[0])}" style="background:#0b5cad;color:#fff;text-decoration:none;padding:11px 18px;border-radius:8px;font-weight:700;display:inline-block;margin:0 8px 8px 0">${esc(x[2] || st.other_review_label || "Leave a review")}</a>`).join("");
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (req.method !== "POST") return out({ error: "POST only" }, 405);
@@ -132,9 +141,27 @@ Deno.serve(async (req) => {
         await mail(co.email, `Signed: ${d.title} (${d.signer_name})`, shell(co, `<p><b>${esc(d.signer_name)}</b> signed <b>${esc(d.title)}</b> on ${esc(when)}.</p>${lead?.address ? `<p>Property: ${esc(lead.address)}</p>` : ""}${button(SITE + "/portal/document/?id=" + d.id, "Open the signed document")}`), "FixAFlood");
         sent.push("company");
       }
+      // Certificate of Satisfaction: private heads-up to the owner on a low score (the customer still gets the same review request)
+      if (d.kind === "certificate_satisfaction" && co.email && okEmail(co.email)) {
+        const { data: sv } = await admin.from("document_signatures").select("customer_values").eq("document_id", d.id).eq("action", "signed").order("created_at", { ascending: false }).limit(1).maybeSingle();
+        const scores = Object.entries(sv?.customer_values || {}).filter(([, v]) => typeof v === "number" && v >= 1 && v <= 10) as [string, number][];
+        const low = scores.filter(([, v]) => v <= 6), avg = scores.length ? scores.reduce((a, [, v]) => a + v, 0) / scores.length : null;
+        if (low.length || (avg !== null && avg < 8)) {
+          await mail(co.email, `Low satisfaction score: ${d.signer_name} (${avg?.toFixed(1)} average)`, shell(co, `<p><b>${esc(d.signer_name)}</b> signed the Certificate of Satisfaction with an average score of <b>${avg?.toFixed(1)}</b> out of 10.</p>`
+            + (low.length ? `<p>Low scores:</p><ul>${low.map(([k, v]) => `<li>${esc(k.replace(/_/g, " "))}: ${v}</li>`).join("")}</ul>` : "")
+            + `<p>A quick call to make it right can turn this around.</p>${button(SITE + "/portal/document/?id=" + d.id, "Open the certificate")}`), "FixAFlood");
+          await admin.from("lead_activities").insert({ lead_id: d.lead_id, kind: "system", body: `Low satisfaction score (${avg?.toFixed(1)} average). Owner alerted.`, author_email: "system" });
+        }
+      }
       const cust = String(sg?.signer_email || lead?.email || "").trim();
       if (cust && okEmail(cust)) {
-        await mail(cust, `Your signed copy: ${d.title} from ${co.name}`, shell(co, `<p>Thank you, ${esc(d.signer_name)}. We received your signature on <b>${esc(d.title)}</b>.</p><p>You can view or print your signed copy anytime:</p>${button(link, "View signed document")}`), co.name, co.email || undefined);
+        let extra = "";
+        if (d.kind === "certificate_satisfaction") {
+          const { data: rq } = await admin.from("review_requests").select("token").eq("document_id", d.id).maybeSingle();
+          const btns = rq ? reviewButtons(co, rq.token) : "";
+          if (btns) extra = `<p style="margin-top:20px"><b>Would you share your experience?</b> A short review helps other families find help fast.</p><p>${btns}</p>`;
+        }
+        await mail(cust, `Your signed copy: ${d.title} from ${co.name}`, shell(co, `<p>Thank you, ${esc(d.signer_name)}. We received your signature on <b>${esc(d.title)}</b>.</p><p>You can view or print your signed copy anytime:</p>${button(link, "View signed document")}${extra}`), co.name, co.email || undefined);
         sent.push("customer");
       }
       return out({ ok: true, sent });
@@ -161,6 +188,31 @@ Deno.serve(async (req) => {
         ${l.phone ? button("tel:" + l.phone, "Call " + l.phone) : ""}${button(SITE + "/portal/?lead=" + l.id, "Open in the Pro Portal")}`);
       await mail(to.join(","), `New lead: ${name}${l.damage_type ? " · " + l.damage_type : ""}${l.zip ? " · " + l.zip : ""}`, html, "FixAFlood Leads");
       return out({ ok: true, to });
+    }
+
+    if (b.action === "review_reminders") {
+      const { data: due } = await admin.from("review_requests").select("*").is("clicked_at", null).is("stopped_at", null)
+        .lt("sent_count", 4).lte("next_send_at", new Date().toISOString()).order("next_send_at").limit(200);
+      let sent = 0;
+      for (const r of due || []) {
+        const { data: co } = await admin.from("companies").select("*").eq("id", r.company_id).single();
+        const btns = reviewButtons(co, r.token);
+        const next = new Date(Date.now() + 7 * 864e5).toISOString();
+        if (!btns || !okEmail(r.email || "")) { await admin.from("review_requests").update({ next_send_at: next }).eq("id", r.id); continue; }
+        const first = String(r.name || "").split(" ")[0] || "there";
+        const n = (r.sent_count || 0) + 1;
+        const html = shell(co, `<p>Hi ${esc(first)},</p><p>Thank you again for choosing ${esc(co.name)}. If you have a minute, would you share your experience? A short review helps other families find help fast.</p>
+          <p>${btns}</p>
+          <p style="font-size:13px;color:#6b7385;margin-top:18px"><a href="${esc(SITE + "/r/?t=" + r.token + "&stop=reviewed")}">I already left a review</a> &nbsp;·&nbsp; <a href="${esc(SITE + "/r/?t=" + r.token + "&stop=unsubscribe")}">Stop these reminders</a></p>`);
+        try {
+          await mail(r.email, n === 1 ? `How did we do, ${first}?` : `A quick favor from ${co.name}`, html, co.name, co.email || undefined);
+          await admin.from("review_requests").update({ sent_count: n, last_sent_at: new Date().toISOString(), next_send_at: next,
+            ...(n >= 4 ? { stopped_at: new Date().toISOString(), stop_reason: "max_reached" } : {}) }).eq("id", r.id);
+          await admin.from("lead_activities").insert({ lead_id: r.lead_id, kind: "system", body: `Review reminder ${n} of 4 emailed to ${r.email}`, author_email: "system" });
+          sent++;
+        } catch (_) { /* try again next run */ }
+      }
+      return out({ ok: true, sent });
     }
 
     return out({ error: "Unknown action" }, 400);
