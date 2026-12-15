@@ -40,6 +40,7 @@ canvas{width:100%;height:180px;border:2px dashed #b9c7d6;border-radius:10px;back
 <main id="app"><div class="card muted">Loading your estimate...</div></main>
 <script src="/assets/config.js"></script>
 <script src="/assets/db.js"></script>
+<script src="/assets/docs.js"></script>
 <script>
 (async function(){
   const $ = s => document.querySelector(s);
@@ -47,6 +48,8 @@ canvas{width:100%;height:180px;border:2px dashed #b9c7d6;border-radius:10px;back
   const money = n => (Number(n)||0).toLocaleString('en-US', { style:'currency', currency:'USD' });
   const t = new URLSearchParams(location.search).get('t');
   const app = $('#app');
+  const dtok = new URLSearchParams(location.search).get('d');
+  if (dtok) return docFlow(dtok);
   if (!t || !/^[0-9a-f-]{36}$/i.test(t)){ app.innerHTML = '<div class="card">This link is missing or incomplete. Please use the full link you were sent.</div>'; return; }
   let db; try { db = await window.fafDb(); } catch(e){ app.innerHTML = '<div class="card">Sorry, the estimate could not load. Please try again.</div>'; return; }
 
@@ -130,6 +133,79 @@ canvas{width:100%;height:180px;border:2px dashed #b9c7d6;border-radius:10px;back
       if (error || (data && data.error)) return msg((data && data.error) || 'Sorry, that did not go through.');
       load();
     };
+  }
+
+  // ================= Signable documents (/sign/?d=<code>) =================
+  async function docFlow(dt){
+    document.title = 'Review and sign';
+    if (!/^[0-9a-f-]{36}$/i.test(dt)){ app.innerHTML = '<div class="card">This link is missing or incomplete. Please use the full link you were sent.</div>'; return; }
+    let db; try { db = await window.fafDb(); } catch(e){ app.innerHTML = '<div class="card">Sorry, the document could not load. Please try again.</div>'; return; }
+    const D = window.FAFDocs;
+    async function dload(){
+      const { data, error } = await db.rpc('document_for_signing', { t: dt });
+      if (error || !data || data.error){ app.innerHTML = '<div class="card">'+esc((data && data.error) || 'Sorry, the document could not load.')+'</div>'; return; }
+      drender(data);
+    }
+    function drender(ctx){
+      const d = ctx.document, c = ctx.company, l = ctx.lead, signed = d.status === 'signed', declined = d.status === 'declined';
+      document.title = d.title + ' | ' + (c.name||'');
+      const live = !signed && !declined;
+      const name = ((l.first_name||'')+' '+(l.last_name||'')).trim();
+      const hasIni = /\[\[initials\]\]/.test(d.body);
+      app.innerHTML = (signed ? '<div class="banner noprint" style="margin-bottom:14px">Signed by '+esc(d.signer_name)+' on '+new Date(d.signed_at).toLocaleString()+'. Thank you!</div>' : '')
+        + (declined ? '<div class="banner no noprint" style="margin-bottom:14px">This document was declined. Please contact '+esc(c.name)+' with any questions.</div>' : '')
+        + (live ? '<div class="card noprint small">Please read the document below. Fill in any highlighted boxes'+(hasIni?', type your initials,':'')+' then sign at the bottom.</div>' : '')
+        + '<div class="card" id="docPaper">'+D.render(ctx, { mode: live ? 'sign' : 'final' })+'</div>'
+        + (live ? '<div class="card noprint" id="signCard"><h1 style="font-size:18px">Sign this document</h1>'
+          + '<label for="sName">Your full name</label><input id="sName" autocomplete="name" value="'+esc(name)+'">'
+          + '<label for="sEmail">Your email (for your copy)</label><input id="sEmail" type="email" autocomplete="email" value="'+esc(l.email||'')+'">'
+          + (hasIni ? '<label for="sIni">Your initials (placed in each initials box)</label><input id="sIni" maxlength="4" style="max-width:120px" autocomplete="off">' : '')
+          + '<label>Sign below with your finger or mouse</label><canvas id="pad"></canvas><button class="link" id="clearPad" style="margin-top:6px">Clear signature</button>'
+          + '<label class="agree"><input type="checkbox" id="agree"> <span>I have read this document, I agree to its terms, and I agree that my electronic signature and initials are the legal equivalent of my handwritten signature and initials.</span></label>'
+          + '<div id="sMsg" class="msg"></div>'
+          + '<div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px"><button class="btn" id="signBtn">Sign</button><button class="btn alt" id="declineBtn">Decline</button></div></div>'
+          : '<p class="noprint"><button class="btn alt" onclick="window.print()">Print or save a copy</button></p>');
+      if (!live) return;
+      if (hasIni) $('#sIni').oninput = () => document.querySelectorAll('[data-ini]').forEach(x => x.textContent = $('#sIni').value.trim().toUpperCase());
+      const pad = sigPad($('#pad')); $('#clearPad').onclick = pad.clear;
+      const msg = (t2, ok) => { const m = $('#sMsg'); m.textContent = t2; m.className = 'msg ' + (ok ? 'ok' : 'err'); };
+      $('#signBtn').onclick = async () => {
+        const miss = D.missing($('#docPaper'), 'customer');
+        if (miss.length) return msg('Please fill in: ' + miss.join(', '));
+        if ($('#sName').value.trim().length < 2) return msg('Please type your full name.');
+        if (hasIni && $('#sIni').value.trim().length < 2) return msg('Please type your initials.');
+        if (pad.inked() < 40) return msg('Please draw your signature in the box.');
+        if (!$('#agree').checked) return msg('Please check the box to agree.');
+        $('#signBtn').disabled = true; $('#signBtn').textContent = 'Signing...';
+        const { data, error } = await db.rpc('sign_document', { t: dt, signer: $('#sName').value.trim(), signer_email: $('#sEmail').value.trim(),
+          sig: pad.png(), initials: hasIni ? $('#sIni').value.trim().toUpperCase() : null, answers: D.collect($('#docPaper'), 'customer'), agree: true });
+        if (error || (data && data.error)){ $('#signBtn').disabled = false; $('#signBtn').textContent = 'Sign'; return msg((data && data.error) || 'Sorry, that did not go through. Please try again.'); }
+        try { db.functions.invoke('send-estimate', { body: { action: 'doc_signed', t: dt } }); } catch(_){}
+        window.scrollTo(0, 0); dload();
+      };
+      $('#declineBtn').onclick = async () => {
+        const why = prompt('Sorry to hear that. Anything you want to tell us? (optional)'); if (why === null) return;
+        const { data, error } = await db.rpc('decline_document', { t: dt, signer: $('#sName').value.trim(), why });
+        if (error || (data && data.error)) return msg((data && data.error) || 'Sorry, that did not go through.');
+        dload();
+      };
+    }
+    dload();
+  }
+  function sigPad(cv){
+    const ctx = cv.getContext('2d'); let drawing = false, inked = 0, last = null;
+    function size(){ const r = cv.getBoundingClientRect(), k = window.devicePixelRatio || 1; const img = inked ? cv.toDataURL() : null;
+      cv.width = r.width * k; cv.height = r.height * k; ctx.scale(k, k); ctx.lineWidth = 2.4; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = '#0b1b33';
+      if (img){ const i = new Image(); i.onload = () => ctx.drawImage(i, 0, 0, r.width, r.height); i.src = img; } }
+    size(); window.addEventListener('resize', size);
+    const pos = e => { const r = cv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+    cv.addEventListener('pointerdown', e => { drawing = true; last = pos(e); cv.setPointerCapture(e.pointerId); e.preventDefault(); });
+    cv.addEventListener('pointermove', e => { if (!drawing) return; const p = pos(e); ctx.beginPath(); ctx.moveTo(last.x, last.y); ctx.lineTo(p.x, p.y); ctx.stroke();
+      inked += Math.hypot(p.x-last.x, p.y-last.y); last = p; e.preventDefault(); });
+    ['pointerup','pointercancel','pointerleave'].forEach(ev => cv.addEventListener(ev, () => drawing = false));
+    return { inked: () => inked, clear: () => { ctx.clearRect(0, 0, cv.width, cv.height); inked = 0; },
+      png: () => { const out = document.createElement('canvas'); out.width = cv.width; out.height = cv.height; const o = out.getContext('2d');
+        o.fillStyle = '#fff'; o.fillRect(0, 0, out.width, out.height); o.drawImage(cv, 0, 0); return out.toDataURL('image/png'); } };
   }
   load();
 })();

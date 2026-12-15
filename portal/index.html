@@ -80,7 +80,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
 
 <main id="app" class="hide">
   <div id="msg" class="msg"></div>
-  <div class="tabs"><button data-tab="board" class="on">Pipeline</button><button data-tab="list">All leads</button><button data-tab="tpls">Templates</button><button data-tab="prices">Price list</button><button data-tab="profile">Company</button><button data-tab="team">Team</button></div>
+  <div class="tabs"><button data-tab="board" class="on">Pipeline</button><button data-tab="list">All leads</button><button data-tab="tpls">Templates</button><button data-tab="forms">Forms</button><button data-tab="prices">Price list</button><button data-tab="profile">Company</button><button data-tab="team">Team</button></div>
   <div class="stats" id="stats"></div>
 
   <section id="tab-board">
@@ -100,6 +100,16 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
         <label class="small muted"><input type="checkbox" id="tShowArch"> Show archived</label>
         <div id="tList" style="margin-top:8px;max-height:65vh;overflow:auto"></div></div>
       <div class="card" id="tEdit"><p class="muted">Pick a template to view or edit it.</p></div>
+    </div>
+  </section>
+
+  <section id="tab-forms" class="hide">
+    <div style="display:grid;grid-template-columns:minmax(240px,320px) 1fr;gap:14px;align-items:start">
+      <div class="card"><div class="bar"><strong>Document forms</strong><span style="margin-left:auto"></span><button class="act alt" id="fNew">+ New</button></div>
+        <label class="small muted"><input type="checkbox" id="fShowArch"> Show archived</label>
+        <div id="fList" style="margin-top:8px;max-height:60vh;overflow:auto"></div>
+        <div class="bar" style="margin-top:10px"><button class="link" id="fLib">Add missing starter forms</button><button class="link" id="fSettingsBtn">Document settings</button></div></div>
+      <div class="card" id="fEdit"><p class="muted">Pick a form to view or edit it. Forms are the documents your customers sign: work authorizations, change orders, releases and the certificate of satisfaction.</p></div>
     </div>
   </section>
 
@@ -141,6 +151,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
 
 <script src="/assets/config.js"></script>
 <script src="/assets/db.js"></script>
+<script src="/assets/docs.js"></script>
 <script>
 (async function(){
   const $ = s => document.querySelector(s);
@@ -188,9 +199,10 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
 
   document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
     document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x===b));
-    ['board','list','tpls','prices','profile','team'].forEach(t => $('#tab-'+t).classList.toggle('hide', b.dataset.tab!==t));
+    ['board','list','tpls','forms','prices','profile','team'].forEach(t => $('#tab-'+t).classList.toggle('hide', b.dataset.tab!==t));
     if (b.dataset.tab === 'prices') loadPrices();
     if (b.dataset.tab === 'tpls') loadTemplates();
+    if (b.dataset.tab === 'forms') loadForms();
     if (b.dataset.tab === 'profile') loadProfile();
   });
 
@@ -285,11 +297,13 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
       + '<div class="card"><strong>Activity</strong><div class="bar" style="margin-top:8px"><select id="aKind"><option value="note">Note</option><option value="call">Call</option><option value="text">Text</option><option value="email">Email</option></select>'
       + '<input id="aBody" placeholder="What happened?" style="flex:1"><button class="act alt" id="aAdd">Add</button></div>'
       + '<div class="tl">'+(acts||[]).map(a=>'<div><div class="k">'+esc(a.kind)+' &middot; '+esc(a.author_email||'')+' &middot; '+new Date(a.created_at).toLocaleString()+'</div>'+esc(a.body)+'</div>').join('')+'</div></div>'
+      + '<div class="card" id="insCard"></div>'
+      + '<div class="card" id="docCard"></div>'
       + '<div class="card" id="estCard"></div>'
       + '<div class="card" id="jobCard"></div>';
     $('#drawer').classList.add('open');
     $('#dClose').onclick = closeDrawer;
-    renderJob(l); renderEstimates(l);
+    renderJob(l); renderEstimates(l); renderInsurance(l); renderDocs(l);
     $('#dStage').onchange = () => $('#dLostWrap').classList.toggle('hide', $('#dStage').value!=='lost');
     $('#dSave').onclick = async () => { if (await saveLead(id, { stage: $('#dStage').value, assigned_to: $('#dAssign').value || null,
       job_value: $('#dValue').value===''?null:Number($('#dValue').value), next_follow_up: $('#dFollow').value || null,
@@ -454,6 +468,102 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
       + ((data||[]).map(e => '<div style="display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid var(--line)"><a href="/portal/estimate/?id='+e.id+'"><b>'+esc(e.estimate_no)+'</b> '+esc(e.title||'')+'</a>'
         + '<span class="small">'+esc(e.status)+' &middot; '+money(e.total)+(e.gross_margin!=null?' &middot; '+Math.round(e.gross_margin*100)+'% GM':'')+'</span></div>').join('') || '<p class="muted small" style="margin:0">No estimates yet.</p>');
   }
+
+
+  // ================= Insurance and loss details on a lead =================
+  const INS = [['date_of_loss','Date of loss','date'],['property_type','Property type','sel'],['insurance_company','Insurance company'],['claim_number','Claim #'],
+    ['policy_number','Policy #'],['tpa','TPA (e.g. Sedgwick)'],['adjuster_name','Adjuster'],['adjuster_phone','Adjuster phone'],['adjuster_email','Adjuster email']];
+  function renderInsurance(l){
+    const el = $('#insCard'); if (!el) return;
+    const has = INS.some(f => l[f[0]]);
+    el.innerHTML = '<div class="bar" style="margin-bottom:6px"><strong>Insurance and loss</strong><span class="muted small">Fills these in on every document.</span><span style="margin-left:auto"></span><button class="link" id="insToggle">'+(has?'Edit':'Add')+'</button></div>'
+      + (has ? '<div class="small">'+INS.filter(f=>l[f[0]]).map(f=>'<span class="muted">'+esc(f[1])+':</span> '+esc(l[f[0]])).join(' &middot; ')+'</div>' : '<p class="muted small" style="margin:0">No insurance details yet.</p>')
+      + '<div id="insForm" class="hide" style="margin-top:8px"><div class="grid2">'+INS.map(f=>'<label>'+esc(f[1])+(f[2]==='sel'
+          ? '<select data-ins="'+f[0]+'"><option value=""></option><option'+(l[f[0]]==='residential'?' selected':'')+' value="residential">Residential</option><option'+(l[f[0]]==='commercial'?' selected':'')+' value="commercial">Commercial</option></select>'
+          : '<input data-ins="'+f[0]+'" type="'+(f[2]||'text')+'" value="'+esc(l[f[0]]||'')+'">')+'</label>').join('')+'</div>'
+      + '<div class="bar" style="margin-top:8px;margin-bottom:0"><button class="act" id="insSave">Save</button></div></div>';
+    $('#insToggle').onclick = () => $('#insForm').classList.toggle('hide');
+    $('#insSave').onclick = async () => { const patch = {}; el.querySelectorAll('[data-ins]').forEach(i => patch[i.dataset.ins] = i.value || null);
+      if (await saveLead(l.id, patch)) flash('Insurance details saved.', true); };
+  }
+
+  // ================= Documents on a lead =================
+  async function renderDocs(l){
+    const el = $('#docCard'); if (!el) return;
+    const { data } = await db.from('job_documents').select('id,title,status,sent_at,signed_at,signer_name,updated_at').eq('lead_id', l.id).order('created_at', { ascending:false });
+    const badge = st => '<span class="tag" style="'+(st==='signed'?'background:#e6f6ea;color:#15803d':st==='declined'||st==='void'?'background:#fdecec;color:#d00519':'')+'">'+esc(st)+'</span>';
+    el.innerHTML = '<div class="bar" style="margin-bottom:6px"><strong>Documents</strong><span class="muted small">Work authorizations, change orders, releases</span><span style="margin-left:auto"></span><a class="act" style="text-decoration:none;color:#fff" href="/portal/document/?lead='+l.id+'">+ New document</a></div>'
+      + ((data||[]).map(d => '<div style="display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid var(--line)"><a href="/portal/document/?id='+d.id+'"><b>'+esc(d.title)+'</b></a>'
+        + '<span class="small">'+badge(d.status)+(d.signed_at?' '+new Date(d.signed_at).toLocaleDateString()+' by '+esc(d.signer_name||''):d.sent_at?' sent '+new Date(d.sent_at).toLocaleDateString():'')+'</span></div>').join('') || '<p class="muted small" style="margin:0">No documents yet.</p>');
+  }
+
+  // ================= Forms (document templates) =================
+  const KINDS = [['eswa_residential','Work authorization (residential)'],['eswa_commercial','Work authorization (commercial)'],['eswa_tpa','Work authorization (TPA program)'],
+    ['appointment','Appointment confirmation'],['change_order','Change order'],['repair_contract','Repair contract'],['limitations','Limitations / release'],
+    ['remove_equipment','Equipment removal release'],['certificate_satisfaction','Certificate of satisfaction'],['other','Other']];
+  const DOC_SETTINGS = [['minimum_charge','Minimum charge (e.g. $1,500.00)'],['op_percent','Overhead & profit (e.g. 20%)'],['card_fee','Card processing fee (e.g. 2%)'],
+    ['site_visit_fee','Site visit fee (e.g. $350.00)'],['down_payment','Repair contract down payment (e.g. $1,000.00)'],['warranty','Workmanship warranty (e.g. 2 years)'],
+    ['cgl_insurer','General liability insurer and phone'],['workers_comp_insurer','Workers comp insurer and phone'],['cancel_contact','Where customers send a cancellation notice (address, fax, email)'],
+    ['billing_contact','Billing contact for insurance checks'],['rate_sheet_residential','Residential rate sheet (Exhibit A), as a table'],['rate_sheet_commercial','Commercial rate sheet (Exhibit A), as a table']];
+  let forms = [], formOpen = null;
+  const SAMPLE = () => ({ company: Object.assign({}, co, { settings: (co && co.doc_settings) || {} }), lead: { first_name:'Pat', last_name:'Sample', email:'pat@example.com', phone:'(555) 123-4567', address:'123 Main St, Petaluma CA', zip:'94952', date_of_loss: today(), insurance_company:'Sample Insurance', claim_number:'CLM-12345' },
+    estimate: { estimate_no:'EST-26-0001', total: 4850, created_at: new Date().toISOString() }, moisture: [], atmosphere: [], equipment: [] });
+  async function loadForms(keep){
+    const cr = await db.from('companies').select('*').eq('id', co.id).single(); if (!cr.error) Object.assign(co, cr.data);
+    forms = (await db.from('doc_templates').select('*').eq('company_id', co.id).order('sort').order('name')).data || [];
+    renderFormList(); if (keep && formOpen) openForm(formOpen);
+    else if (!forms.length) $('#fEdit').innerHTML = '<p>No forms yet.</p><button class="act" id="fLib2">Add the starter forms</button><p class="muted small">Adds the standard set: residential, commercial and TPA work authorizations, site visit confirmation, change order, repair contract, limitations on standard compliance, equipment removal release and certificate of satisfaction. Have your attorney review them for your state before use.</p>';
+    if ($('#fLib2')) $('#fLib2').onclick = addLib;
+  }
+  async function addLib(){ const r = await db.rpc('copy_doc_library', { cid: co.id }); if (r.error) return flash(r.error.message, false);
+    flash(r.data ? 'Added ' + r.data + ' starter forms.' : 'You already have every starter form.', true); loadForms(); }
+  $('#fLib').onclick = addLib;
+  function renderFormList(){
+    const arch = $('#fShowArch').checked;
+    $('#fList').innerHTML = forms.filter(f => arch || !f.archived).map(f => '<div style="padding:7px 4px;border-bottom:1px solid var(--line);cursor:pointer'+(f.id===formOpen?';background:#eef6fb':'')+'" data-f="'+f.id+'"><b style="color:var(--navy)">'+esc(f.name)+'</b>'
+      + (f.archived?' <span class="tag">archived</span>':'')+'<div class="small muted">'+esc((KINDS.find(k=>k[0]===f.kind)||['',''])[1])+'</div></div>').join('') || '<p class="muted small">None yet.</p>';
+    $('#fList').querySelectorAll('[data-f]').forEach(d => d.onclick = () => openForm(d.dataset.f));
+  }
+  $('#fShowArch').onchange = renderFormList;
+  $('#fNew').onclick = async () => { const r = await db.from('doc_templates').insert({ company_id: co.id, name: 'New form', kind: 'other',
+      body: '# New form\n\nCustomer: {{customer_name}}\nProperty: {{property_address}}\n\n## Section\n\nYour wording here. Field the customer fills: [[ask text:Phone number]]\n\n[[initials]]' }).select().single();
+    if (r.error) return flash(r.error.message, false); formOpen = r.data.id; await loadForms(true); };
+  function openForm(id){
+    formOpen = id; renderFormList(); const f = forms.find(x => x.id === id); if (!f) return;
+    $('#fEdit').innerHTML = '<div class="bar"><input id="ffName" value="'+esc(f.name)+'" style="flex:1;font-weight:700"><select id="ffKind">'+KINDS.map(k=>'<option value="'+k[0]+'"'+(k[0]===f.kind?' selected':'')+'>'+k[1]+'</option>').join('')+'</select></div>'
+      + '<div class="bar"><label class="small"><input type="checkbox" id="ffCo"'+(f.company_signs?' checked':'')+'> Company signs too (applied by the sender)</label><span style="margin-left:auto"></span>'
+      + '<button class="link" id="ffHelp">Field codes</button><button class="link" id="ffDup">Duplicate</button><button class="link" id="ffArch">'+(f.archived?'Restore':'Archive')+'</button><button class="link red" id="ffDel">Delete</button><button class="act" id="ffSave">Save</button></div>'
+      + '<div id="ffHelpBox" class="hide small" style="background:#f6f9fc;border:1px solid var(--line);border-radius:8px;padding:10px;margin-bottom:10px">'
+      + '<b>Layout:</b> # Title, ## Section, - bullet, --- line, | table | rows |, **bold**.<br>'
+      + '<b>Filled automatically:</b> {{customer_name}} {{property_address}} {{customer_phone}} {{customer_email}} {{date_of_loss}} {{insurance_company}} {{claim_number}} {{policy_number}} {{adjuster_name}} {{tpa}} {{company_name}} {{company_address}} {{company_phone}} {{company_email}} {{company_license}} {{company_iicrc}} {{company_insurance}} {{estimate_no}} {{estimate_total}} {{today}} {{team_members}}, any document setting such as {{minimum_charge}} or {{rate_sheet_residential}}, and job file tables {{moisture_readings}} {{atmospheric_readings}} {{equipment_list}} (on a line by themselves).<br>'
+      + '<b>Your team fills before sending:</b> [[text:Label]] [[long:Label]] [[date:Label]] [[money:Label]] [[number:Label]] [[check:Label]].<br>'
+      + '<b>Customer fills when signing:</b> [[ask text:Label]] (add * for required, e.g. [[ask text:Phone*]]), [[ask check:Label]], [[ask rating:Label]] (1 to 10), [[initials]].<br>'
+      + 'Fields named Date of loss, Claim number, Insurance company, Policy number, Adjuster name, Adjuster phone, Adjuster email or TPA fill from and save back to the job.</div>'
+      + '<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px"><textarea id="ffBody" style="width:100%;min-height:62vh;font-family:ui-monospace,Consolas,monospace;font-size:12px">'+esc(f.body)+'</textarea>'
+      + '<div id="ffPrev" style="border:1px solid var(--line);border-radius:8px;padding:16px;max-height:66vh;overflow:auto;background:#fff"></div></div>';
+    const prev = () => { const c = SAMPLE(); c.document = { title: $('#ffName').value, body: $('#ffBody').value, values: {}, company_signs: $('#ffCo').checked };
+      $('#ffPrev').innerHTML = '<div class="small muted" style="margin-bottom:8px">Preview with a sample customer. Red items have no value yet (add them in Document settings or the company profile).</div>' + FAFDocs.render(c, { mode: 'preview' }); };
+    prev(); let tm; $('#ffBody').oninput = () => { clearTimeout(tm); tm = setTimeout(prev, 300); }; $('#ffCo').onchange = prev;
+    $('#ffHelp').onclick = () => $('#ffHelpBox').classList.toggle('hide');
+    $('#ffSave').onclick = async () => { const { error } = await db.from('doc_templates').update({ name: $('#ffName').value.trim() || 'Untitled form', kind: $('#ffKind').value,
+        company_signs: $('#ffCo').checked, body: $('#ffBody').value }).eq('id', f.id);
+      if (error) return flash(error.message, false); flash('Form saved. New documents use this version; documents already created keep their wording.', true); loadForms(true); };
+    $('#ffDup').onclick = async () => { const r = await db.from('doc_templates').insert({ company_id: co.id, name: f.name + ' (copy)', kind: f.kind, body: $('#ffBody').value, company_signs: f.company_signs }).select().single();
+      if (r.error) return flash(r.error.message, false); formOpen = r.data.id; loadForms(true); };
+    $('#ffArch').onclick = async () => { const { error } = await db.from('doc_templates').update({ archived: !f.archived }).eq('id', f.id); if (error) return flash(error.message, false); loadForms(true); };
+    $('#ffDel').onclick = async () => { if (!confirm('Delete this form? Documents already created from it are kept.')) return;
+      const { error } = await db.from('doc_templates').delete().eq('id', f.id); if (error) return flash(error.message, false); formOpen = null; $('#fEdit').innerHTML = '<p class="muted">Form deleted.</p>'; loadForms(); };
+  }
+  $('#fSettingsBtn').onclick = () => {
+    formOpen = null; renderFormList(); const s = (co && co.doc_settings) || {};
+    $('#fEdit').innerHTML = '<div class="bar"><strong>Document settings</strong><span class="muted small">Used in your forms as {{setting_name}}. Rate sheets use table rows like | Item | Rate |.</span></div>'
+      + DOC_SETTINGS.map(k => '<label class="small muted" style="display:block;margin-top:8px;font-weight:600">'+esc(k[1])+' <code>{{'+k[0]+'}}</code>'
+        + (/rate_sheet|contact|insurer/.test(k[0]) ? '<textarea data-set="'+k[0]+'" rows="'+(/rate_sheet/.test(k[0])?10:2)+'" style="width:100%;font-family:ui-monospace,Consolas,monospace;font-size:12px">'+esc(s[k[0]]||'')+'</textarea>'
+          : '<input data-set="'+k[0]+'" value="'+esc(s[k[0]]||'')+'" style="width:100%">')+'</label>').join('')
+      + '<div class="bar owner-edit" style="margin-top:12px"><button class="act" id="setSave">Save settings</button></div>';
+    $('#setSave').onclick = async () => { const ns = Object.assign({}, s); $('#fEdit').querySelectorAll('[data-set]').forEach(i => { const v = i.value.trim(); if (v) ns[i.dataset.set] = v; else delete ns[i.dataset.set]; });
+      const { error } = await db.from('companies').update({ doc_settings: ns }).eq('id', co.id); if (error) return flash(error.message, false); co.doc_settings = ns; flash('Document settings saved.', true); };
+  };
 
   // ================= Company profile =================
   const PROF = [['name','Company name'],['phone','Office phone'],['email','Office email'],['website','Website'],

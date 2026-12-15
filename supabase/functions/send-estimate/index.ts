@@ -1,6 +1,7 @@
 // FixAFlood Edge Function: send-estimate
 // action "send":   a logged-in company user emails an estimate's signing link to the customer.
 // action "signed": the public signing page calls this after a signature; emails the company and a copy to the customer.
+// action "send_doc" / "doc_signed": the same two steps for job documents (work authorizations, change orders, releases).
 // Secrets (Supabase > Edge Functions > Secrets): RESEND_API_KEY (required), FROM_EMAIL, SITE_URL (optional).
 import { createClient } from "npm:@supabase/supabase-js@2";
 
@@ -90,6 +91,55 @@ Deno.serve(async (req) => {
       }
       return out({ ok: true, sent });
     }
+    if (b.action === "send_doc") {
+      const auth = req.headers.get("Authorization") || "";
+      if (!auth.startsWith("Bearer ")) return out({ error: "Please sign in again." }, 401);
+      const userDb = createClient(URL_, ANON, { global: { headers: { Authorization: auth } }, auth: { persistSession: false } });
+      const { data: u } = await userDb.auth.getUser(auth.slice(7));
+      if (!u?.user) return out({ error: "Please sign in again." }, 401);
+      const { data: d } = await userDb.from("job_documents").select("*").eq("id", b.document_id).maybeSingle();
+      if (!d) return out({ error: "Document not found, or you do not have access to it." }, 404);
+      if (["void", "signed", "declined"].includes(d.status)) return out({ error: "This document is " + d.status + " and cannot be sent." }, 400);
+      const to = String(b.to || "").trim().toLowerCase();
+      if (!okEmail(to)) return out({ error: "Please enter a valid customer email." }, 400);
+      const { data: co } = await admin.from("companies").select("*").eq("id", d.company_id).single();
+      const { data: lead } = await admin.from("leads").select("first_name").eq("id", d.lead_id).maybeSingle();
+      const first = (lead?.first_name || "").trim() || "there";
+      const link = `${SITE}/sign/?d=${d.public_token}`;
+      const note = String(b.message || "").trim().slice(0, 2000);
+      const html = shell(co, `<p>Hi ${esc(first)},</p><p>${esc(co.name)} sent you a document to review and sign: <b>${esc(d.title)}</b>.</p>
+        ${note ? `<p style="white-space:pre-wrap;background:#f4f6f9;padding:12px;border-radius:8px">${esc(note)}</p>` : ""}
+        <p>You can read it, fill in anything highlighted, and sign online from your phone or computer.</p>${button(link, "Review and sign")}
+        <p style="font-size:13px;color:#6b7385">Questions? Just reply to this email${co.phone ? " or call " + esc(co.phone) : ""}.</p>`);
+      await mail(to, `Please sign: ${d.title} from ${co.name}`, html, co.name, co.email || undefined);
+      await admin.from("job_documents").update({ status: d.status === "draft" ? "sent" : d.status, sent_at: new Date().toISOString(), sent_to: to, send_count: (d.send_count || 0) + 1 }).eq("id", d.id);
+      await admin.from("lead_activities").insert({ lead_id: d.lead_id, kind: "system", body: `${d.title} emailed to ${to} for signature`, author_email: u.user.email });
+      return out({ ok: true, to });
+    }
+
+    if (b.action === "doc_signed") {
+      const { data: d } = await admin.from("job_documents").select("*").eq("public_token", b.t).maybeSingle();
+      if (!d || d.status !== "signed" || d.signed_notified_at) return out({ ok: true, skipped: true });
+      const { data: claimed } = await admin.from("job_documents").update({ signed_notified_at: new Date().toISOString() }).eq("id", d.id).is("signed_notified_at", null).select("id");
+      if (!claimed?.length) return out({ ok: true, skipped: true });
+      const { data: co } = await admin.from("companies").select("*").eq("id", d.company_id).single();
+      const { data: lead } = await admin.from("leads").select("email,address").eq("id", d.lead_id).maybeSingle();
+      const { data: sg } = await admin.from("document_signatures").select("signer_email").eq("document_id", d.id).eq("action", "signed").order("created_at", { ascending: false }).limit(1).maybeSingle();
+      const link = `${SITE}/sign/?d=${d.public_token}`;
+      const when = new Date(d.signed_at).toLocaleString("en-US", { timeZone: "America/Los_Angeles" });
+      const sent: string[] = [];
+      if (co.email && okEmail(co.email)) {
+        await mail(co.email, `Signed: ${d.title} (${d.signer_name})`, shell(co, `<p><b>${esc(d.signer_name)}</b> signed <b>${esc(d.title)}</b> on ${esc(when)}.</p>${lead?.address ? `<p>Property: ${esc(lead.address)}</p>` : ""}${button(SITE + "/portal/document/?id=" + d.id, "Open the signed document")}`), "FixAFlood");
+        sent.push("company");
+      }
+      const cust = String(sg?.signer_email || lead?.email || "").trim();
+      if (cust && okEmail(cust)) {
+        await mail(cust, `Your signed copy: ${d.title} from ${co.name}`, shell(co, `<p>Thank you, ${esc(d.signer_name)}. We received your signature on <b>${esc(d.title)}</b>.</p><p>You can view or print your signed copy anytime:</p>${button(link, "View signed document")}`), co.name, co.email || undefined);
+        sent.push("customer");
+      }
+      return out({ ok: true, sent });
+    }
+
     return out({ error: "Unknown action" }, 400);
   } catch (err) {
     return out({ error: String((err as Error).message || err) }, 500);

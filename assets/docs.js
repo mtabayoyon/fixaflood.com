@@ -1,0 +1,203 @@
+/* FixAFlood document renderer, shared by the Pro Portal and the customer signing page.
+   Template markup (one line per row):
+     # Title   ## Section   ### Sub-heading   - bullet   --- (line)   | table | row |   **bold**
+     {{merge_key}}           filled from the company profile, the lead, the estimate or document settings
+     [[text:Label]]          the company fills it before sending (types: text long date money number check rating)
+     [[ask text:Label]]      the customer fills it when signing (add * after the label to make it required)
+     [[initials]]            customer initials box
+   A line that is only {{moisture_readings}}, {{atmospheric_readings}}, {{equipment_list}} or a multi-line
+   document setting (like a rate sheet) becomes a full block. */
+(function(){
+  const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const slug = s => String(s||'').toLowerCase().replace(/\*$/,'').replace(/[^a-z0-9]+/g,'_').replace(/^_|_$/g,'').slice(0,60) || 'field';
+  const money = n => n==null||n==='' ? '' : '$' + Number(n).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+  const fdate = d => { if (!d) return ''; const x = /^\d{4}-\d{2}-\d{2}$/.test(d) ? new Date(d+'T12:00:00') : new Date(d); return isNaN(x) ? String(d) : x.toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}); };
+  const FIELD_RE = /\[\[(ask\s+)?(text|long|date|money|number|check|rating|initials)(?::([^\]]*))?\]\]/g;
+  const LEAD_KEYS = ['date_of_loss','property_type','insurance_company','claim_number','policy_number','adjuster_name','adjuster_phone','adjuster_email','tpa'];
+
+  function fields(body){
+    const out = []; const seen = {};
+    String(body||'').replace(FIELD_RE, (m, ask, type, label) => {
+      label = (label||'').trim(); const key = type === 'initials' ? 'initials' : slug(label);
+      if (!seen[key]){ seen[key] = 1; out.push({ key, type, label: label.replace(/\*$/,''), customer: !!ask || type === 'initials', required: /\*$/.test(label) }); }
+      return m; });
+    return out;
+  }
+
+  function mergeMap(ctx){
+    const c = ctx.company||{}, l = ctx.lead||{}, e = ctx.estimate||{}, d = ctx.document||{}, s = c.settings||{};
+    const name = ((l.first_name||'')+' '+(l.last_name||'')).trim();
+    const m = {
+      today: fdate(new Date()), document_date: fdate(d.created_at || new Date()),
+      customer_name: name, customer_first_name: l.first_name||'', customer_email: l.email||'', customer_phone: l.phone||'',
+      property_address: [l.address, l.zip].filter(Boolean).join(' '), damage_type: l.damage_type||'', team_members: l.assigned_to||'',
+      date_of_loss: fdate(l.date_of_loss), property_type: l.property_type||'', insurance_company: l.insurance_company||'',
+      claim_number: l.claim_number||'', policy_number: l.policy_number||'', adjuster_name: l.adjuster_name||'',
+      adjuster_phone: l.adjuster_phone||'', adjuster_email: l.adjuster_email||'', tpa: l.tpa||'',
+      company_name: c.name||'', company_phone: c.phone||'', company_email: c.email||'', company_website: c.website||'',
+      company_address: [c.address_line, [c.city, c.state].filter(Boolean).join(', '), c.zip].filter(Boolean).join(', '),
+      company_license: c.license_info||'', company_iicrc: c.iicrc_firm||'', company_insurance: c.insurance_info||'',
+      estimate_no: e.estimate_no||'', estimate_total: e.total!=null ? money(e.total) : '', estimate_date: e.created_at ? fdate(e.created_at) : ''
+    };
+    Object.keys(s).forEach(k => { if (s[k] != null && s[k] !== '') m[k] = String(s[k]); });
+    return m;
+  }
+
+  function blockMerge(key, ctx){
+    const t = (head, rows) => '<table class="fd-t"><thead><tr>'+head.map(h=>'<th>'+esc(h)+'</th>').join('')+'</tr></thead><tbody>'
+      + (rows.length ? rows.map(r=>'<tr>'+r.map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>').join('') : '<tr><td colspan="'+head.length+'" class="fd-muted">None recorded</td></tr>') + '</tbody></table>';
+    if (key === 'moisture_readings') return t(['Room','Location','Material','Reading','Dry standard','Taken'],
+      (ctx.moisture||[]).map(r=>[r.room||'', r.location||'', r.material||'', r.reading, r.dry_standard ?? '', fdate(r.taken_at)]));
+    if (key === 'atmospheric_readings') return t(['Location','Temp °F','RH %','GPP','Taken'],
+      (ctx.atmosphere||[]).map(r=>[r.location||'', r.temp_f, r.rh, r.gpp ?? '', fdate(r.taken_at)]));
+    if (key === 'equipment_list') return t(['Equipment','Qty','Room','Placed','Removed'],
+      (ctx.equipment||[]).map(r=>[r.equipment, r.quantity, r.room||'', fdate(r.placed_on), fdate(r.removed_on)]));
+    return null;
+  }
+
+  // opts: { mode: 'prepare' | 'sign' | 'final' | 'preview', values, answers, initials }
+  function render(ctx, opts){
+    opts = opts || {}; const mode = opts.mode || 'final';
+    const d = ctx.document || {}, values = Object.assign({}, d.values || {}, opts.values || {});
+    const sig = ctx.signature || {}, answers = Object.assign({}, sig.customer_values || {}, opts.answers || {});
+    const initials = opts.initials != null ? opts.initials : (sig.initials || '');
+    const merges = mergeMap(ctx);
+    const leadVal = k => LEAD_KEYS.includes(k) ? (k === 'date_of_loss' ? (ctx.lead||{})[k] || '' : (ctx.lead||{})[k] || '') : '';
+
+    function field(ask, type, label){
+      label = (label||'').trim(); const req = /\*$/.test(label); label = label.replace(/\*$/,'');
+      const key = type === 'initials' ? 'initials' : slug(label), customer = !!ask || type === 'initials';
+      if (type === 'initials'){
+        if (mode === 'prepare' || mode === 'preview') return '<span class="fd-ini fd-pending">Initials</span>';
+        return '<span class="fd-ini" data-ini>'+esc(initials || (mode === 'sign' ? '' : ''))+'</span>';
+      }
+      let v = customer ? answers[key] : (values[key] != null && values[key] !== '' ? values[key] : leadVal(key));
+      const editable = (customer && mode === 'sign') || (!customer && mode === 'prepare');
+      const who = customer ? 'customer' : 'staff', attrs = ' data-key="'+esc(key)+'" data-who="'+who+'"'+(req?' data-req="1"':'')+' aria-label="'+esc(label)+'"';
+      if (type === 'check'){
+        if (editable) return '<label class="fd-ck"><input type="checkbox"'+attrs+(v===true||v==='true'?' checked':'')+'> '+esc(label)+'</label>';
+        return '<span class="fd-ck">'+(v===true||v==='true'?'&#9745;':'&#9744;')+' '+esc(label)+'</span>';
+      }
+      if (type === 'rating'){
+        if (editable) return '<span class="fd-rate"'+attrs+'>'+[1,2,3,4,5,6,7,8,9,10].map(n=>'<label><input type="radio" name="r_'+esc(key)+'" value="'+n+'"'+(String(v)===String(n)?' checked':'')+'>'+n+'</label>').join('')+'</span>';
+        return '<span class="fd-val">'+(v ? esc(v)+' / 10' : (customer && mode !== 'final' ? '<i class="fd-pending">customer rates 1-10</i>' : '&nbsp;'))+'</span>';
+      }
+      if (editable){
+        const ph = esc(label);
+        if (type === 'long') return '<textarea class="fd-in fd-long" rows="3" placeholder="'+ph+'"'+attrs+'>'+esc(v||'')+'</textarea>';
+        const it = type === 'date' ? 'date' : (type === 'money' || type === 'number') ? 'number" step="0.01' : 'text';
+        return (type==='money'?'$':'')+'<input class="fd-in'+(type==='money'||type==='number'?' fd-num':'')+'" type="'+it+'" placeholder="'+ph+'" value="'+esc(v||'')+'"'+attrs+'>';
+      }
+      if (v == null || v === '') {
+        if (customer && (mode === 'prepare' || mode === 'preview')) return '<span class="fd-pending">['+esc(label)+': customer fills in]</span>';
+        if (!customer && mode === 'preview') return '<span class="fd-pending">['+esc(label)+']</span>';
+        return '<span class="fd-blank">&nbsp;</span>';
+      }
+      const shown = type === 'date' ? fdate(v) : type === 'money' ? money(v) : v;
+      return '<span class="fd-val'+(type==='long'?' fd-pre':'')+'">'+esc(shown)+'</span>';
+    }
+
+    function inline(text){
+      let h = esc(text);
+      h = h.replace(/\{\{\s*([a-z0-9_]+)\s*\}\}/g, (m, k) => {
+        const v = merges[k];
+        if (v == null || v === '') return mode === 'prepare' || mode === 'preview' ? '<span class="fd-missing">['+k+']</span>' : '<span class="fd-blank">&nbsp;</span>';
+        return '<span class="fd-merge">'+esc(v).replace(/\n/g,'<br>')+'</span>';
+      });
+      h = h.replace(/\[\[(ask\s+)?(text|long|date|money|number|check|rating|initials)(?::([^\]]*))?\]\]/g, (m, a, t, lab) => field(a, t, (lab||'').replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"')));
+      h = h.replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
+      return h;
+    }
+
+    function blocks(src, depth){
+      const lines = String(src||'').replace(/\r/g,'').split('\n'); let out = '', para = [], list = [], table = [];
+      const flushP = () => { if (para.length){ out += '<p>'+para.map(inline).join('<br>')+'</p>'; para = []; } };
+      const flushL = () => { if (list.length){ out += '<ul>'+list.map(x=>'<li>'+inline(x)+'</li>').join('')+'</ul>'; list = []; } };
+      const flushT = () => { if (table.length){
+        const rows = table.map(r => r.replace(/^\s*\|/,'').replace(/\|\s*$/,'').split('|').map(c=>c.trim()));
+        let head = null; if (rows.length > 1 && rows[1].every(c => /^:?-{2,}:?$/.test(c))){ head = rows[0]; rows.splice(0,2); }
+        out += '<table class="fd-t">'+(head?'<thead><tr>'+head.map(c=>'<th>'+inline(c)+'</th>').join('')+'</tr></thead>':'')
+          + '<tbody>'+rows.map(r=>'<tr>'+r.map(c=>'<td>'+inline(c)+'</td>').join('')+'</tr>').join('')+'</tbody></table>'; table = []; } };
+      const flush = () => { flushP(); flushL(); flushT(); };
+      for (const raw of lines){
+        const line = raw.trimEnd(), t = line.trim();
+        const only = t.match(/^\{\{\s*([a-z0-9_]+)\s*\}\}$/);
+        if (only){
+          const b = blockMerge(only[1], ctx);
+          if (b){ flush(); out += b; continue; }
+          const v = merges[only[1]];
+          if (v && /\n/.test(v) && depth < 2){ flush(); out += blocks(v, depth + 1); continue; }
+        }
+        if (/^\|/.test(t)){ flushP(); flushL(); table.push(t); continue; } else flushT();
+        if (!t){ flush(); continue; }
+        if (/^---+$/.test(t)){ flush(); out += '<hr>'; continue; }
+        const h = t.match(/^(#{1,3})\s+(.*)$/);
+        if (h){ flush(); const n = h[1].length; out += '<h'+n+' class="fd-h'+n+'">'+inline(h[2])+'</h'+n+'>'; continue; }
+        if (/^[-*]\s+/.test(t)){ flushP(); list.push(t.replace(/^[-*]\s+/,'')); continue; }
+        flushL(); para.push(t);
+      }
+      flush(); return out;
+    }
+
+    const c = ctx.company || {};
+    const head = '<div class="fd-head">'+(c.logo_url ? '<img src="'+esc(c.logo_url)+'" alt="'+esc(c.name)+'">' : '<b class="fd-co">'+esc(c.name)+'</b>')
+      + '<div class="fd-addr">'+esc(c.name||'')+'<br>'+esc([c.address_line,[c.city,c.state].filter(Boolean).join(', '),c.zip].filter(Boolean).join(', '))
+      + '<br>'+esc([c.phone,c.email].filter(Boolean).join(' · '))+(c.license_info||c.iicrc_firm ? '<br>'+esc([c.license_info, c.iicrc_firm ? 'IICRC '+c.iicrc_firm : ''].filter(Boolean).join(' · ')) : '')+'</div></div>';
+    let foot = '<div class="fd-sigs">';
+    if (d.company_signs){
+      foot += '<div class="fd-sig"><div class="fd-k">'+esc(c.name||'Contractor')+'</div>'
+        + (d.company_signed_at ? '<div class="fd-esig">'+esc(d.company_signer_name||'')+'</div><div class="fd-small">'+esc([d.company_signer_name, d.company_signer_title].filter(Boolean).join(', '))+' &middot; signed electronically '+fdate(d.company_signed_at)+'</div>'
+          : '<div class="fd-small fd-pending">Signed by the sender when this document is sent</div>') + '</div>';
+    }
+    if (sig.action === 'signed' && mode === 'final'){
+      foot += '<div class="fd-sig"><div class="fd-k">Customer</div>'+(sig.signature_png ? '<img src="'+esc(sig.signature_png)+'" alt="Signature">' : '')
+        + '<div class="fd-small">'+esc(sig.signer_name||'')+(sig.signer_email?' &middot; '+esc(sig.signer_email):'')+' &middot; '+new Date(sig.created_at).toLocaleString()+'</div></div>';
+    } else if (sig.action === 'declined' && mode === 'final'){
+      foot += '<div class="fd-sig"><div class="fd-k">Customer</div><div class="fd-small">Declined by '+esc(sig.signer_name||'customer')+' on '+fdate(sig.created_at)+(sig.reason?': '+esc(sig.reason):'')+'</div></div>';
+    } else if (mode !== 'sign'){
+      foot += '<div class="fd-sig"><div class="fd-k">Customer</div><div class="fd-small fd-pending">Customer signs online</div></div>';
+    }
+    foot += '</div>';
+    return '<div class="fd">'+head+blocks(d.body, 0)+foot+'</div>';
+  }
+
+  // Read the inputs back out of a rendered document
+  function collect(root, who){
+    const out = {};
+    root.querySelectorAll('[data-who="'+who+'"]').forEach(el => {
+      const k = el.dataset.key;
+      if (el.classList.contains('fd-rate')){ const r = el.querySelector('input:checked'); out[k] = r ? Number(r.value) : ''; }
+      else if (el.type === 'checkbox') out[k] = el.checked;
+      else out[k] = el.value;
+    });
+    return out;
+  }
+  function missing(root, who){
+    const miss = [];
+    root.querySelectorAll('[data-who="'+who+'"][data-req]').forEach(el => {
+      const empty = el.classList.contains('fd-rate') ? !el.querySelector('input:checked') : el.type === 'checkbox' ? !el.checked : !String(el.value||'').trim();
+      if (empty) miss.push(el.getAttribute('aria-label'));
+    });
+    return miss;
+  }
+
+  const css = '.fd{font-family:Arial,Helvetica,sans-serif;color:#14213d;line-height:1.5;font-size:14px}'
+    + '.fd-head{display:flex;justify-content:space-between;gap:16px;align-items:flex-start;border-bottom:2px solid #14213d;padding-bottom:10px;margin-bottom:14px}'
+    + '.fd-head img{max-height:64px;max-width:240px}.fd-co{font-size:20px}.fd-addr{text-align:right;font-size:11.5px;color:#4b5a70}'
+    + '.fd-h1{font-size:22px;margin:6px 0 10px}.fd-h2{font-size:15px;margin:18px 0 6px;padding:4px 8px;background:#eef3f8;border-radius:4px}.fd-h3{font-size:14px;margin:12px 0 4px}'
+    + '.fd p{margin:6px 0}.fd ul{margin:6px 0 6px 18px;padding:0}.fd hr{border:none;border-top:1px solid #cdd6e1;margin:14px 0}'
+    + '.fd-t{width:100%;border-collapse:collapse;margin:8px 0;font-size:12.5px}.fd-t th,.fd-t td{border:1px solid #d5dde7;padding:4px 6px;text-align:left;vertical-align:top}.fd-t th{background:#f3f6fa}'
+    + '.fd-val{border-bottom:1px solid #14213d;padding:0 4px;font-weight:600}.fd-pre{white-space:pre-wrap;display:inline-block}'
+    + '.fd-blank{display:inline-block;min-width:140px;border-bottom:1px solid #14213d}.fd-merge{font-weight:600}'
+    + '.fd-missing{color:#b42318;background:#fdecec;padding:0 3px;border-radius:3px}.fd-pending{color:#6b7385;font-style:italic}'
+    + '.fd-in{border:1px solid #9fb3c8;border-radius:5px;padding:3px 6px;font:inherit;background:#fffbe6;min-width:160px}.fd-num{width:120px;min-width:0}.fd-long{width:100%;display:block}'
+    + '.fd-ck{display:inline-block;margin-right:14px;white-space:nowrap}.fd-rate label{margin-right:6px;white-space:nowrap}'
+    + '.fd-ini{display:inline-block;min-width:54px;height:24px;border:1px solid #14213d;border-radius:3px;text-align:center;font-family:"Brush Script MT",cursive;font-size:18px;line-height:22px;vertical-align:middle;margin:0 4px}'
+    + '.fd-sigs{display:flex;gap:24px;flex-wrap:wrap;margin-top:24px;border-top:1px solid #cdd6e1;padding-top:12px}.fd-sig{flex:1;min-width:240px}'
+    + '.fd-sig img{max-width:300px;max-height:100px;display:block;border-bottom:1px solid #14213d}.fd-k{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:#6b7385}'
+    + '.fd-esig{font-family:"Brush Script MT",cursive;font-size:26px;border-bottom:1px solid #14213d;display:inline-block;min-width:220px}.fd-small{font-size:12px;color:#4b5a70}.fd-muted{color:#6b7385}'
+    + '@media print{.fd-in{border:none;border-bottom:1px solid #14213d;background:none}}';
+  if (!document.getElementById('fd-css')){ const s = document.createElement('style'); s.id = 'fd-css'; s.textContent = css; document.head.appendChild(s); }
+
+  window.FAFDocs = { render, fields, collect, missing, mergeMap, slug, LEAD_KEYS, fdate, money };
+})();
