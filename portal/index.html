@@ -476,17 +476,21 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
   // Each point shows a target drying curve from its first reading down to its dry standard over 3 days, and the real readings against it.
   const DRY_DEFAULTS = { 'Hardwood floor': 12, 'Drywall': 1, 'Framing / studs': 15, 'Wood subfloor': 15, 'Baseboard': 12, 'Cabinets': 12, 'Plaster': 1 };
   const dayMs = 86400000;
-  const targetAt = (S, D, N, d) => d >= N ? D : D + (S - D) * Math.pow(1 - d / N, 2);
+  // Target: % of the first reading on day 1, day 2, day 3 (default 100, 80, 75), never below the dry standard
+  const pctsOf = pt => (Array.isArray(pt.target_pcts) && pt.target_pcts.length ? pt.target_pcts : [100,80,75]).map(Number);
+  function pctAt(pcts, d){ if (d <= 0) return pcts[0]; const i = Math.floor(d); if (i >= pcts.length - 1) return pcts[pcts.length-1]; return pcts[i] + (pcts[i+1] - pcts[i]) * (d - i); }
+  const targetAt = (pt, S, d) => { const v = S * pctAt(pctsOf(pt), d) / 100; return pt.dry_standard == null ? v : Math.max(Number(pt.dry_standard), v); };
   function pointStatus(pt, rs){
     if (!rs.length) return ['No readings yet', 'muted'];
-    const last = rs[rs.length-1], D = pt.dry_standard;
+    const real = rs.filter(r=>!r.is_default); if (!real.length) return ['Default readings (not measured)', 'muted'];
+    const last = real[real.length-1], D = pt.dry_standard;
     if (D == null) return ['Set a dry standard', 'muted'];
     if (Number(last.reading) <= Number(D)) return ['Dry', 'ok'];
-    const S = Number(rs[0].reading), d = (new Date(last.taken_at) - new Date(rs[0].taken_at)) / dayMs, tgt = targetAt(S, Number(D), pt.target_days || 3, d);
+    const S = Number(rs[0].reading), d = (new Date(last.taken_at) - new Date(rs[0].taken_at)) / dayMs, tgt = targetAt(pt, S, d);
     return Number(last.reading) <= tgt * 1.1 + 0.05 ? ['On track', 'ok'] : ['Behind target', 'wet'];
   }
   function dryChart(pt, rs){
-    const D = pt.dry_standard == null ? null : Number(pt.dry_standard), N = pt.target_days || 3;
+    const D = pt.dry_standard == null ? null : Number(pt.dry_standard), N = Math.max(pctsOf(pt).length - 1, 1);
     const W = 320, H = 130, L = 30, R = 8, T = 8, B = 22;
     const t0 = rs.length ? new Date(rs[0].taken_at).getTime() : Date.now();
     const days = rs.map(r => (new Date(r.taken_at).getTime() - t0) / dayMs);
@@ -497,19 +501,22 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
     const x = d => L + (W - L - R) * d / maxD, y = v => T + (H - T - B) * (1 - v / maxY);
     let g = '<svg viewBox="0 0 '+W+' '+H+'" style="width:100%;max-width:520px;height:auto;display:block" role="img" aria-label="Drying chart for '+esc(pt.material)+'">';
     for (let i = 0; i <= 4; i++){ const v = maxY * i / 4; g += '<line x1="'+L+'" x2="'+(W-R)+'" y1="'+y(v)+'" y2="'+y(v)+'" stroke="#eef2f6"/><text x="'+(L-4)+'" y="'+(y(v)+3)+'" font-size="9" text-anchor="end" fill="#6b7385">'+(Math.round(v*10)/10)+'</text>'; }
-    for (let d = 0; d <= Math.floor(maxD); d++) g += '<text x="'+x(d)+'" y="'+(H-6)+'" font-size="9" text-anchor="middle" fill="#6b7385">Day '+d+'</text>';
+    for (let d = 0; d <= Math.floor(maxD); d++) g += '<text x="'+x(d)+'" y="'+(H-6)+'" font-size="9" text-anchor="middle" fill="#6b7385">Day '+(d+1)+'</text>';
     if (D != null) g += '<line x1="'+L+'" x2="'+(W-R)+'" y1="'+y(D)+'" y2="'+y(D)+'" stroke="#15803d" stroke-dasharray="4 3"/><text x="'+(W-R)+'" y="'+(y(D)-3)+'" font-size="9" text-anchor="end" fill="#15803d">Dry standard '+D+'</text>';
-    if (D != null && S != null && S > D){
-      let path = ''; for (let i = 0; i <= 30; i++){ const d = N * i / 30; path += (i ? 'L' : 'M') + x(d).toFixed(1) + ' ' + y(targetAt(S, D, N, d)).toFixed(1); }
-      path += 'L' + x(maxD).toFixed(1) + ' ' + y(D).toFixed(1);
+    if (S != null){
+      let path = ''; for (let i = 0; i <= 40; i++){ const d = maxD * i / 40; path += (i ? 'L' : 'M') + x(d).toFixed(1) + ' ' + y(targetAt(pt, S, d)).toFixed(1); }
       g += '<path d="'+path+'" fill="none" stroke="#9aa6b8" stroke-width="1.5" stroke-dasharray="5 4"/>';
+      pctsOf(pt).forEach((pc, i) => { g += '<circle cx="'+x(i).toFixed(1)+'" cy="'+y(targetAt(pt, S, i)).toFixed(1)+'" r="2.6" fill="#fff" stroke="#9aa6b8"><title>Day '+(i+1)+' target '+(Math.round(targetAt(pt, S, i)*10)/10)+'</title></circle>'; });
     }
     if (rs.length){
       g += '<polyline fill="none" stroke="#00264d" stroke-width="2" points="'+rs.map((r,i)=>x(days[i]).toFixed(1)+','+y(Number(r.reading)).toFixed(1)).join(' ')+'"/>';
-      rs.forEach((r,i) => { const dry = D != null && Number(r.reading) <= D; g += '<circle cx="'+x(days[i]).toFixed(1)+'" cy="'+y(Number(r.reading)).toFixed(1)+'" r="3.2" fill="'+(dry?'#15803d':'#00264d')+'"><title>'+r.reading+' on '+new Date(r.taken_at).toLocaleString()+'</title></circle>'; });
-    } else g += '<text x="'+((W+L)/2)+'" y="'+(H/2)+'" font-size="11" text-anchor="middle" fill="#6b7385">The target curve appears after the first reading</text>';
-    return g + '</svg><div class="small muted" style="margin-top:2px"><span style="color:#00264d;font-weight:700">&#9472;</span> Readings &nbsp; <span style="color:#9aa6b8">- - -</span> Target (' + N + ' days) &nbsp; <span style="color:#15803d">- - -</span> Dry standard</div>';
+      rs.forEach((r,i) => { const dry = D != null && Number(r.reading) <= D, c = dry ? '#15803d' : '#00264d'; g += '<circle cx="'+x(days[i]).toFixed(1)+'" cy="'+y(Number(r.reading)).toFixed(1)+'" r="3.2" fill="'+(r.is_default?'#fff':c)+'" stroke="'+c+'" stroke-width="1.5"><title>'+r.reading+(r.is_default?' (default, not measured)':'')+' on '+new Date(r.taken_at).toLocaleString()+'</title></circle>'; });
+    } else g += '<text x="'+((W+L)/2)+'" y="'+(H/2)+'" font-size="11" text-anchor="middle" fill="#6b7385">Targets fill in from the first reading</text>';
+    const pc = pctsOf(pt), tg = S == null ? pc.map((p,i)=>'Day '+(i+1)+' '+p+'%').join(' &rarr; ') + ' of the first reading'
+      : pc.map((p,i)=>'Day '+(i+1)+' <b>'+(Math.round(targetAt(pt, S, i)*10)/10)+'</b>').join(' &rarr; ');
+    return g + '</svg><div class="small muted" style="margin-top:2px"><span style="color:#00264d;font-weight:700">&#9472;</span> Readings &nbsp; <span style="color:#9aa6b8">- - -</span> Target &nbsp; <span style="color:#15803d">- - -</span> Dry standard'+(rs.some(r=>r.is_default)?' &nbsp; &#9675; Default (not measured)':'')+'</div><div class="small" style="margin-top:2px">Targets: '+tg+'</div>';
   }
+  const sameDay = (a, b) => new Date(a).toDateString() === new Date(b).toDateString();
   async function jobMoisture(l){
     try { await db.rpc('ensure_moisture_points', { lid: l.id }); } catch(_){}
     const [{ data: pts, error: pe }, { data: rows }, rooms] = await Promise.all([
@@ -528,28 +535,36 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
           + dryChart(p, rs)
           + '<div class="bar" style="margin:8px 0 0"><input class="mIn" data-p="'+p.id+'" type="number" step="0.1" inputmode="decimal" placeholder="New reading" style="width:130px">'
           + '<button class="link" data-edit="'+p.id+'">Edit point</button><button class="link" data-hist="'+p.id+'">Readings ('+rs.length+')</button><button class="link red" data-rm="'+p.id+'">Remove</button></div>'
-          + '<table class="mini hide" id="h'+p.id+'"><tbody>'+rs.slice().reverse().map(r=>'<tr><td class="small">'+new Date(r.taken_at).toLocaleString([], {month:'numeric',day:'numeric',hour:'numeric',minute:'2-digit'})+'</td><td class="'+(p.dry_standard!=null&&Number(r.reading)<=Number(p.dry_standard)?'ok':'wet')+'">'+r.reading+'</td><td class="small">'+esc(r.taken_by||'')+'</td><td><button class="link red" data-del="'+r.id+'">&times;</button></td></tr>').join('')+'</tbody></table></div>'; }).join('')
+          + '<table class="mini hide" id="h'+p.id+'"><tbody>'+rs.slice().reverse().map(r=>'<tr><td class="small">'+new Date(r.taken_at).toLocaleString([], {month:'numeric',day:'numeric',hour:'numeric',minute:'2-digit'})+'</td><td class="'+(r.is_default?'muted':(p.dry_standard!=null&&Number(r.reading)<=Number(p.dry_standard)?'ok':'wet'))+'">'+r.reading+(r.is_default?' <span class="tag">Default</span>':'')+'</td><td class="small">'+esc(r.is_default?'not measured':(r.taken_by||''))+'</td><td><button class="link" data-medit="'+r.id+'">Edit</button><button class="link red" data-del="'+r.id+'">&times;</button></td></tr>').join('')+'</tbody></table></div>'; }).join('')
       + '<details class="mp"><summary><b>+ Add a moisture point</b></summary><div class="form3">'+roomInput('mRoom', rooms)+'<input id="mLoc" placeholder="Location (N wall 12 in up)">'
-      + '<select id="mMat">'+mats.map(m=>'<option>'+esc(m)+'</option>').join('')+'</select><input id="mDry" type="number" step="0.1" placeholder="Dry standard"><input id="mMeter" placeholder="Meter / scale"><input id="mDays" type="number" min="1" value="3" placeholder="Target days"></div>'
+      + '<select id="mMat">'+mats.map(m=>'<option>'+esc(m)+'</option>').join('')+'</select><input id="mDry" type="number" step="0.1" placeholder="Dry standard"><input id="mMeter" placeholder="Meter / scale"><input id="mPcts" value="100, 80, 75" title="Target % of the first reading for day 1, 2, 3" placeholder="Targets %: 100, 80, 75"></div>'
       + '<div class="bar" style="margin-top:6px"><button class="act" id="mAddPt">Add point</button></div><p class="small muted">Tip: take a reading of the same material in an unaffected room and use it as the dry standard.</p></details>';
     const fillDry = () => { const v = DRY_DEFAULTS[$('#mMat').value]; $('#mDry').value = v ?? ''; }; $('#mMat').onchange = fillDry; fillDry();
     $('#mAddPt').onclick = async () => {
       const { error } = await db.from('moisture_points').insert({ lead_id: l.id, room: $('#mRoom').value.trim() || null, location: $('#mLoc').value.trim() || null, material: $('#mMat').value,
-        dry_standard: $('#mDry').value === '' ? null : Number($('#mDry').value), meter: $('#mMeter').value.trim() || null, target_days: Number($('#mDays').value || 3), created_by: me });
+        dry_standard: $('#mDry').value === '' ? null : Number($('#mDry').value), meter: $('#mMeter').value.trim() || null, target_pcts: (v => v.length >= 2 ? v : [100,80,75])($('#mPcts').value.split(/[ ,]+/).map(Number).filter(n => n > 0 && n <= 200)), created_by: me });
       if (error) return flash(error.message, false); jobMoisture(l); };
     $('#mSaveAll').onclick = async () => {
       const when = new Date($('#mWhen').value).toISOString();
-      const ins = [...document.querySelectorAll('.mIn')].filter(i => i.value !== '').map(i => { const p = pts.find(x=>x.id===i.dataset.p);
-        return { lead_id: l.id, point_id: p.id, room: p.room, location: p.location, material: p.material, dry_standard: p.dry_standard, meter: p.meter, reading: Number(i.value), taken_at: when, taken_by: me }; });
-      if (!ins.length) return flash('Type at least one reading.', false);
-      const { error } = await db.from('moisture_readings').insert(ins); if (error) return flash(error.message, false);
-      flash(ins.length + ' reading' + (ins.length===1?'':'s') + ' saved.', true); jobMoisture(l); };
+      const ins = [], ups = [];
+      [...document.querySelectorAll('.mIn')].filter(i => i.value !== '').forEach(i => { const p = pts.find(x=>x.id===i.dataset.p);
+        const def = (byPt[p.id]||[]).find(r => r.is_default && sameDay(r.taken_at, when));
+        if (def) ups.push({ id: def.id, reading: Number(i.value), taken_at: when, taken_by: me, is_default: false });
+        else ins.push({ lead_id: l.id, point_id: p.id, room: p.room, location: p.location, material: p.material, dry_standard: p.dry_standard, meter: p.meter, reading: Number(i.value), taken_at: when, taken_by: me }); });
+      if (!ins.length && !ups.length) return flash('Type at least one reading.', false);
+      if (ins.length){ const { error } = await db.from('moisture_readings').insert(ins); if (error) return flash(error.message, false); }
+      for (const u of ups){ const { error } = await db.from('moisture_readings').update({ reading: u.reading, taken_at: u.taken_at, taken_by: u.taken_by, is_default: false }).eq('id', u.id); if (error) return flash(error.message, false); }
+      flash((ins.length + ups.length) + ' reading' + ((ins.length + ups.length)===1?'':'s') + ' saved' + (ups.length ? ' (replacing today\'s default)' : '') + '.', true); jobMoisture(l); };
+    $('#jobBody').querySelectorAll('[data-medit]').forEach(b => b.onclick = async () => { const r = (rows||[]).find(x=>x.id===b.dataset.medit);
+      const v = prompt('Actual reading' + (r.is_default ? ' (replaces the default)' : ''), r.is_default ? '' : r.reading); if (v === null || v.trim() === '' || isNaN(Number(v))) return;
+      const { error } = await db.from('moisture_readings').update({ reading: Number(v), is_default: false, taken_by: me }).eq('id', r.id); if (error) return flash(error.message, false); jobMoisture(l); });
     document.querySelectorAll('.mIn').forEach(i => i.addEventListener('keydown', e => { if (e.key === 'Enter') $('#mSaveAll').click(); }));
     $('#jobBody').querySelectorAll('[data-hist]').forEach(b => b.onclick = () => $('#h'+b.dataset.hist).classList.toggle('hide'));
     $('#jobBody').querySelectorAll('[data-edit]').forEach(b => b.onclick = async () => { const p = pts.find(x=>x.id===b.dataset.edit);
       const room = prompt('Room', p.room || ''); if (room === null) return; const loc = prompt('Location on the wall or floor', p.location || ''); if (loc === null) return;
-      const ds = prompt('Dry standard', p.dry_standard ?? ''); if (ds === null) return; const days = prompt('Target days to dry', p.target_days || 3); if (days === null) return;
-      const { error } = await db.from('moisture_points').update({ room: room.trim() || null, location: loc.trim() || null, dry_standard: ds === '' ? null : Number(ds), target_days: Math.max(1, Number(days) || 3) }).eq('id', p.id);
+      const ds = prompt('Dry standard', p.dry_standard ?? ''); if (ds === null) return; const tp = prompt('Targets: % of the first reading for day 1, day 2, day 3 (and more days if you like)', pctsOf(p).join(', ')); if (tp === null) return;
+      const pcts = tp.split(/[ ,]+/).map(Number).filter(n => n > 0 && n <= 200);
+      const { error } = await db.from('moisture_points').update({ room: room.trim() || null, location: loc.trim() || null, dry_standard: ds === '' ? null : Number(ds), target_pcts: pcts.length >= 2 ? pcts : [100,80,75] }).eq('id', p.id);
       if (error) return flash(error.message, false); jobMoisture(l); });
     $('#jobBody').querySelectorAll('[data-rm]').forEach(b => b.onclick = async () => { if (!confirm('Remove this moisture point? Its readings stay in the job history.')) return;
       const { error } = await db.from('moisture_points').update({ archived: true }).eq('id', b.dataset.rm); if (error) return flash(error.message, false); jobMoisture(l); });
@@ -558,16 +573,74 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
   }
 
   // ---- Atmosphere ----
+  // Default locations every visit, a GPP chart over the days, and an affected-area target of 100%, 80%, 75% of its first GPP
+  // (never below the unaffected area, which is the goal).
+  const ATMO_LOCS = ['Outside', 'Unaffected area', 'Affected area', 'Dehu exhaust'];
+  const ATMO_COL = { 'Outside': '#94a3b8', 'Unaffected area': '#15803d', 'Affected area': '#00264d', 'Dehu exhaust': '#1fb5d6' };
+  const ATMO_PCTS = [100, 80, 75];
+  function atmoChart(rows){
+    const asc = rows.slice().sort((x,y)=>new Date(x.taken_at)-new Date(y.taken_at)).filter(r=>r.gpp!=null);
+    if (!asc.length) return '<div class="small muted" style="margin:8px 0">The GPP chart and affected-area targets fill in from the first readings. Targets: day 1 100%, day 2 80%, day 3 75% of the first affected-area GPP.</div>';
+    const t0 = new Date(asc[0].taken_at).getTime(), dd = r => (new Date(r.taken_at).getTime() - t0) / dayMs;
+    const W = 320, H = 150, L = 30, R = 8, T = 8, B = 22;
+    const aff = asc.filter(r=>r.location==='Affected area'), unaff = asc.filter(r=>r.location==='Unaffected area');
+    const goal = unaff.length ? Number(unaff[unaff.length-1].gpp) : null, S = aff.length ? Number(aff[0].gpp) : null, a0 = aff.length ? dd(aff[0]) : 0;
+    const tgt = d => { const v = S * pctAt(ATMO_PCTS, d - a0) / 100; return goal == null ? v : Math.max(goal, v); };
+    const maxD = Math.max(2, ...asc.map(dd)) + 0.3, maxY = Math.max(10, ...asc.map(r=>Number(r.gpp))) * 1.15;
+    const x = d => L + (W - L - R) * d / maxD, y = v => T + (H - T - B) * (1 - v / maxY);
+    let g = '<svg viewBox="0 0 '+W+' '+H+'" style="width:100%;max-width:560px;height:auto;display:block" role="img" aria-label="GPP chart">';
+    for (let i = 0; i <= 4; i++){ const v = maxY * i / 4; g += '<line x1="'+L+'" x2="'+(W-R)+'" y1="'+y(v)+'" y2="'+y(v)+'" stroke="#eef2f6"/><text x="'+(L-4)+'" y="'+(y(v)+3)+'" font-size="9" text-anchor="end" fill="#6b7385">'+Math.round(v)+'</text>'; }
+    for (let d = 0; d <= Math.floor(maxD); d++) g += '<text x="'+x(d)+'" y="'+(H-6)+'" font-size="9" text-anchor="middle" fill="#6b7385">Day '+(d+1)+'</text>';
+    if (S != null){ let p = ''; for (let i = 0; i <= 40; i++){ const d = a0 + (maxD - a0) * i / 40; p += (i ? 'L' : 'M') + x(d).toFixed(1) + ' ' + y(tgt(d)).toFixed(1); }
+      g += '<path d="'+p+'" fill="none" stroke="#9aa6b8" stroke-width="1.5" stroke-dasharray="5 4"/>'; }
+    const locs = [...new Set(asc.map(r=>r.location))];
+    locs.forEach(loc => { const rs = asc.filter(r=>r.location===loc), c = ATMO_COL[loc] || '#b45309';
+      g += '<polyline fill="none" stroke="'+c+'" stroke-width="2" points="'+rs.map(r=>x(dd(r)).toFixed(1)+','+y(Number(r.gpp)).toFixed(1)).join(' ')+'"/>';
+      rs.forEach(r => g += '<circle cx="'+x(dd(r)).toFixed(1)+'" cy="'+y(Number(r.gpp)).toFixed(1)+'" r="3" fill="'+(r.is_default?'#fff':c)+'" stroke="'+c+'" stroke-width="1.5"><title>'+esc(loc)+': '+r.gpp+' GPP'+(r.is_default?' (default, not measured)':'')+'</title></circle>'); });
+    // Grain depression per day: affected-area GPP minus dehu exhaust GPP (higher = dehumidifiers pulling more water)
+    const dex = asc.filter(r=>r.location==='Dehu exhaust'), gd = [];
+    aff.forEach(a => { const e = dex.find(r => Math.round(dd(r)) === Math.round(dd(a))); if (e) gd.push([Math.round(dd(a))+1, Math.round((Number(a.gpp) - Number(e.gpp))*10)/10]); });
+    const last = aff[aff.length-1], status = !last ? '' : (Number(last.gpp) <= tgt(dd(last)) * 1.05 + 0.5 ? '<span class="ok">On track</span>' : '<span class="wet">Behind target</span>');
+    return g + '</svg><div class="small muted">' + locs.map(l => '<span style="color:'+(ATMO_COL[l]||'#b45309')+';font-weight:700">&#9472;</span> '+esc(l)).join(' &nbsp; ') + ' &nbsp; <span style="color:#9aa6b8">- - -</span> Affected target</div>'
+      + (S != null ? '<div class="small" style="margin-top:2px">Affected-area targets: ' + ATMO_PCTS.map((p,i)=>'Day '+(i+1)+' <b>'+Math.round(tgt(a0+i))+'</b>').join(' &rarr; ') + ' GPP' + (goal!=null?' (goal: unaffected '+goal+')':'') + (status?' &middot; '+status:'') + '</div>' : '')
+      + (gd.length ? '<div class="small" style="margin-top:2px">Grain depression (affected minus dehu exhaust): ' + gd.map(([d,v])=>'Day '+d+' <b>'+v+'</b>').join(' &rarr; ') + ' GPP</div>' : '')
+      + (asc.some(r=>r.is_default) ? '<div class="small muted">&#9675; Default readings (not measured). Saving a real reading for that day replaces them, and only real readings print on reports.</div>' : '');
+  }
   async function jobAtmo(l){
+    try { await db.rpc('ensure_atmo_defaults', { lid: l.id }); } catch(_){}
     const { data: rows } = await db.from('atmospheric_readings').select('*').eq('lead_id', l.id).order('taken_at', { ascending:false });
     $('#jobBody').className = '';
-    $('#jobBody').innerHTML = '<div class="form3"><input id="aLoc" list="aLocL" placeholder="Location"><datalist id="aLocL"><option value="Outside"><option value="Unaffected area"><option value="Affected area"><option value="Dehu exhaust"><option value="HVAC"></datalist>'
-      + '<input id="aTemp" type="number" step="0.1" placeholder="Temp &deg;F"><input id="aRh" type="number" step="0.1" min="0" max="100" placeholder="RH %">'
-      + '<div id="aCalc" class="small muted" style="grid-column:1/3;align-self:center">GPP and dew point calculate as you type</div><input id="aWhen" type="datetime-local" value="'+nowLocal()+'"></div>'
-      + '<div class="bar" style="margin-top:6px"><span style="margin-left:auto"></span><button class="act" id="aAddR">Add reading</button></div>'
+    $('#jobBody').innerHTML = '<div class="bar"><b>Today\'s readings</b><span style="margin-left:auto" class="small muted">Reading time</span><input id="aWhen" type="datetime-local" value="'+nowLocal()+'"><button class="act" id="aSaveAll">Save readings</button></div>'
+      + '<table class="mini"><thead><tr><th>Location</th><th>&deg;F</th><th>RH %</th><th>GPP</th><th>Dew pt</th></tr></thead><tbody>'
+      + ATMO_LOCS.map((loc,i) => '<tr data-loc="'+esc(loc)+'"><td><span style="color:'+ATMO_COL[loc]+';font-weight:700">&#9679;</span> '+esc(loc)+'</td><td><input class="aT" type="number" step="0.1" inputmode="decimal" style="width:78px"></td><td><input class="aH" type="number" step="0.1" min="0" max="100" inputmode="decimal" style="width:78px"></td><td class="aG"><b></b></td><td class="aD"></td></tr>').join('')
+      + '</tbody></table>'
+      + atmoChart(rows||[])
+      + '<details class="mp"><summary><b>+ Reading at another location</b> <span class="small muted">(HVAC, crawlspace, second room)</span></summary><div class="form3"><input id="aLoc" list="aLocL" placeholder="Location"><datalist id="aLocL"><option value="HVAC"><option value="Crawlspace"><option value="Attic"><option value="Affected area 2"></datalist>'
+      + '<input id="aTemp" type="number" step="0.1" placeholder="Temp &deg;F"><input id="aRh" type="number" step="0.1" min="0" max="100" placeholder="RH %"></div>'
+      + '<div class="bar" style="margin-top:6px"><span id="aCalc" class="small muted">GPP and dew point calculate as you type</span><span style="margin-left:auto"></span><button class="act" id="aAddR">Add reading</button></div></details>'
       + '<table class="mini"><thead><tr><th>When</th><th>Location</th><th>&deg;F</th><th>RH</th><th>GPP</th><th>Dew pt</th><th></th></tr></thead><tbody>'
-      + ((rows||[]).map(r => '<tr><td class="small">'+new Date(r.taken_at).toLocaleString([], {month:'numeric',day:'numeric',hour:'numeric',minute:'2-digit'})+'</td><td>'+esc(r.location)+'</td><td>'+r.temp_f+'</td><td>'+r.rh+'%</td><td><b>'+(r.gpp??'')+'</b></td><td>'+(r.dew_point_f??'')+'</td><td><button class="link red" data-del="'+r.id+'">&times;</button></td></tr>').join('') || '<tr><td colspan="7" class="muted">No readings yet.</td></tr>')
+      + ((rows||[]).map(r => '<tr'+(r.is_default?' class="muted"':'')+'><td class="small">'+new Date(r.taken_at).toLocaleString([], {month:'numeric',day:'numeric',hour:'numeric',minute:'2-digit'})+'</td><td>'+esc(r.location)+(r.is_default?' <span class="tag">Default</span>':'')+'</td><td>'+r.temp_f+'</td><td>'+r.rh+'%</td><td><b>'+(r.gpp??'')+'</b></td><td>'+(r.dew_point_f??'')+'</td><td><button class="link" data-aedit="'+r.id+'">Edit</button><button class="link red" data-del="'+r.id+'">&times;</button></td></tr>').join('') || '<tr><td colspan="7" class="muted">No readings yet.</td></tr>')
       + '</tbody></table><p class="muted small">GPP = grains of moisture per pound of dry air. Drying is working when the affected area GPP drops toward the unaffected area and the dehu exhaust is well below the affected area.</p>';
+    document.querySelectorAll('tr[data-loc]').forEach(tr => { const upd = () => { const t = tr.querySelector('.aT').value, h = tr.querySelector('.aH').value;
+      if (t !== '' && h !== ''){ const p = psy(Number(t), Number(h)); tr.querySelector('.aG b').textContent = p.gpp; tr.querySelector('.aD').textContent = p.dew + '°'; } else { tr.querySelector('.aG b').textContent = ''; tr.querySelector('.aD').textContent = ''; } };
+      tr.querySelectorAll('input').forEach(i => i.oninput = upd); });
+    $('#aSaveAll').onclick = async () => {
+      const when = new Date($('#aWhen').value).toISOString(), ins = [];
+      const ups = [];
+      document.querySelectorAll('tr[data-loc]').forEach(tr => { const t = tr.querySelector('.aT').value, h = tr.querySelector('.aH').value;
+        if (t !== '' && h !== ''){ const p = psy(Number(t), Number(h)), rec = { temp_f: Number(t), rh: Number(h), gpp: p.gpp, dew_point_f: p.dew, taken_at: when, taken_by: me, is_default: false };
+          const def = (rows||[]).find(r => r.is_default && r.location === tr.dataset.loc && sameDay(r.taken_at, when));
+          if (def) ups.push([def.id, rec]); else ins.push(Object.assign({ lead_id: l.id, location: tr.dataset.loc }, rec)); } });
+      if (!ins.length && !ups.length) return flash('Enter temperature and RH for at least one location.', false);
+      if (ins.length){ const { error } = await db.from('atmospheric_readings').insert(ins); if (error) return flash(error.message, false); }
+      for (const [id, rec] of ups){ const { error } = await db.from('atmospheric_readings').update(rec).eq('id', id); if (error) return flash(error.message, false); }
+      flash((ins.length + ups.length) + ' reading' + ((ins.length + ups.length)===1?'':'s') + ' saved' + (ups.length ? ' (replacing today\'s defaults)' : '') + '.', true); jobAtmo(l); };
+    $('#jobBody').querySelectorAll('[data-aedit]').forEach(b => b.onclick = async () => { const r = (rows||[]).find(x=>x.id===b.dataset.aedit);
+      const t = prompt('Temperature °F', r.is_default ? '' : r.temp_f); if (t === null || t.trim() === '' || isNaN(Number(t))) return;
+      const h = prompt('Relative humidity %', r.is_default ? '' : r.rh); if (h === null || h.trim() === '' || isNaN(Number(h))) return;
+      const p = psy(Number(t), Number(h));
+      const { error } = await db.from('atmospheric_readings').update({ temp_f: Number(t), rh: Number(h), gpp: p.gpp, dew_point_f: p.dew, is_default: false, taken_by: me }).eq('id', r.id);
+      if (error) return flash(error.message, false); jobAtmo(l); });
     const calc = () => { const t = Number($('#aTemp').value), h = Number($('#aRh').value);
       $('#aCalc').innerHTML = $('#aTemp').value && $('#aRh').value ? (p => 'GPP <b>'+p.gpp+'</b> &middot; dew point <b>'+p.dew+'&deg;F</b>')(psy(t,h)) : 'GPP and dew point calculate as you type'; };
     $('#aTemp').oninput = calc; $('#aRh').oninput = calc;
