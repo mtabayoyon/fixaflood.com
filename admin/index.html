@@ -1,0 +1,418 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>FixAFlood Admin</title>
+<link rel="icon" href="/assets/favicon.ico" sizes="any">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{--navy:#00264d;--aqua:#1fb5d6;--aqua-d:#0e8fae;--red:#d00519;--ink:#14213d;--muted:#5b6b82;--line:#dfe6ee;--soft:#f3f7fb;--green:#15803d}
+*{box-sizing:border-box}
+body{margin:0;font-family:Inter,system-ui,sans-serif;color:var(--ink);background:var(--soft);font-size:14px}
+header{background:var(--navy);color:#fff;padding:12px 20px;display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+header img{height:28px}header .who{margin-left:auto;font-size:13px;color:#cfe3f3}
+header button{background:transparent;border:1px solid #6d8fb3;color:#fff;border-radius:8px;padding:5px 10px;cursor:pointer}
+main{max-width:1400px;margin:0 auto;padding:20px}
+.tabs{display:flex;gap:6px;margin-bottom:16px}
+.tabs button{border:1px solid var(--line);background:#fff;padding:8px 16px;border-radius:8px;font-weight:600;cursor:pointer;color:var(--navy)}
+.tabs button.on{background:var(--navy);color:#fff;border-color:var(--navy)}
+.card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:18px;margin-bottom:16px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:16px}
+.stat{background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px}
+.stat b{display:block;font-size:22px;color:var(--navy)}.stat span{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.04em}
+.bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+input,select,textarea{font:inherit;border:1px solid var(--line);border-radius:7px;padding:6px 8px;background:#fff}
+input.num{width:84px;text-align:right}
+button.act{background:var(--navy);color:#fff;border:0;border-radius:8px;padding:8px 14px;font-weight:600;cursor:pointer}
+button.act.alt{background:#fff;color:var(--navy);border:1px solid var(--navy)}
+button.act:disabled{opacity:.4;cursor:default}
+table{width:100%;border-collapse:collapse;background:#fff}
+th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle}
+th{position:sticky;top:0;background:#f8fafc;font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);cursor:pointer;white-space:nowrap}
+tr.dirty td{background:#fff8e6}
+.scroll{max-height:68vh;overflow:auto;border:1px solid var(--line);border-radius:10px}
+.badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:600}
+.s-available{background:#e6f6ea;color:var(--green)}.s-sold{background:#e6effa;color:var(--navy)}.s-house{background:#eef0f3;color:#475569}.s-reserved{background:#fff3e0;color:#b45309}.s-paused{background:#fdecec;color:var(--red)}
+.msg{padding:10px 14px;border-radius:8px;margin-bottom:12px;display:none}.msg.ok{display:block;background:#e6f6ea;color:var(--green)}.msg.err{display:block;background:#fdecec;color:var(--red)}
+.login{max-width:420px;margin:80px auto}.login h1{color:var(--navy);font-size:22px}
+.muted{color:var(--muted)}.small{font-size:12px}button.link{background:none;border:0;color:var(--aqua-d);cursor:pointer;font-weight:600;padding:2px 4px}button.link.red{color:var(--red)}.stars{color:#f59e0b;white-space:nowrap}.hide{display:none!important}
+</style>
+</head>
+<body>
+<header><img src="/assets/fixaflood-logo-white.png" alt="FixAFlood"><strong>Admin</strong><span class="who" id="who"></span><button id="logout" class="hide">Sign out</button></header>
+
+<div id="loginView" class="card login hide">
+  <h1>Admin sign-in</h1>
+  <p class="muted">Enter your admin email. We'll send you a sign-in link.</p>
+  <div class="bar"><input id="email" type="email" placeholder="you@fixaflood.com" style="flex:1"><button class="act" id="sendLink">Send link</button></div>
+  <div id="loginMsg" class="msg"></div>
+</div>
+
+<div id="denyView" class="card login hide"><h1>No admin access</h1><p class="muted">This account isn't on the FixAFlood team. Ask an owner to add your email on the Team tab.</p></div>
+
+<main id="app" class="hide">
+  <div id="msg" class="msg"></div>
+  <div class="tabs"><button data-tab="terr" class="on">Territories</button><button data-tab="plans">Pricing plans</button><button data-tab="cos">Companies</button><button data-tab="revs">Reviews</button><button data-tab="team" class="owner-only">Team</button></div>
+  <div id="roNote" class="msg" style="display:none;background:#eef4fb;color:#0a3566"></div>
+
+  <section id="tab-terr">
+    <div class="stats" id="stats"></div>
+    <div class="card">
+      <div class="bar">
+        <input id="q" placeholder="Search city or state" style="min-width:200px">
+        <select id="fState"><option value="">All states</option></select>
+        <select id="fStatus"><option value="">All statuses</option></select>
+        <select id="fTier"><option value="">All tiers</option></select>
+        <span class="muted" id="count"></span>
+        <span style="margin-left:auto"></span>
+        <button class="act" id="saveAll" disabled>Save changes</button>
+      </div>
+      <div class="bar">
+        <span class="muted">Set monthly price for every territory shown:</span>
+        <input id="bulkPrice" class="num" type="number" min="0" step="1" placeholder="199">
+        <button class="act alt" id="applyBulk">Apply to shown</button>
+        <span class="muted small">(then Save changes)</span>
+      </div>
+      <div class="scroll"><table>
+        <thead><tr>
+          <th data-k="city">City</th><th data-k="state">State</th><th data-k="tier">Tier</th><th data-k="status">Status</th>
+          <th data-k="price_monthly">$/month</th><th data-k="price_annual">$/year</th><th>Exclusive company</th><th>Notes</th>
+        </tr></thead>
+        <tbody id="rows"></tbody>
+      </table></div>
+    </div>
+    <div class="card">
+      <strong>Add a territory</strong>
+      <div class="bar" style="margin-top:10px">
+        <input id="nCity" placeholder="City"><input id="nSt" placeholder="ST" maxlength="2" style="width:60px">
+        <input id="nStateName" placeholder="State name"><select id="nTier"><option>A</option><option>B</option><option selected>C</option><option>D</option><option>E</option></select>
+        <input id="nPrice" class="num" type="number" placeholder="199"><button class="act" id="addTerr">Add</button>
+      </div>
+    </div>
+  </section>
+
+  <section id="tab-plans" class="hide">
+    <div class="card">
+      <div class="bar"><strong>Listing plans and default prices</strong><span style="margin-left:auto"></span><button class="act" id="savePlans">Save plans</button></div>
+      <table><thead><tr><th>Key</th><th>Name</th><th>$/month</th><th>$/year</th><th>Description</th><th>Active</th></tr></thead><tbody id="planRows"></tbody></table>
+      <p class="muted small">Each territory keeps its own price on the Territories tab. The Exclusive plan price is the default for new territories.</p>
+    </div>
+  </section>
+
+  <section id="tab-cos" class="hide">
+    <div class="card">
+      <div class="bar">
+        <input id="cq" placeholder="Search company, email or phone" style="min-width:240px">
+        <select id="cTier"><option value="">All tiers</option><option>free</option><option>basic</option><option>exclusive</option></select>
+        <select id="cVer"><option value="">Verified or not</option><option value="1">Verified</option><option value="0">Not verified</option></select>
+        <span class="muted" id="cCount"></span><span style="margin-left:auto"></span>
+        <button class="act" id="saveCos" disabled>Save changes</button>
+      </div>
+      <div class="scroll"><table>
+        <thead><tr><th>Company</th><th>Territory</th><th>Email</th><th>Phone</th><th>Tier</th><th>Claimed</th><th>Verified</th><th>Has login</th><th>Added</th></tr></thead>
+        <tbody id="coRows"></tbody>
+      </table></div>
+    </div>
+    <div class="card">
+      <strong>Add a company</strong>
+      <div class="bar" style="margin-top:10px">
+        <input id="ncName" placeholder="Company name"><input id="ncEmail" placeholder="Email"><input id="ncPhone" placeholder="Phone">
+        <select id="ncTerr"></select>
+        <select id="ncTier"><option>free</option><option>basic</option><option>exclusive</option></select>
+        <button class="act" id="addCo">Add</button>
+      </div>
+    </div>
+  </section>
+
+  <section id="tab-revs" class="hide">
+    <div class="card">
+      <div class="bar">
+        <select id="rFilter"><option value="flagged">Flagged</option><option value="published">Published</option><option value="removed">Removed</option><option value="">All reviews</option></select>
+        <span class="muted" id="rCount"></span>
+      </div>
+      <div class="scroll"><table>
+        <thead><tr><th>Date</th><th>Company</th><th>Rating</th><th>Review</th><th>Company reply</th><th>Status</th><th></th></tr></thead>
+        <tbody id="revRows"></tbody>
+      </table></div>
+      <p class="muted small">Removing a review hides it from the site. Use it for spam, abuse or fakes, not for honest negative reviews.</p>
+    </div>
+  </section>
+
+  <section id="tab-team" class="hide">
+    <div class="card">
+      <strong>Team members</strong>
+      <table style="margin-top:10px"><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Added</th><th></th></tr></thead><tbody id="teamRows"></tbody></table>
+      <div class="bar" style="margin-top:14px">
+        <input id="ntName" placeholder="Name"><input id="ntEmail" type="email" placeholder="Email" style="min-width:220px">
+        <select id="ntRole"><option value="manager">manager</option><option value="admin">admin</option><option value="owner">owner</option></select>
+        <button class="act" id="addTeam">Add team member</button>
+      </div>
+      <p class="muted small"><b>Owner:</b> everything, including this team list. <b>Admin:</b> territories, pricing, companies and reviews. <b>Manager:</b> companies and reviews; sees territories and pricing but can't change them. New members sign in at fixaflood.com/admin with the email you add here.</p>
+    </div>
+  </section>
+</main>
+
+<script src="/assets/config.js"></script>
+<script src="/assets/db.js"></script>
+<script>
+(async function(){
+  const $ = s => document.querySelector(s);
+  const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const money = n => '$' + Math.round(Number(n)||0).toLocaleString();
+  const STATUSES = ['available','reserved','sold','house','paused'];
+  let started = false, role = null, canEditPricing = false, cos = [], revs = [], team = [], coDirty = new Set(), db, terr = [], companies = [], plans = [], dirty = new Set(), sortK = 'state', sortDir = 1;
+
+  function flash(el, text, ok){ el.textContent = text; el.className = 'msg ' + (ok ? 'ok' : 'err'); if (ok) setTimeout(()=>{ el.className='msg'; }, 4000); }
+
+  try { db = await window.fafDb(); } catch(e){ document.body.innerHTML = '<p style="padding:20px">'+esc(e.message)+'</p>'; return; }
+
+  async function start(){
+    const { data: { session } } = await db.auth.getSession();
+    if (!session){ $('#loginView').classList.remove('hide'); return; }
+    if (started) return; started = true; $('#loginView').classList.add('hide');
+    $('#who').textContent = session.user.email; $('#logout').classList.remove('hide');
+    const { data: r } = await db.rpc('staff_role');
+    if (!r){ $('#denyView').classList.remove('hide'); return; }
+    role = r; canEditPricing = role === 'owner' || role === 'admin';
+    $('#who').textContent = session.user.email + ' (' + role + ')';
+    if (role !== 'owner') document.querySelectorAll('.owner-only').forEach(el => el.classList.add('hide'));
+    if (!canEditPricing){
+      ['#saveAll','#applyBulk','#bulkPrice','#addTerr','#savePlans'].forEach(sel => $(sel).classList.add('hide'));
+      $('#addTerr').closest('.card').classList.add('hide');
+      const n = $('#roNote'); n.textContent = 'You\'re signed in as a manager: territories and pricing are view-only. You can manage companies and reviews.'; n.style.display = 'block';
+    }
+    $('#app').classList.remove('hide');
+    await loadAll();
+  }
+
+  $('#sendLink').onclick = async () => {
+    const email = $('#email').value.trim(); if (!email) return;
+    const { error } = await db.auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin + '/admin/', shouldCreateUser: true } });
+    flash($('#loginMsg'), error ? error.message : 'Check your email for the sign-in link.', !error);
+  };
+  $('#logout').onclick = async () => { await db.auth.signOut(); location.reload(); };
+  db.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_IN') start(); });
+
+  document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
+    document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x === b));
+    ['terr','plans','cos','revs','team'].forEach(t => $('#tab-'+t).classList.toggle('hide', b.dataset.tab !== t));
+    if (b.dataset.tab === 'revs') loadReviews();
+    if (b.dataset.tab === 'team') loadTeam();
+  });
+
+  async function loadAll(){
+    const [t, c, p] = await Promise.all([
+      db.from('territories').select('*').order('state').order('city'),
+      db.from('companies').select('*').order('name'),
+      db.from('plans').select('*').order('sort')
+    ]);
+    if (t.error) return flash($('#msg'), t.error.message, false);
+    terr = t.data; companies = c.data || []; cos = companies.map(x => ({...x})); plans = p.data || []; dirty.clear(); coDirty.clear();
+    fillFilters(); render(); renderPlans(); renderCos();
+    $('#ncTerr').innerHTML = '<option value="">No territory</option>' + terr.map(r=>'<option value="'+r.id+'">'+esc(r.city)+', '+esc(r.state)+'</option>').join('');
+  }
+
+  function fillFilters(){
+    const opts = (sel, vals, label) => { const cur = sel.value; sel.innerHTML = '<option value="">'+label+'</option>' + vals.map(v=>'<option>'+esc(v)+'</option>').join(''); sel.value = cur; };
+    opts($('#fState'), [...new Set(terr.map(r=>r.state))].sort(), 'All states');
+    opts($('#fStatus'), STATUSES, 'All statuses');
+    opts($('#fTier'), [...new Set(terr.map(r=>r.tier).filter(Boolean))].sort(), 'All tiers');
+  }
+
+  function shown(){
+    const q = $('#q').value.toLowerCase(), st = $('#fState').value, ss = $('#fStatus').value, ti = $('#fTier').value;
+    return terr.filter(r => (!q || (r.city+' '+r.state+' '+(r.state_name||'')).toLowerCase().includes(q)) && (!st || r.state===st) && (!ss || r.status===ss) && (!ti || r.tier===ti))
+      .sort((a,b) => { const x=a[sortK]??'', y=b[sortK]??''; return (x>y?1:x<y?-1:0)*sortDir || a.city.localeCompare(b.city); });
+  }
+
+  function render(){
+    const list = shown();
+    const coOpts = id => '<option value="">None</option>' + companies.map(c=>'<option value="'+c.id+'"'+(c.id===id?' selected':'')+'>'+esc(c.name)+'</option>').join('');
+    $('#rows').innerHTML = list.map(r => '<tr data-id="'+r.id+'"'+(dirty.has(r.id)?' class="dirty"':'')+'>'
+      + '<td>'+esc(r.city)+'</td><td>'+esc(r.state)+'</td>'
+      + '<td><select data-f="tier">'+['A','B','C','D','E'].map(t=>'<option'+(t===r.tier?' selected':'')+'>'+t+'</option>').join('')+'</select></td>'
+      + '<td><select data-f="status">'+STATUSES.map(s=>'<option'+(s===r.status?' selected':'')+'>'+s+'</option>').join('')+'</select> <span class="badge s-'+r.status+'">'+r.status+'</span></td>'
+      + '<td><input class="num" type="number" min="0" data-f="price_monthly" value="'+(r.price_monthly??'')+'"></td>'
+      + '<td><input class="num" type="number" min="0" data-f="price_annual" value="'+(r.price_annual??'')+'"></td>'
+      + '<td><select data-f="exclusive_company_id">'+coOpts(r.exclusive_company_id)+'</select></td>'
+      + '<td><input data-f="notes" value="'+esc(r.notes)+'" style="width:100%;min-width:140px"></td></tr>').join('');
+    if (!canEditPricing) $('#rows').querySelectorAll('input,select').forEach(el => el.disabled = true);
+    $('#count').textContent = list.length + ' of ' + terr.length + ' shown';
+    $('#saveAll').disabled = !dirty.size; $('#saveAll').textContent = dirty.size ? 'Save ' + dirty.size + ' change' + (dirty.size>1?'s':'') : 'Save changes';
+    renderStats();
+  }
+
+  function renderStats(){
+    const by = s => terr.filter(r=>r.status===s).length;
+    const sold = terr.filter(r=>r.status==='sold');
+    const mrr = sold.reduce((a,r)=>a+(Number(r.price_monthly)||0),0);
+    const avail = terr.filter(r=>r.status==='available');
+    $('#stats').innerHTML = [
+      ['Territories', terr.length], ['Available', by('available')], ['Sold', by('sold')], ['Reserved', by('reserved')], ['House', by('house')],
+      ['Monthly revenue (sold)', money(mrr)], ['Annual revenue (sold)', money(mrr*12)],
+      ['Potential monthly (available)', money(avail.reduce((a,r)=>a+(Number(r.price_monthly)||0),0))]
+    ].map(([k,v])=>'<div class="stat"><b>'+v+'</b><span>'+k+'</span></div>').join('');
+  }
+
+  $('#rows').addEventListener('input', e => {
+    const f = e.target.dataset.f; if (!f) return;
+    const tr = e.target.closest('tr'), r = terr.find(x=>x.id===tr.dataset.id);
+    let v = e.target.value;
+    if (f==='price_monthly' || f==='price_annual') v = v===''?null:Number(v);
+    if (f==='exclusive_company_id' && v==='') v = null;
+    r[f] = v;
+    if (f==='price_monthly' && v!=null){ r.price_annual = Math.round(v*12); tr.querySelector('[data-f=price_annual]').value = r.price_annual; }
+    if (f==='exclusive_company_id' && v && r.status!=='sold'){ r.status='sold'; tr.querySelector('[data-f=status]').value='sold'; }
+    dirty.add(r.id); tr.classList.add('dirty');
+    $('#saveAll').disabled = false; $('#saveAll').textContent = 'Save ' + dirty.size + ' change' + (dirty.size>1?'s':'');
+    if (f==='status') tr.querySelector('.badge').className = 'badge s-'+v, tr.querySelector('.badge').textContent = v;
+    renderStats();
+  });
+
+  ['#q','#fState','#fStatus','#fTier'].forEach(s => $(s).addEventListener('input', render));
+  document.querySelectorAll('th[data-k]').forEach(th => th.onclick = () => { const k = th.dataset.k; sortDir = sortK===k ? -sortDir : 1; sortK = k; render(); });
+
+  $('#applyBulk').onclick = () => {
+    const v = $('#bulkPrice').value; if (v==='') return;
+    const list = shown(); if (!confirm('Set $'+v+'/month on '+list.length+' territories?')) return;
+    list.forEach(r => { r.price_monthly = Number(v); r.price_annual = Math.round(Number(v)*12); dirty.add(r.id); });
+    render();
+  };
+
+  $('#saveAll').onclick = async () => {
+    const btn = $('#saveAll'); btn.disabled = true; btn.textContent = 'Saving...';
+    const rows = terr.filter(r=>dirty.has(r.id)).map(r=>({ id:r.id, slug:r.slug, city:r.city, state:r.state, tier:r.tier, status:r.status, price_monthly:r.price_monthly, price_annual:r.price_annual, exclusive_company_id:r.exclusive_company_id, notes:r.notes }));
+    const { error } = await db.from('territories').upsert(rows);
+    if (error){ flash($('#msg'), 'Not saved: ' + error.message, false); btn.disabled = false; return; }
+    flash($('#msg'), 'Saved ' + rows.length + ' territor' + (rows.length>1?'ies':'y') + '.', true);
+    await loadAll();
+  };
+
+  $('#addTerr').onclick = async () => {
+    const city = $('#nCity').value.trim(), st = $('#nSt').value.trim().toUpperCase(); if (!city || st.length!==2) return flash($('#msg'), 'Enter a city and a 2-letter state.', false);
+    const price = Number($('#nPrice').value) || Number((plans.find(p=>p.key==='exclusive')||{}).price_monthly) || 199;
+    const slug = (st + '-' + city).toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
+    const { error } = await db.from('territories').insert({ slug, city, state: st, state_name: $('#nStateName').value.trim() || null, tier: $('#nTier').value, price_monthly: price, price_annual: price*12, status: 'available' });
+    if (error) return flash($('#msg'), error.message, false);
+    flash($('#msg'), city + ', ' + st + ' added.', true); ['#nCity','#nSt','#nStateName','#nPrice'].forEach(s=>$(s).value=''); await loadAll();
+  };
+
+  function renderPlans(){
+    $('#planRows').innerHTML = plans.map(p => '<tr data-k="'+esc(p.key)+'"><td>'+esc(p.key)+'</td>'
+      + '<td><input data-f="name" value="'+esc(p.name)+'"></td>'
+      + '<td><input class="num" type="number" min="0" data-f="price_monthly" value="'+(p.price_monthly??'')+'"></td>'
+      + '<td><input class="num" type="number" min="0" data-f="price_annual" value="'+(p.price_annual??'')+'"></td>'
+      + '<td><textarea data-f="description" rows="2" style="width:100%;min-width:260px">'+esc(p.description)+'</textarea></td>'
+      + '<td><input type="checkbox" data-f="active"'+(p.active?' checked':'')+'></td></tr>').join('');
+    if (!canEditPricing) $('#planRows').querySelectorAll('input,textarea').forEach(el => el.disabled = true);
+  }
+  $('#planRows').addEventListener('input', e => {
+    const f = e.target.dataset.f; if (!f) return; const p = plans.find(x=>x.key===e.target.closest('tr').dataset.k);
+    p[f] = f==='active' ? e.target.checked : (f.startsWith('price') ? (e.target.value===''?null:Number(e.target.value)) : e.target.value);
+    if (f==='price_monthly' && p.price_monthly!=null){ p.price_annual = Math.round(p.price_monthly*12); e.target.closest('tr').querySelector('[data-f=price_annual]').value = p.price_annual; }
+  });
+  $('#savePlans').onclick = async () => {
+    const { error } = await db.from('plans').upsert(plans.map(({updated_at, ...p}) => p));
+    flash($('#msg'), error ? 'Not saved: ' + error.message : 'Plans saved.', !error);
+  };
+
+  // ---------- Companies ----------
+  const terrName = id => { const r = terr.find(x=>x.id===id); return r ? r.city + ', ' + r.state : ''; };
+  function renderCos(){
+    const q = $('#cq').value.toLowerCase(), ti = $('#cTier').value, ve = $('#cVer').value;
+    const list = cos.filter(c => (!q || [c.name,c.email,c.phone].join(' ').toLowerCase().includes(q)) && (!ti || c.listing_tier===ti) && (!ve || String(c.verified?1:0)===ve));
+    $('#coRows').innerHTML = list.map(c => '<tr data-id="'+c.id+'"'+(coDirty.has(c.id)?' class="dirty"':'')+'>'
+      + '<td><input data-f="name" value="'+esc(c.name)+'" style="min-width:180px"></td>'
+      + '<td class="small">'+esc(terrName(c.home_territory_id))+'</td>'
+      + '<td><input data-f="email" value="'+esc(c.email)+'"></td>'
+      + '<td><input data-f="phone" value="'+esc(c.phone)+'" style="width:130px"></td>'
+      + '<td><select data-f="listing_tier">'+['free','basic','exclusive'].map(t=>'<option'+(t===c.listing_tier?' selected':'')+'>'+t+'</option>').join('')+'</select></td>'
+      + '<td><input type="checkbox" data-f="claimed"'+(c.claimed?' checked':'')+'></td>'
+      + '<td><input type="checkbox" data-f="verified"'+(c.verified?' checked':'')+'></td>'
+      + '<td>'+(c.owner_id?'Yes':'<span class="muted">No</span>')+'</td>'
+      + '<td class="small">'+(c.created_at||'').slice(0,10)+'</td></tr>').join('') || '<tr><td colspan="9" class="muted">No companies yet.</td></tr>';
+    $('#cCount').textContent = list.length + ' of ' + cos.length + ' shown';
+    $('#saveCos').disabled = !coDirty.size;
+  }
+  ['#cq','#cTier','#cVer'].forEach(sel => $(sel).addEventListener('input', renderCos));
+  $('#coRows').addEventListener('input', e => {
+    const f = e.target.dataset.f; if (!f) return; const tr = e.target.closest('tr'); const c = cos.find(x=>x.id===tr.dataset.id);
+    c[f] = e.target.type === 'checkbox' ? e.target.checked : e.target.value;
+    coDirty.add(c.id); tr.classList.add('dirty'); $('#saveCos').disabled = false;
+  });
+  $('#saveCos').onclick = async () => {
+    const rows = cos.filter(c=>coDirty.has(c.id));
+    for (const c of rows){
+      const { error } = await db.from('companies').update({ name:c.name, email:c.email, phone:c.phone, listing_tier:c.listing_tier, claimed:c.claimed, verified:c.verified }).eq('id', c.id);
+      if (error) return flash($('#msg'), 'Not saved (' + c.name + '): ' + error.message, false);
+    }
+    flash($('#msg'), 'Saved ' + rows.length + ' compan' + (rows.length>1?'ies':'y') + '.', true); await loadAll();
+  };
+  $('#addCo').onclick = async () => {
+    const name = $('#ncName').value.trim(); if (!name) return flash($('#msg'), 'Enter a company name.', false);
+    const tid = $('#ncTerr').value || null;
+    const base = (name + (tid ? '-' + terrName(tid) : '')).toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
+    const { error } = await db.from('companies').insert({ name, slug: base + '-' + Math.random().toString(36).slice(2,6), email: $('#ncEmail').value.trim() || null, phone: $('#ncPhone').value.trim() || null, home_territory_id: tid, listing_tier: $('#ncTier').value });
+    if (error) return flash($('#msg'), error.message, false);
+    ['#ncName','#ncEmail','#ncPhone'].forEach(sel=>$(sel).value=''); flash($('#msg'), name + ' added.', true); await loadAll();
+  };
+
+  // ---------- Reviews ----------
+  async function loadReviews(){
+    const f = $('#rFilter').value;
+    let q = db.from('reviews').select('*').order('created_at', { ascending: false }).limit(500);
+    if (f === 'flagged') q = q.eq('flagged', true); else if (f) q = q.eq('status', f);
+    const { data, error } = await q; if (error) return flash($('#msg'), error.message, false);
+    revs = data || [];
+    const coName = id => (companies.find(c=>c.id===id)||{}).name || '';
+    $('#revRows').innerHTML = revs.map(r => '<tr data-id="'+r.id+'"><td class="small">'+(r.created_at||'').slice(0,10)+'</td><td>'+esc(coName(r.company_id))+'</td>'
+      + '<td class="stars">'+'★'.repeat(r.rating)+'<span class="muted">'+'★'.repeat(5-r.rating)+'</span></td>'
+      + '<td>'+esc(r.body)+(r.flagged?' <span class="badge s-paused">flagged</span>':'')+'</td><td class="small">'+esc(r.company_reply)+'</td>'
+      + '<td><span class="badge '+(r.status==='published'?'s-available':'s-house')+'">'+r.status+'</span></td><td style="white-space:nowrap">'
+      + (r.status==='published' ? '<button class="link red" data-a="remove">Remove</button>' : '<button class="link" data-a="restore">Restore</button>')
+      + (r.flagged ? '<button class="link" data-a="clear">Clear flag</button>' : '') + '</td></tr>').join('') || '<tr><td colspan="7" class="muted">No reviews here.</td></tr>';
+    $('#rCount').textContent = revs.length + ' review' + (revs.length===1?'':'s');
+  }
+  $('#rFilter').addEventListener('input', loadReviews);
+  $('#revRows').addEventListener('click', async e => {
+    const a = e.target.dataset.a; if (!a) return; const id = e.target.closest('tr').dataset.id;
+    const patch = a==='remove' ? { status:'removed', flagged:false } : a==='restore' ? { status:'published' } : { flagged:false };
+    if (a==='remove' && !confirm('Remove this review from the site?')) return;
+    const { error } = await db.from('reviews').update(patch).eq('id', id);
+    if (error) return flash($('#msg'), error.message, false); loadReviews();
+  });
+
+  // ---------- Team ----------
+  async function loadTeam(){
+    const { data, error } = await db.from('admins').select('*').order('added_at');
+    if (error) return flash($('#msg'), error.message, false);
+    team = data || [];
+    $('#teamRows').innerHTML = team.map(m => '<tr data-email="'+esc(m.email)+'"><td>'+esc(m.name)+'</td><td>'+esc(m.email)+'</td>'
+      + '<td><select data-f="role">'+['owner','admin','manager'].map(r=>'<option'+(r===m.role?' selected':'')+'>'+r+'</option>').join('')+'</select></td>'
+      + '<td class="small">'+(m.added_at||'').slice(0,10)+'</td><td><button class="link red" data-a="del">Remove</button></td></tr>').join('');
+  }
+  $('#teamRows').addEventListener('change', async e => {
+    if (e.target.dataset.f !== 'role') return; const email = e.target.closest('tr').dataset.email;
+    const { error } = await db.from('admins').update({ role: e.target.value }).eq('email', email);
+    flash($('#msg'), error ? error.message : email + ' is now ' + e.target.value + '.', !error); loadTeam();
+  });
+  $('#teamRows').addEventListener('click', async e => {
+    if (e.target.dataset.a !== 'del') return; const email = e.target.closest('tr').dataset.email;
+    if (!confirm('Remove ' + email + ' from the team? They will lose dashboard access.')) return;
+    const { error } = await db.from('admins').delete().eq('email', email);
+    flash($('#msg'), error ? error.message : email + ' removed.', !error); loadTeam();
+  });
+  $('#addTeam').onclick = async () => {
+    const email = $('#ntEmail').value.trim().toLowerCase(); if (!email.includes('@')) return flash($('#msg'), 'Enter an email.', false);
+    const { error } = await db.from('admins').insert({ email, name: $('#ntName').value.trim() || null, role: $('#ntRole').value });
+    if (error) return flash($('#msg'), error.message, false);
+    ['#ntEmail','#ntName'].forEach(sel=>$(sel).value=''); flash($('#msg'), email + ' added. They can sign in at fixaflood.com/admin.', true); loadTeam();
+  };
+
+  start();
+})();
+</script>
+</body>
+</html>
