@@ -74,11 +74,14 @@ tr.dirty td{background:#fff8e6}
         <input id="bulkPrice" class="num" type="number" min="0" step="1" placeholder="199">
         <button class="act alt" id="applyBulk">Apply to shown</button>
         <span class="muted small">(then Save changes)</span>
+        <span style="margin-left:16px" class="muted">Estimate price adjustment % for every territory shown:</span>
+        <input id="bulkAdj" class="num" type="number" step="0.5" placeholder="+5 or -3" style="width:90px">
+        <button class="act alt" id="applyAdj">Apply to shown</button>
       </div>
       <div class="scroll"><table>
         <thead><tr>
           <th data-k="city">City</th><th data-k="state">State</th><th data-k="tier">Tier</th><th data-k="status">Status</th>
-          <th data-k="price_monthly">$/month</th><th data-k="price_annual">$/year</th><th data-k="company_name">Buyer</th><th>Exclusive company</th><th>Lead email</th><th>ZIP3s</th><th>Notes</th>
+          <th data-k="price_monthly">$/month</th><th data-k="price_annual">$/year</th><th data-k="price_adjust_pct" title="Raises or lowers the estimate price list for jobs in this territory">Est. price adj %</th><th data-k="company_name">Buyer</th><th>Exclusive company</th><th>Lead email</th><th>ZIP3s</th><th>Notes</th>
         </tr></thead>
         <tbody id="rows"></tbody>
       </table></div>
@@ -211,7 +214,7 @@ tr.dirty td{background:#fff8e6}
     $('#who').textContent = session.user.email + ' (' + role + ')';
     if (role !== 'owner') document.querySelectorAll('.owner-only').forEach(el => el.classList.add('hide'));
     if (!canEditPricing){
-      ['#saveAll','#applyBulk','#bulkPrice','#addTerr','#savePlans'].forEach(sel => $(sel).classList.add('hide'));
+      ['#saveAll','#applyBulk','#bulkPrice','#addTerr','#savePlans','#applyAdj','#bulkAdj'].forEach(sel => $(sel).classList.add('hide'));
       $('#addTerr').closest('.card').classList.add('hide');
       const n = $('#roNote'); n.textContent = 'You\'re signed in as a manager: territories and pricing are view-only. You can manage companies and reviews.'; n.style.display = 'block';
     }
@@ -270,6 +273,7 @@ tr.dirty td{background:#fff8e6}
       + '<td><select data-f="status">'+STATUSES.map(s=>'<option'+(s===r.status?' selected':'')+'>'+s+'</option>').join('')+'</select> <span class="badge s-'+r.status+'">'+r.status+'</span></td>'
       + '<td><input class="num" type="number" min="0" data-f="price_monthly" value="'+(r.price_monthly??'')+'"></td>'
       + '<td><input class="num" type="number" min="0" data-f="price_annual" value="'+(r.price_annual??'')+'"></td>'
+      + '<td><input class="num" type="number" step="0.5" data-f="price_adjust_pct" value="'+(r.price_adjust_pct??0)+'" style="width:70px"></td>'
       + '<td class="small">'+(r.company_name?esc(r.company_name)+(r.contact_email?'<br><span class="muted">'+esc(r.contact_email)+'</span>':'')+(r.renews_on?'<br><span class="muted">Renews '+r.renews_on.slice(0,10)+'</span>':''):'<span class="muted">-</span>')+'</td>'
       + '<td><select data-f="exclusive_company_id">'+coOpts(r.exclusive_company_id)+'</select></td>'
       + '<td><input data-f="lead_email" value="'+esc(r.lead_email)+'" style="width:170px"></td>'
@@ -298,6 +302,7 @@ tr.dirty td{background:#fff8e6}
     const tr = e.target.closest('tr'), r = terr.find(x=>x.id===tr.dataset.id);
     let v = e.target.value;
     if (f==='price_monthly' || f==='price_annual') v = v===''?null:Number(v);
+    if (f==='price_adjust_pct') v = v===''?0:Number(v);
     if (f==='exclusive_company_id' && v==='') v = null;
     r[f] = v;
     if (f==='price_monthly' && v!=null){ r.price_annual = Math.round(v*12); tr.querySelector('[data-f=price_annual]').value = r.price_annual; }
@@ -318,9 +323,15 @@ tr.dirty td{background:#fff8e6}
     render();
   };
 
+  $('#applyAdj').onclick = () => {
+    const v = $('#bulkAdj').value; if (v==='') return;
+    const list = shown(); if (!confirm('Set the estimate price adjustment to '+v+'% on '+list.length+' territories?')) return;
+    list.forEach(r => { r.price_adjust_pct = Number(v); dirty.add(r.id); });
+    render();
+  };
   $('#saveAll').onclick = async () => {
     const btn = $('#saveAll'); btn.disabled = true; btn.textContent = 'Saving...';
-    const rows = terr.filter(r=>dirty.has(r.id)).map(r=>({ id:r.id, slug:r.slug, city:r.city, state:r.state, tier:r.tier, status:r.status, price_monthly:r.price_monthly, price_annual:r.price_annual, exclusive_company_id:r.exclusive_company_id, notes:r.notes, lead_email:r.lead_email||null, zip3:r.zip3||null }));
+    const rows = terr.filter(r=>dirty.has(r.id)).map(r=>({ id:r.id, slug:r.slug, city:r.city, state:r.state, tier:r.tier, status:r.status, price_monthly:r.price_monthly, price_annual:r.price_annual, exclusive_company_id:r.exclusive_company_id, notes:r.notes, lead_email:r.lead_email||null, zip3:r.zip3||null, price_adjust_pct:Number(r.price_adjust_pct)||0 }));
     const { error } = await db.from('territories').upsert(rows);
     if (error){ flash($('#msg'), 'Not saved: ' + error.message, false); btn.disabled = false; return; }
     flash($('#msg'), 'Saved ' + rows.length + ' territor' + (rows.length>1?'ies':'y') + '.', true);

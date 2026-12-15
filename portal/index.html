@@ -80,7 +80,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
 
 <main id="app" class="hide">
   <div id="msg" class="msg"></div>
-  <div class="tabs"><button data-tab="board" class="on">Pipeline</button><button data-tab="list">All leads</button><button data-tab="prices">Price list</button><button data-tab="team">Team</button></div>
+  <div class="tabs"><button data-tab="board" class="on">Pipeline</button><button data-tab="list">All leads</button><button data-tab="tpls">Templates</button><button data-tab="prices">Price list</button><button data-tab="team">Team</button></div>
   <div class="stats" id="stats"></div>
 
   <section id="tab-board">
@@ -92,6 +92,15 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
   <section id="tab-list" class="hide">
     <div class="card"><div class="bar"><input id="q2" placeholder="Search" style="min-width:240px"><select id="fStage"><option value="">All stages</option></select></div>
       <div style="overflow:auto"><table><thead><tr><th>Received</th><th>Customer</th><th>Phone</th><th>Damage</th><th>ZIP</th><th>Stage</th><th>Value</th><th>Follow-up</th></tr></thead><tbody id="listRows"></tbody></table></div></div>
+  </section>
+
+  <section id="tab-tpls" class="hide">
+    <div style="display:grid;grid-template-columns:minmax(240px,320px) 1fr;gap:14px;align-items:start">
+      <div class="card"><div class="bar"><strong>Templates</strong><span style="margin-left:auto"></span><button class="act alt" id="tNew">+ New</button></div>
+        <label class="small muted"><input type="checkbox" id="tShowArch"> Show archived</label>
+        <div id="tList" style="margin-top:8px;max-height:65vh;overflow:auto"></div></div>
+      <div class="card" id="tEdit"><p class="muted">Pick a template to view or edit it.</p></div>
+    </div>
   </section>
 
   <section id="tab-prices" class="hide">
@@ -165,8 +174,9 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
 
   document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
     document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x===b));
-    ['board','list','prices','team'].forEach(t => $('#tab-'+t).classList.toggle('hide', b.dataset.tab!==t));
+    ['board','list','tpls','prices','team'].forEach(t => $('#tab-'+t).classList.toggle('hide', b.dataset.tab!==t));
     if (b.dataset.tab === 'prices') loadPrices();
+    if (b.dataset.tab === 'tpls') loadTemplates();
   });
 
   async function loadCompany(){
@@ -430,8 +440,94 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
         + '<span class="small">'+esc(e.status)+' &middot; '+money(e.total)+(e.gross_margin!=null?' &middot; '+Math.round(e.gross_margin*100)+'% GM':'')+'</span></div>').join('') || '<p class="muted small" style="margin:0">No estimates yet.</p>');
   }
 
+  // ================= Templates =================
+  let tpls = [], tplOpen = null, tplLines = [], priceRows = [], priceDirty = new Set();
+  const PCS = ['Water','Recon','Enviro','Contents','Other'];
+  async function loadTemplates(keep){
+    const { data, error } = await db.from('estimate_templates').select('*, estimate_template_lines(count)').eq('company_id', co.id).order('profit_center').order('sort').order('name');
+    if (error) return flash(error.message, false);
+    tpls = data || []; renderTplList(); if (keep && tplOpen) openTpl(tplOpen);
+  }
+  function renderTplList(){
+    const arch = $('#tShowArch').checked;
+    $('#tList').innerHTML = PCS.concat([...new Set(tpls.map(t=>t.profit_center))].filter(x=>!PCS.includes(x))).map(pc => {
+      const list = tpls.filter(t => t.profit_center===pc && (arch || !t.archived)); if (!list.length) return '';
+      return '<div class="small muted" style="margin:10px 0 4px;font-weight:700;text-transform:uppercase">'+esc(pc)+'</div>'
+        + list.map(t => '<div data-t="'+t.id+'" style="padding:6px 8px;border-radius:7px;cursor:pointer;'+(t.id===tplOpen?'background:#e6effa;':'')+(t.archived?'opacity:.55;':'')+'">'
+          + esc(t.name)+' <span class="muted small">('+((t.estimate_template_lines&&t.estimate_template_lines[0]||{}).count||0)+')'+(t.archived?' archived':'')+'</span></div>').join('');
+    }).join('') || '<p class="muted small">No templates yet.</p>';
+  }
+  $('#tShowArch').onchange = renderTplList;
+  $('#tList').addEventListener('click', e => { const d = e.target.closest('[data-t]'); if (d) openTpl(d.dataset.t); });
+  $('#tNew').onclick = async () => {
+    const name = prompt('New template name'); if (!name) return;
+    const code = name.toUpperCase().replace(/[^A-Z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,30) + '-' + Date.now().toString(36).toUpperCase().slice(-4);
+    const { data, error } = await db.from('estimate_templates').insert({ company_id: co.id, code, name, profit_center: 'Water' }).select().single();
+    if (error) return flash(error.message, false); tplOpen = data.id; await loadTemplates(); openTpl(data.id);
+  };
+  async function openTpl(id){
+    tplOpen = id; renderTplList(); const t = tpls.find(x=>x.id===id); if (!t) return;
+    const { data } = await db.from('estimate_template_lines').select('*').eq('template_id', id).order('seq');
+    tplLines = (data||[]).map(l => Object.assign({}, l));
+    renderTplEdit(t);
+  }
+  function renderTplEdit(t){
+    $('#tEdit').innerHTML = '<div class="bar"><input id="teName" value="'+esc(t.name)+'" style="flex:1;font-weight:700;font-size:16px">'
+      + '<select id="tePc">'+PCS.map(pc=>'<option'+(pc===t.profit_center?' selected':'')+'>'+pc+'</option>').join('')+'</select></div>'
+      + '<textarea id="teDesc" rows="2" style="width:100%;margin-top:8px" placeholder="What this template covers">'+esc(t.description)+'</textarea>'
+      + '<div style="overflow:auto;margin-top:8px"><table class="mini"><thead><tr><th>Section</th><th>Description</th><th>Unit</th><th title="Uses job measurements: days, rooms, floor_sf, wall_sf, ceiling_sf, perim_lf, dehu_days, am_days, afd_days">Qty formula</th><th>Price</th><th></th></tr></thead><tbody id="teLines">'
+      + tplLines.map((l,i) => '<tr data-i="'+i+'"><td><input data-f="section" value="'+esc(l.section)+'" style="width:110px"></td><td><input data-f="description" value="'+esc(l.description)+'" style="width:100%;min-width:240px"></td>'
+        + '<td><input data-f="unit" value="'+esc(l.unit)+'" style="width:55px"></td><td><input data-f="qty_formula" value="'+esc(l.qty_formula)+'" style="width:120px"></td>'
+        + '<td><input data-f="default_price" type="number" step="0.01" value="'+(l.default_price??'')+'" style="width:85px"></td>'
+        + '<td style="white-space:nowrap"><button class="link" data-up="'+i+'" title="Move up">&uarr;</button><button class="link red" data-del="'+i+'">&times;</button></td></tr>').join('')
+      + '</tbody></table></div>'
+      + '<div class="bar" style="margin-top:8px"><input id="teSearch" placeholder="Add a line from the price list" style="flex:1"><button class="link" id="teBlank">+ Blank line</button></div><div id="teResults"></div>'
+      + '<p class="muted small">Qty formulas use the job measurements: days, rooms, floor_sf, wall_sf, ceiling_sf, perim_lf, dehu_days, am_days, afd_days. Examples: <code>dehu_days</code>, <code>floor_sf*0.5</code>, <code>ceil(rooms/2)</code>, or a plain number.</p>'
+      + '<div class="bar" style="margin-top:10px"><button class="act" id="teSave">Save template</button><button class="act alt" id="teDup">Duplicate</button>'
+      + '<button class="act alt" id="teArch">'+(t.archived?'Restore':'Archive')+'</button><span style="margin-left:auto"></span><button class="link red" id="teDel">Delete template</button></div>';
+    const lines = $('#teLines');
+    lines.addEventListener('input', e => { const f = e.target.dataset.f; if (!f) return; const l = tplLines[+e.target.closest('tr').dataset.i];
+      l[f] = f==='default_price' ? (e.target.value===''?null:Number(e.target.value)) : e.target.value; });
+    lines.addEventListener('click', e => {
+      if (e.target.dataset.del!=null){ tplLines.splice(+e.target.dataset.del,1); renderTplEdit(t); }
+      if (e.target.dataset.up!=null){ const i=+e.target.dataset.up; if (i>0){ [tplLines[i-1],tplLines[i]]=[tplLines[i],tplLines[i-1]]; renderTplEdit(t); } } });
+    $('#teBlank').onclick = () => { tplLines.push({ section: (tplLines[tplLines.length-1]||{}).section || null, description:'', unit:'EA', qty_formula:'1', default_price:0 }); renderTplEdit(t); };
+    $('#teSearch').oninput = async () => {
+      const qq = $('#teSearch').value.trim().toLowerCase(); if (qq.length < 2){ $('#teResults').innerHTML=''; return; }
+      if (!priceRows.length) { const { data } = await db.from('price_items').select('*').eq('company_id', co.id).eq('active', true).limit(5000); priceRows = data||[]; }
+      const words = qq.split(/\s+/), hits = priceRows.filter(p => p.active && words.every(w => (p.description+' '+p.item_code).toLowerCase().includes(w))).slice(0,15);
+      $('#teResults').innerHTML = hits.map(p => '<div class="lc" data-pc="'+esc(p.item_code)+'" style="margin:4px 0">'+esc(p.description)+' <span class="muted small">'+money(p.price)+' / '+esc(p.unit||'EA')+'</span></div>').join('');
+    };
+    $('#teResults').onclick = e => { const d = e.target.closest('[data-pc]'); if (!d) return; const p = priceRows.find(x=>x.item_code===d.dataset.pc);
+      tplLines.push({ section: (tplLines[tplLines.length-1]||{}).section || null, item_code: p.item_code, description: p.description, unit: p.unit, qty_formula: '1', default_price: Number(p.price) });
+      renderTplEdit(t); };
+    $('#teSave').onclick = async () => {
+      const u = await db.from('estimate_templates').update({ name: $('#teName').value.trim() || t.name, profit_center: $('#tePc').value, description: $('#teDesc').value || null }).eq('id', t.id);
+      if (u.error) return flash(u.error.message, false);
+      const d = await db.from('estimate_template_lines').delete().eq('template_id', t.id); if (d.error) return flash(d.error.message, false);
+      const rows = tplLines.filter(l => (l.description||'').trim()).map((l,i) => ({ template_id: t.id, seq: i+1, section: l.section || null, item_code: l.item_code || null,
+        description: l.description.trim(), unit: l.unit || null, qty_formula: l.qty_formula || null, default_price: l.default_price ?? null, note: l.note || null }));
+      if (rows.length){ const r = await db.from('estimate_template_lines').insert(rows); if (r.error) return flash(r.error.message, false); }
+      flash('Template saved.', true); loadTemplates(true);
+    };
+    $('#teDup').onclick = async () => {
+      const name = prompt('Name for the copy', t.name + ' (copy)'); if (!name) return;
+      const code = name.toUpperCase().replace(/[^A-Z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,30) + '-' + Date.now().toString(36).toUpperCase().slice(-4);
+      const n = await db.from('estimate_templates').insert({ company_id: co.id, code, name, profit_center: $('#tePc').value, description: $('#teDesc').value || null }).select().single();
+      if (n.error) return flash(n.error.message, false);
+      const rows = tplLines.filter(l => (l.description||'').trim()).map((l,i) => ({ template_id: n.data.id, seq: i+1, section: l.section || null, item_code: l.item_code || null,
+        description: l.description.trim(), unit: l.unit || null, qty_formula: l.qty_formula || null, default_price: l.default_price ?? null, note: l.note || null }));
+      if (rows.length){ const r = await db.from('estimate_template_lines').insert(rows); if (r.error) return flash(r.error.message, false); }
+      flash('Copied as "'+name+'".', true); tplOpen = n.data.id; await loadTemplates(); openTpl(n.data.id);
+    };
+    $('#teArch').onclick = async () => { const { error } = await db.from('estimate_templates').update({ archived: !t.archived }).eq('id', t.id);
+      if (error) return flash(error.message, false); flash(t.archived ? 'Restored.' : 'Archived. It no longer shows in the estimate picker.', true); loadTemplates(true); };
+    $('#teDel').onclick = async () => { if (!confirm('Delete "'+t.name+'" for good? Archive keeps it in case you need it later.')) return;
+      const { error } = await db.from('estimate_templates').delete().eq('id', t.id); if (error) return flash(error.message, false);
+      tplOpen = null; $('#tEdit').innerHTML = '<p class="muted">Template deleted.</p>'; loadTemplates(); };
+  }
+
   // ================= Price list =================
-  let priceRows = [], priceDirty = new Set();
   async function loadPrices(){
     const { data, error } = await db.from('price_items').select('*').eq('company_id', co.id).order('category').order('description').limit(5000);
     if (error) return flash(error.message, false);

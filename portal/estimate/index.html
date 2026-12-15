@@ -70,6 +70,7 @@ tr.sec td{background:#f3f7fb;font-weight:700;color:var(--navy)}
       <button class="act alt" id="applyTpl">Add template lines</button>
       <span class="muted small" id="tplDesc"></span>
     </div>
+    <div class="small" id="adjNote" style="margin-top:8px"></div>
     <div style="margin-top:10px"><input id="search" placeholder="Search the price list to add a line (e.g. dehu, air mover, drywall)" style="width:100%">
       <div class="results" id="results"></div></div>
   </div>
@@ -132,6 +133,14 @@ tr.sec td{background:#f3f7fb;font-weight:700;color:var(--navy)}
   lead = lr.data;
   const co = (await db.from('companies').select('id,name,phone,email,website').eq('id', lead.company_id).single()).data || {};
   $('#back').href = '/portal/';
+
+  // ---- territory price adjustment (set per territory in the admin dashboard)
+  if (est.id == null){
+    const adj = await db.rpc('price_adjust_for_lead', { lid: lead.id });
+    est.price_adjust_pct = Number(adj.data && adj.data.pct) || 0; est.price_territory = adj.data && adj.data.territory || null;
+  }
+  const ADJ = () => 1 + (Number(est.price_adjust_pct)||0)/100;
+  const adjPrice = v => r2((Number(v)||0) * ADJ());
 
   // ---- price list + templates for this company
   prices = (await db.from('price_items').select('*').eq('company_id', lead.company_id).eq('active', true).order('category').order('description').limit(5000)).data || [];
@@ -245,7 +254,7 @@ tr.sec td{background:#f3f7fb;font-weight:700;color:var(--navy)}
       if (x.section && x.section !== lastSec){ lines.push({ is_section:true, section:x.section, description:'', qty:0, unit_price:0 }); lastSec = x.section; }
       const p = x.item_code ? priceFor(x.item_code) : null;
       lines.push({ item_code: x.item_code || null, section: x.section || null, description: x.description, unit: x.unit || (p&&p.unit) || '',
-        qty: evalQty(x.qty_formula), unit_price: Number(p ? p.price : (x.default_price||0)), unit_cost: p && p.unit_cost!=null ? Number(p.unit_cost) : null, note: x.note || null });
+        qty: evalQty(x.qty_formula), unit_price: adjPrice(p ? p.price : (x.default_price||0)), unit_cost: p && p.unit_cost!=null ? Number(p.unit_cost) : null, note: x.note || null });
     });
     est.template_code = t.code; if (!$('#title').value) $('#title').value = t.name;
     dirty = true; renderLines(); flash(tl.length + ' lines added from ' + t.name + '. Check quantities.', true);
@@ -256,13 +265,13 @@ tr.sec td{background:#f3f7fb;font-weight:700;color:var(--navy)}
     const s = $('#search').value.toLowerCase().trim(), box = $('#results');
     if (s.length < 2){ box.style.display='none'; return; }
     const words = s.split(/\s+/), hits = prices.filter(p => words.every(w => (p.description+' '+p.item_code+' '+(p.category||'')).toLowerCase().includes(w))).slice(0, 40);
-    box.innerHTML = hits.map(p => '<div data-code="'+esc(p.item_code)+'"><span>'+esc(p.description)+' <span class="muted small">'+esc(p.category||'')+'</span></span><span>'+money(p.price)+' / '+esc(p.unit||'EA')+'</span></div>').join('')
+    box.innerHTML = hits.map(p => '<div data-code="'+esc(p.item_code)+'"><span>'+esc(p.description)+' <span class="muted small">'+esc(p.category||'')+'</span></span><span>'+money(adjPrice(p.price))+' / '+esc(p.unit||'EA')+'</span></div>').join('')
       || '<div class="muted">No match in your price list.</div>';
     box.style.display = 'block';
   });
   $('#results').addEventListener('click', e => {
     const d = e.target.closest('[data-code]'); if (!d) return; const p = priceFor(d.dataset.code);
-    lines.push({ item_code: p.item_code, description: p.description, unit: p.unit || 'EA', qty: 1, unit_price: Number(p.price), unit_cost: p.unit_cost!=null ? Number(p.unit_cost) : null });
+    lines.push({ item_code: p.item_code, description: p.description, unit: p.unit || 'EA', qty: 1, unit_price: adjPrice(p.price), unit_cost: p.unit_cost!=null ? Number(p.unit_cost) : null });
     $('#search').value = ''; $('#results').style.display = 'none'; dirty = true; renderLines();
   });
 
@@ -272,7 +281,8 @@ tr.sec td{background:#f3f7fb;font-weight:700;color:var(--navy)}
     const row = { lead_id: lead.id, title: $('#title').value.trim() || null, status: $('#status').value, template_code: est.template_code || null,
       measures: est.measures, op_pct: Number($('#op').value)||0, tax_pct: Number($('#tax').value)||0, minimum: Number($('#min').value)||0,
       subtotal: t.subtotal, op_amount: t.op, tax_amount: t.tax, total: t.total, cost: t.costedCount ? t.cost : null, gross_margin: t.margin,
-      notes: $('#notes').value || null, terms: $('#terms').value || null };
+      notes: $('#notes').value || null, terms: $('#terms').value || null,
+      price_adjust_pct: Number(est.price_adjust_pct)||0, price_territory: est.price_territory || null };
     if ($('#status').value==='sent' && !est.sent_at) row.sent_at = new Date().toISOString();
     let r;
     if (est.id) r = await db.from('estimates').update(row).eq('id', est.id).select().single();
@@ -315,6 +325,9 @@ tr.sec td{background:#f3f7fb;font-weight:700;color:var(--navy)}
   lines = lines.map(l => /^## /.test(l.description) && Number(l.qty)===0 ? { is_section:true, section: l.description.slice(3), description:'', qty:0, unit_price:0 }
     : Object.assign(l, { qty: Number(l.qty), unit_price: Number(l.unit_price), unit_cost: l.unit_cost==null ? null : Number(l.unit_cost) }));
   if (!est.id && !est.terms) est.terms = 'This estimate is based on conditions observed at the time of inspection. Hidden damage found during work may require a revised estimate. Valid for 30 days.';
+  const pct = Number(est.price_adjust_pct)||0;
+  $('#adjNote').innerHTML = pct ? '<b>Territory pricing:</b> lines added here are '+(pct>0?'+':'')+pct+'% vs. your price list'+(est.price_territory?' ('+esc(est.price_territory)+')':'')+'.'
+    : '<span class="muted">Prices come straight from your price list'+(est.price_territory?' ('+esc(est.price_territory)+', no territory adjustment)':'')+'.</span>';
   fillHeader(); renderLines();
 })();
 </script>
