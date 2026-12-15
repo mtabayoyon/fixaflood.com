@@ -69,7 +69,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
 <body>
 <header><img src="/assets/fixaflood-logo-white.png" alt="FixAFlood"><strong>Pro Portal</strong>
   <select id="coPick" class="hide"></select>
-  <span class="who" id="who"></span><button id="setPwBtn" class="hide">Password</button><button id="logout" class="hide">Sign out</button></header>
+  <span class="who" id="who"></span><a id="adminLink" href="/admin/" class="hide" style="color:#fff;border:1px solid #6d8fb3;border-radius:8px;padding:5px 10px;text-decoration:none;font-size:13px">Admin</a><button id="setPwBtn" class="hide">Password</button><button id="logout" class="hide">Sign out</button></header>
 
 <div id="loginView" class="card login hide">
   <h1>Sign in to your FixAFlood portal</h1>
@@ -91,6 +91,8 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
 
 <main id="app" class="hide">
   <div id="msg" class="msg"></div>
+  <div id="pendingBanner" class="card hide" style="border-color:#f3d9a4;background:#fff8e6"><strong>Your account is being verified.</strong>
+    <p class="small" style="margin:6px 0 0">Set up your company profile now: logo, address, license, insurance and review links. Leads, estimates, documents and the rest of the portal open as soon as FixAFlood verifies your license, IICRC certification and insurance. Questions? Call (855) 349-2356 or email partners@fixaflood.com.</p></div>
   <div class="tabs"><button data-tab="board" class="on">Pipeline</button><button data-tab="list">All leads</button><button data-tab="tpls">Templates</button><button data-tab="forms">Forms</button><button data-tab="prices">Price list</button><button data-tab="profile">Company</button><button data-tab="team">Team</button></div>
   <div class="stats" id="stats"></div>
 
@@ -188,6 +190,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
     $('#who').textContent = me; $('#logout').classList.remove('hide'); $('#setPwBtn').classList.remove('hide');
     const { data: ids } = await db.rpc('my_company_ids');
     let { data: staff } = await db.rpc('is_staff');
+    if (staff) $('#adminLink').classList.remove('hide');
     let q = db.from('companies').select('id,name,slug').order('name');
     if (!staff) q = q.in('id', (ids||[]).map(x => typeof x === 'string' ? x : x.my_company_ids));
     else q = q.neq('listing_tier','free').limit(300);   // FixAFlood team: every paying company
@@ -257,6 +260,12 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
     leads = l.data || []; members = m.data || [];
     const { data: own } = await db.rpc('is_company_owner', { cid: co.id }); const { data: st } = await db.rpc('is_staff');
     isOwner = !!own || !!st;
+    // New companies only get the profile until FixAFlood verifies them (staff always see everything)
+    const cr = await db.from('companies').select('verified,onboarding_status').eq('id', co.id).single();
+    const pending = !st && cr.data && cr.data.onboarding_status && cr.data.onboarding_status !== 'live' && !cr.data.verified;
+    $('#pendingBanner').classList.toggle('hide', !pending); $('#stats').classList.toggle('hide', !!pending);
+    document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('hide', !!pending && b.dataset.tab !== 'profile'));
+    if (pending){ document.querySelector('.tabs button[data-tab="profile"]').click(); return; }
     document.querySelectorAll('.owner-only').forEach(el => el.classList.toggle('hide', !isOwner));
     $('#fStage').innerHTML = '<option value="">All stages</option>' + STAGES.map(s=>'<option value="'+s[0]+'">'+s[1]+'</option>').join('');
     renderAll();

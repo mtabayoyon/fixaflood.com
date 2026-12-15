@@ -257,7 +257,13 @@
     (j.verified || []).forEach(function (lid) {
       Array.prototype.forEach.call(document.querySelectorAll('[data-lid="' + lid + '"] .dbadge'), function (b) { b.className = "dbadge ok"; b.textContent = "Verified"; });
     });
-    var ctx = holder || prof; if (!ctx || (holder && holder.getAttribute("data-static"))) return;
+    var ctx = holder || prof; if (!ctx) return;
+    // A city with an exclusive partner shows only that partner: competitors come off the page
+    function hideOthers() {
+      var list = document.getElementById("dlist"); if (list) list.style.display = "none";
+      Array.prototype.forEach.call(document.querySelectorAll(".dothers"), function (h) { h.style.display = "none"; });
+    }
+    if (holder && holder.getAttribute("data-static")) { hideOthers(); return; }
     var tid = ctx.getAttribute("data-tid"), city = ctx.getAttribute("data-city");
     var taken = (j.sold || []).concat(j.pending || []).indexOf(tid) > -1, p = (j.partners || {})[tid];
     if (!taken) return;
@@ -285,8 +291,6 @@
     var cl = card.querySelector(".dclaim"); if (cl) cl.remove();
     holder.innerHTML = '<p class="dpartner-h">Exclusive FixAFlood partner for ' + esc(city) + "</p>";
     holder.appendChild(card); holder.hidden = false;
-    document.getElementById("dlist").classList.add("locked");
-    var h = document.createElement("h2"); h.className = "dothers"; h.textContent = "Other companies in " + city;
-    document.getElementById("dlist").parentNode.insertBefore(h, document.getElementById("dlist"));
+    hideOthers();
   }).catch(function () {});
 })();

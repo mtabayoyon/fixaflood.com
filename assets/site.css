@@ -162,3 +162,4 @@ fieldset.plan{border:1px solid var(--line);border-radius:12px;padding:12px 14px;
 .checks-list{list-style:none;padding:0;margin:0}.checks-list li{padding:5px 0 5px 26px;position:relative}.checks-list li:before{content:"\2713";position:absolute;left:0;color:var(--aqua-d);font-weight:800}
 .bopt{border:1px solid var(--line);border-radius:var(--r);padding:20px;margin:16px 0;background:#fff}.bopt img{display:block;margin-bottom:8px;max-width:100%;height:auto}.bopt textarea{width:100%;font:13px/1.4 ui-monospace,Menlo,Consolas,monospace;padding:10px;border:1px solid var(--line);border-radius:8px;margin:6px 0 10px;resize:vertical}
 .row2[hidden]{display:none}
+.dpartner[data-static]~.dothers,.dpartner[data-static]~.dlist,.dpartner[data-static]~* .dlist{display:none}

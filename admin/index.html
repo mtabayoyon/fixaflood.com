@@ -158,7 +158,7 @@ tr.dirty td{background:#fff8e6}
   <section id="tab-onb" class="hide">
     <div class="stats" id="oStats" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-bottom:14px"></div>
     <div class="card">
-      <div class="bar"><select id="oStage"><option value="claims">1. Claims to verify</option><option value="approved">2. Approved, waiting to set up</option><option value="live">3. Live</option><option value="unclaimed">Unclaimed directory listings</option></select>
+      <div class="bar"><select id="oStage"><option value="claims">1. Sign-ups to verify</option><option value="approved">2. Approved, waiting to set up</option><option value="live">3. Live</option><option value="unclaimed">Unclaimed directory listings</option></select>
         <input id="oq" placeholder="Search company, city or email" style="min-width:240px"><span class="muted" id="oCount"></span></div>
       <div class="scroll" id="oBody"></div>
       <p class="muted small" id="oHelp"></p>
@@ -201,7 +201,7 @@ tr.dirty td{background:#fff8e6}
       <table style="margin-top:10px"><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Added</th><th></th></tr></thead><tbody id="teamRows"></tbody></table>
       <div class="bar" style="margin-top:14px">
         <input id="ntName" placeholder="Name"><input id="ntEmail" type="email" placeholder="Email" style="min-width:220px">
-        <select id="ntRole"><option value="manager">manager</option><option value="admin">admin</option><option value="owner">owner</option></select>
+        <select id="ntRole"><option value="manager">Manager</option><option value="admin">Admin</option><option value="owner">Super admin</option></select>
         <button class="act" id="addTeam">Add team member</button>
       </div>
       <p class="muted small"><b>Owner:</b> everything, including this team list. <b>Admin:</b> territories, pricing, companies and reviews. <b>Manager:</b> companies and reviews; sees territories and pricing but can't change them. New members sign in at fixaflood.com/admin with the email you add here.</p>
@@ -423,16 +423,18 @@ tr.dirty td{background:#fff8e6}
   async function loadOnb(){
     if (!onbListings){ try { onbListings = await (await fetch('/data/listings.json', { cache: 'no-store' })).json(); } catch(e){ onbListings = {}; } }
     const [f, o] = await Promise.all([
-      db.from('form_submissions').select('*').eq('kind','directory_claim').order('received_at', { ascending:false }).limit(1000),
+      db.from('form_submissions').select('*').in('kind',['directory_claim','listing','territory_application']).order('received_at', { ascending:false }).limit(1000),
       db.rpc('onboarding_overview')]);
     if (f.error) return flash($('#msg'), f.error.message, false);
     if (o.error) return flash($('#msg'), 'Run supabase/022_onboarding.sql first. ' + o.error.message, false);
     onbClaims = f.data || []; onbCos = o.data || [];
     const claimed = new Set([...onbClaims.map(c=>c.listing_id), ...onbCos.map(c=>c.listing_id)].filter(Boolean));
-    const open = onbClaims.filter(c => (!c.company_id && !['Rejected','Spam'].includes(c.status)));
-    const approved = onbCos.filter(c => c.onboarding_status !== 'live'), live = onbCos.filter(c => c.onboarding_status === 'live');
+    const open = onbClaims.filter(c => (!c.company_id && !['Rejected','Spam','Declined'].includes(c.status)));
+    const paidNoCo = (terr||[]).filter(t => ['sold','verifying'].includes(t.status) && !t.exclusive_company_id);
+    const isLive = c => c.onboarding_status === 'live' || (!c.onboarding_status && c.verified);
+    const approved = onbCos.filter(c => !isLive(c)), live = onbCos.filter(isLive);
     $('#oStats').innerHTML = [['Directory listings', Object.keys(onbListings).length], ['Unclaimed', Object.keys(onbListings).filter(k=>!claimed.has(k)).length],
-      ['Claims to verify', open.length], ['Waiting to set up', approved.length], ['Live', live.length]]
+      ['Sign-ups to verify', open.length + paidNoCo.length], ['Waiting to set up', approved.length], ['Live', live.length]]
       .map(([k,v])=>'<div class="card" style="margin:0;padding:12px 14px"><b style="display:block;font-size:22px;color:var(--navy)">'+v+'</b><span class="muted small">'+k+'</span></div>').join('');
     renderOnb();
   }
@@ -440,24 +442,34 @@ tr.dirty td{background:#fff8e6}
   function renderOnb(){
     const st = $('#oStage').value, q = $('#oq').value.toLowerCase(); let html = '', n = 0;
     if (st === 'claims'){
-      const list = onbClaims.filter(c => (!c.company_id && !['Rejected','Spam'].includes(c.status)) && (!q || [c.company,c.name,c.email,c.city].join(' ').toLowerCase().includes(q)));
-      n = list.length;
+      const KN = { directory_claim: 'Directory claim', listing: 'New company (not in directory)', territory_application: 'Territory application' };
+      const list = onbClaims.filter(c => (!c.company_id && !['Rejected','Spam','Declined'].includes(c.status)) && (!q || [c.company,c.name,c.email,c.city].join(' ').toLowerCase().includes(q)));
+      const paid = (terr||[]).filter(t => ['sold','verifying'].includes(t.status) && !t.exclusive_company_id && (!q || [t.company_name,t.contact_email,t.city].join(' ').toLowerCase().includes(q)));
+      n = list.length + paid.length;
       html = '<table><thead><tr><th>Received</th><th>Company</th><th>Contact</th><th>License / IICRC / insurance</th><th>Checks</th><th></th></tr></thead><tbody>'
-        + list.map(c => { const d = c.data || {}, lic = d['License #'] || '', iicrc = d['IICRC #'] || '', ins = d['Insurance'] || '';
+        + list.map(c => { const d = c.data || {}, lic = d['License #'] || '', iicrc = d['IICRC #'] || d['IICRC'] || '', ins = d['Insurance'] || '';
           return '<tr data-id="'+c.id+'"><td class="small">'+new Date(c.received_at).toLocaleDateString()+'</td>'
-          + '<td><b>'+esc(c.company)+'</b><div class="small muted">'+esc([c.city,c.state].filter(Boolean).join(', '))+(c.listing_id?' &middot; listing '+esc(c.listing_id):' &middot; new listing')+'</div>'+(c.website?'<a class="small" target="_blank" href="'+esc(c.website)+'">'+esc(c.website)+'</a>':'')+'</td>'
+          + '<td><span class="small" style="font-weight:700;color:var(--navy)">'+esc(KN[c.kind]||c.kind)+'</span><br><b>'+esc(c.company)+'</b><div class="small muted">'+esc([c.city,c.state].filter(Boolean).join(', '))+(c.territory_slug?' &middot; territory '+esc(c.territory_slug):'')+(c.listing_id?' &middot; listing '+esc(c.listing_id):' &middot; new listing')+'</div>'+(c.website?'<a class="small" target="_blank" href="'+esc(c.website)+'">'+esc(c.website)+'</a>':'')+'</td>'
           + '<td class="small">'+esc(c.name)+'<br>'+esc(c.email)+'<br>'+esc(c.phone)+'</td>'
           + '<td class="small">License: '+esc(lic||'none given')+' <a target="_blank" href="https://www.cslb.ca.gov/OnlineServices/CheckLicenseII/CheckLicense.aspx">check</a><br>IICRC: '+esc(iicrc||'none given')+' <a target="_blank" href="https://iicrcnet.org/#/locator">check</a><br>Insurance: '+esc(ins||'none given')+'</td>'
           + '<td class="small"><label><input type="checkbox" data-ck="license_checked"'+(c.license_checked?' checked':'')+'> License</label><br><label><input type="checkbox" data-ck="iicrc_checked"'+(c.iicrc_checked?' checked':'')+'> IICRC</label><br><label><input type="checkbox" data-ck="insurance_checked"'+(c.insurance_checked?' checked':'')+'> Insurance</label></td>'
           + '<td><button class="act" data-a="approve">Approve and invite</button><br><button class="link red" data-a="reject" style="margin-top:6px">Reject</button></td></tr>'; }).join('')
+        + paid.map(t => '<tr data-tid="'+t.id+'"><td class="small">'+(t.paid_on?new Date(t.paid_on).toLocaleDateString():'')+'</td>'
+          + '<td><span class="small" style="font-weight:700;color:#15803d">Paid territory, no company yet</span><br><b>'+esc(t.company_name||'(no company name)')+'</b><div class="small muted">'+esc(t.city)+', '+esc(t.state)+'</div></td>'
+          + '<td class="small">'+esc(t.contact_name||'')+'<br>'+esc(t.contact_email||'')+'<br>'+esc(t.contact_phone||'')+'</td><td class="small">Verify license, IICRC and insurance after they set up their profile.</td><td></td>'
+          + '<td><button class="act" data-a="buyer">Create company and invite</button></td></tr>').join('')
         + '</tbody></table>';
       $('#oHelp').textContent = 'Check each item against the state license board, the IICRC locator and their insurance certificate. Approving creates the company, makes the claimant the portal owner and emails them a link to set their password. Verified is set only when all three are checked.';
     } else if (st === 'approved' || st === 'live'){
-      const list = onbCos.filter(c => (st === 'live') === (c.onboarding_status === 'live') && (!q || [c.name,c.owner_email].join(' ').toLowerCase().includes(q)));
+      const isLive = c => c.onboarding_status === 'live' || (!c.onboarding_status && c.verified);
+      const list = onbCos.filter(c => (st === 'live') === isLive(c) && (!q || [c.name,c.owner_email,c.territories].join(' ').toLowerCase().includes(q)));
+      const tOpts = '<option value="">Assign a territory...</option>' + (terr||[]).filter(t => !t.exclusive_company_id).map(t => '<option value="'+t.id+'">'+esc(t.city)+', '+esc(t.state)+' ('+esc(t.status)+')</option>').join('');
       n = list.length;
-      html = '<table><thead><tr><th>Company</th><th>Owner</th><th>Setup</th><th>Leads</th><th></th></tr></thead><tbody>'
+      html = '<table><thead><tr><th>Company</th><th>Owner</th><th>Territory owner of</th><th>Setup</th><th>Leads</th><th></th></tr></thead><tbody>'
         + list.map(c => '<tr data-co="'+c.company_id+'"><td><b>'+esc(c.name)+'</b><div class="small muted">'+esc(c.listing_tier)+(c.verified?' &middot; verified':' &middot; not verified')+'</div></td>'
           + '<td class="small">'+esc(c.owner_email||'no owner yet')+'<br>'+(c.invited_at?'Invited '+new Date(c.invited_at).toLocaleDateString():'Not invited yet')+(c.owner_signed_in?'<br>Last sign-in '+new Date(c.owner_signed_in).toLocaleDateString():'')+'</td>'
+          + '<td class="small">'+((terr||[]).filter(t => t.exclusive_company_id === c.company_id).map(t => '<div><b>'+esc(t.city)+', '+esc(t.state)+'</b> <span class="muted">'+esc(t.status)+'</span> <button class="link red" data-a="release" data-t="'+t.id+'">Release</button></div>').join('') || '<span class="muted">None</span>')
+          + '<select data-assign style="margin-top:4px;max-width:200px">'+tOpts+'</select></td>'
           + '<td>'+setupChecks(c).map(([ok,t])=>chip(ok,t)).join('')+'</td><td>'+c.leads+'</td>'
           + '<td><button class="act alt" data-a="invite">'+(c.invited_at?'Resend invite':'Send invite')+'</button>'
           + (st==='approved' ? '<br><button class="act" data-a="live" style="margin-top:6px">Mark live</button>' : '<br><button class="link" data-a="unlive" style="margin-top:6px">Move back to setup</button>')+'</td></tr>').join('')
@@ -476,7 +488,16 @@ tr.dirty td{background:#fff8e6}
     $('#oCount').textContent = n + ' shown'; $('#oBody').innerHTML = html || '<p class="muted">Nothing here.</p>';
   }
   $('#oStage').onchange = renderOnb; $('#oq').oninput = renderOnb;
-  $('#oBody').addEventListener('change', async e => { const k = e.target.dataset.ck; if (!k) return; const id = e.target.closest('tr').dataset.id;
+  $('#oBody').addEventListener('change', async e => {
+    if (e.target.hasAttribute('data-assign')){
+      const tid = e.target.value; if (!tid) return; const cid = e.target.closest('tr').dataset.co, c = onbCos.find(x=>x.company_id===cid), t = terr.find(x=>x.id===tid);
+      if (!confirm('Make ' + c.name + ' the exclusive owner of ' + t.city + ', ' + t.state + '? Leads there route to them, the city shows as taken, and other companies come off that city page.')){ e.target.value = ''; return; }
+      const patch = { exclusive_company_id: cid, company_name: c.name, contact_email: t.contact_email || c.owner_email, lead_email: t.lead_email || c.owner_email };
+      if (!['sold','house','verifying'].includes(t.status)) patch.status = 'sold';
+      const { error } = await db.from('territories').update(patch).eq('id', tid); if (error) return flash($('#msg'), error.message, false);
+      flash($('#msg'), c.name + ' now owns ' + t.city + '. Add its ZIP3s in the Territories tab so leads route there.', true); await loadAll(); return loadOnb();
+    }
+    const k = e.target.dataset.ck; if (!k) return; const id = e.target.closest('tr').dataset.id;
     const { error } = await db.from('form_submissions').update({ [k]: e.target.checked }).eq('id', id); if (error){ e.target.checked = !e.target.checked; return flash($('#msg'), error.message, false); }
     const c = onbClaims.find(x=>x.id===id); if (c) c[k] = e.target.checked; });
   async function sendInvite(cid){
@@ -498,6 +519,14 @@ tr.dirty td{background:#fff8e6}
         if (!confirm('Reject this claim?')) return;
         const { error } = await db.from('form_submissions').update({ status: 'Rejected' }).eq('id', tr.dataset.id); if (error) return flash($('#msg'), error.message, false); loadOnb();
       } else if (a === 'invite'){ await sendInvite(tr.dataset.co); loadOnb(); }
+      else if (a === 'buyer'){
+        const r = await db.rpc('approve_territory_buyer', { tid: tr.dataset.tid }); if (r.error) return flash($('#msg'), r.error.message, false);
+        await sendInvite(r.data); await loadAll(); await loadOnb();
+      } else if (a === 'release'){
+        const t = terr.find(x=>x.id===e.target.dataset.t); if (!confirm('Release ' + t.city + ', ' + t.state + '? It goes back to available and leads stop routing to this company.')) return;
+        const { error } = await db.from('territories').update({ exclusive_company_id: null, status: 'available', company_name: null }).eq('id', t.id);
+        if (error) return flash($('#msg'), error.message, false); await loadAll(); loadOnb();
+      }
       else if (a === 'live' || a === 'unlive'){
         const { error } = await db.from('companies').update(a === 'live' ? { onboarding_status: 'live', live_at: new Date().toISOString() } : { onboarding_status: 'approved' }).eq('id', tr.dataset.co);
         if (error) return flash($('#msg'), error.message, false); flash($('#msg'), a === 'live' ? 'Company is live.' : 'Moved back to setup.', true); loadOnb();
@@ -646,7 +675,7 @@ tr.dirty td{background:#fff8e6}
     if (error) return flash($('#msg'), error.message, false);
     team = data || [];
     $('#teamRows').innerHTML = team.map(m => '<tr data-email="'+esc(m.email)+'"><td>'+esc(m.name)+'</td><td>'+esc(m.email)+'</td>'
-      + '<td><select data-f="role">'+['owner','admin','manager'].map(r=>'<option'+(r===m.role?' selected':'')+'>'+r+'</option>').join('')+'</select></td>'
+      + '<td><select data-f="role">'+[['owner','Super admin'],['admin','Admin'],['manager','Manager']].map(([r,n])=>'<option value="'+r+'"'+(r===m.role?' selected':'')+'>'+n+'</option>').join('')+'</select></td>'
       + '<td class="small">'+(m.added_at||'').slice(0,10)+'</td><td><button class="link red" data-a="del">Remove</button></td></tr>').join('');
   }
   $('#teamRows').addEventListener('change', async e => {
