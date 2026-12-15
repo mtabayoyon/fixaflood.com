@@ -52,7 +52,18 @@
       (ctx.atmosphere||[]).map(r=>[r.location||'', r.temp_f, r.rh, r.gpp ?? '', fdate(r.taken_at)]));
     if (key === 'equipment_list') return t(['Equipment','Qty','Room','Placed','Removed'],
       (ctx.equipment||[]).map(r=>[r.equipment, r.quantity, r.room||'', fdate(r.placed_on), fdate(r.removed_on)]));
+    if (key === 'review_links'){
+      const links = reviewLinks(ctx);
+      if (!links.length) return null;
+      return '<div class="fd-reviews">'+links.map(l=>'<a href="'+esc(l.url)+'" target="_blank" rel="noopener">'+esc(l.label)+'</a>').join('')+'</div>';
+    }
     return null;
+  }
+  // Review sites from the company's document settings (shown to every customer the same way)
+  function reviewLinks(ctx){
+    const st = (ctx.company && ctx.company.settings) || {}, ok = u => /^https?:\/\//i.test(String(u||'').trim());
+    return [['google_review_url','Review us on Google'],['yelp_url','Review us on Yelp'],['facebook_url','Review us on Facebook'],['bbb_url','Review us on the BBB'],['other_review_url', st.other_review_label || 'Leave a review']]
+      .filter(x => ok(st[x[0]])).map(x => ({ url: String(st[x[0]]).trim(), label: x[1] }));
   }
 
   // opts: { mode: 'prepare' | 'sign' | 'final' | 'preview', values, answers, initials }
@@ -125,6 +136,7 @@
         if (only){
           const b = blockMerge(only[1], ctx);
           if (b){ flush(); out += b; continue; }
+        if (only[1] === 'review_links'){ flush(); out += (mode === 'prepare' || mode === 'preview') ? '<p><span class="fd-missing">[review links: add your Google, Yelp and other review pages in Forms, Document settings]</span></p>' : ''; continue; }
           const v = merges[only[1]];
           if (v && /\n/.test(v) && depth < 2){ flush(); out += blocks(v, depth + 1); continue; }
         }
@@ -205,8 +217,9 @@
     + '.fd input.fd-in{width:auto!important;min-width:160px;padding:3px 6px!important;border-radius:5px!important}.fd input.fd-num{width:120px!important;min-width:0}.fd textarea.fd-long{width:100%!important;padding:6px!important}'
     + '.fd .fd-ck input{width:18px!important;height:18px!important;vertical-align:middle;margin:0 4px 0 0}'
     + '.fd .fd-rate{display:flex!important}.fd .fd-rate label{display:inline-block!important}.fd .fd-rate input{position:absolute!important;opacity:0!important;width:1px!important;height:1px!important;padding:0!important}'
+    + '.fd-reviews{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}.fd-reviews a{background:#00264d;color:#fff;text-decoration:none;padding:9px 14px;border-radius:8px;font-weight:700;font-size:13.5px}'
     + '@media print{.fd-in{border:none;border-bottom:1px solid #14213d;background:none}}';
   if (!document.getElementById('fd-css')){ const s = document.createElement('style'); s.id = 'fd-css'; s.textContent = css; document.head.appendChild(s); }
 
-  window.FAFDocs = { render, fields, collect, missing, mergeMap, slug, LEAD_KEYS, fdate, money };
+  window.FAFDocs = { reviewLinks, render, fields, collect, missing, mergeMap, slug, LEAD_KEYS, fdate, money };
 })();

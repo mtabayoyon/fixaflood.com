@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Thank you</title>
+<link rel="icon" href="/assets/favicon.ico" sizes="any">
+<style>
+body{margin:0;font-family:Arial,Helvetica,sans-serif;background:#f3f7fb;color:#14213d}
+main{max-width:520px;margin:40px auto;padding:16px}.card{background:#fff;border:1px solid #dfe6ee;border-radius:12px;padding:24px;text-align:center}
+h1{font-size:20px;color:#00264d}.muted{color:#5b6b82}img{max-height:60px;max-width:220px}
+</style>
+</head>
+<body>
+<main><div class="card" id="box"><p class="muted">One moment...</p></div></main>
+<script src="/assets/config.js"></script>
+<script src="/assets/db.js"></script>
+<script>
+(async function(){
+  const q = new URLSearchParams(location.search), t = q.get('t'), box = document.getElementById('box');
+  const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  if (!t || !/^[0-9a-f-]{36}$/i.test(t)){ box.innerHTML = '<p>This link is incomplete.</p>'; return; }
+  let db; try { db = await window.fafDb(); } catch(e){ box.innerHTML = '<p>Sorry, something went wrong. Please try again.</p>'; return; }
+  if (q.get('s')){
+    const { data } = await db.rpc('review_click', { t, site: q.get('s') });
+    if (data && /^https?:\/\//i.test(data)){ location.replace(data); return; }
+    box.innerHTML = '<p>Sorry, that review page is not available.</p>'; return;
+  }
+  const why = q.get('stop') === 'reviewed' ? 'reviewed' : 'unsubscribe';
+  const { data } = await db.rpc('review_stop', { t, why });
+  const co = (data && data.company) || 'us';
+  box.innerHTML = why === 'reviewed'
+    ? '<h1>Thank you!</h1><p>We really appreciate you taking the time to review '+esc(co)+'. We won\'t send any more reminders.</p>'
+    : '<h1>Done</h1><p>You won\'t get any more review reminders from '+esc(co)+'.</p>';
+})();
+</script>
+</body>
+</html>
