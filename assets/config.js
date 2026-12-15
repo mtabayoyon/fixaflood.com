@@ -7,5 +7,8 @@ window.FAF_CONFIG = { API_BASE: "",
   VANITY: "1-855-FIX-AFLOOD",
   MAX_PHOTOS: 6,
   MAX_VIDEO_MB: 100,
-  VIDEO_FRAMES: 6
+  VIDEO_FRAMES: 6,
+  // Supabase (database for listings, company logins and reviews). The publishable key is safe in public code; RLS guards the data.
+  SUPABASE_URL: "https://ndmpnrolasnmififwhah.supabase.co",
+  SUPABASE_KEY: "sb_publishable_ot2MXAmLgtCveWxysKXupg_umwBzofF"
 };
