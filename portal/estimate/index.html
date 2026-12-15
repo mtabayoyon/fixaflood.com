@@ -59,6 +59,17 @@ tr.sec td{background:#f3f7fb;font-weight:700;color:var(--navy)}
     <div class="muted" id="cust" style="margin-top:8px"></div>
   </div>
 
+  <div class="card noprint" id="signPanel">
+    <div class="bar"><strong>Customer signature</strong><span class="muted small" id="signStatus"></span><span style="margin-left:auto"></span>
+      <button class="act" id="sendSign">Send for signature</button><button class="act alt" id="signHere">Sign on this device</button></div>
+    <div id="sendBox" class="hide" style="margin-top:10px">
+      <div class="bar"><input id="signLink" readonly style="flex:1"><button class="act alt" id="copyLink">Copy link</button></div>
+      <div class="bar" style="margin-top:8px"><a class="act" id="mailLink" style="text-decoration:none">Email it</a><a class="act alt" id="smsLink" style="text-decoration:none">Text it</a>
+        <span class="muted small">Opens your email or text app with the message ready to send.</span></div>
+    </div>
+  </div>
+  <div class="card hide" id="sigCard"></div>
+
   <div class="card noprint">
     <strong>Job measurements</strong> <span class="muted small">(equipment days and rooms fill in from the job file; enter square footage)</span>
     <div class="grid" style="margin-top:8px" id="measures"></div>
@@ -304,7 +315,7 @@ tr.sec td{background:#f3f7fb;font-weight:700;color:var(--navy)}
       if (ins.error) return flash('Lines not saved: ' + ins.error.message, false);
     }
     if (!q.get('id')) history.replaceState(null, '', '?id=' + est.id);
-    dirty = false; fillHeader(); flash('Saved ' + est.estimate_no + '.', true);
+    dirty = false; fillHeader(); flash('Saved ' + est.estimate_no + '.', true); if (typeof renderSignature === 'function') renderSignature();
   }
   $('#saveBtn').onclick = save;
   $('#printBtn').onclick = async () => { if (dirty || !est.id) await save(); window.print(); };
@@ -333,10 +344,47 @@ tr.sec td{background:#f3f7fb;font-weight:700;color:var(--navy)}
   if (!est.id && co.default_op_pct != null) est.op_pct = Number(co.default_op_pct);
   if (!est.id && !est.terms && co.default_terms) est.terms = co.default_terms;
   if (!est.id && !est.terms) est.terms = 'This estimate is based on conditions observed at the time of inspection. Hidden damage found during work may require a revised estimate. Valid for 30 days.';
+  // ---- e-signature
+  const signUrl = () => location.origin + '/sign/?t=' + est.public_token;
+  async function renderSignature(){
+    const signed = est.status === 'signed';
+    $('#signStatus').textContent = signed ? 'Signed by ' + (est.signer_name||'') + ' on ' + new Date(est.signed_at).toLocaleString()
+      : est.status === 'declined' ? 'Declined by the customer' : est.status === 'sent' ? 'Sent, waiting for signature' : 'Not sent yet';
+    $('#sendSign').classList.toggle('hide', signed); $('#signHere').classList.toggle('hide', signed || est.status === 'declined');
+    if (!est.id) return;
+    const { data } = await db.from('estimate_signatures').select('*').eq('estimate_id', est.id).order('created_at', { ascending:false }).limit(1);
+    const sg = data && data[0];
+    if (sg && sg.action === 'signed'){
+      $('#sigCard').classList.remove('hide');
+      $('#sigCard').innerHTML = '<b>Customer signature</b><img src="'+esc(sg.signature_png)+'" alt="Signature" style="max-width:320px;max-height:110px;display:block;border-bottom:1px solid #14213d">'
+        + '<div class="small">'+esc(sg.signer_name)+(sg.signer_email?' &middot; '+esc(sg.signer_email):'')+' &middot; '+new Date(sg.created_at).toLocaleString()+'</div>'
+        + '<div class="small muted noprint">Signed total '+money(sg.snapshot && sg.snapshot.estimate ? sg.snapshot.estimate.total : est.total)+(sg.ip?' &middot; IP '+esc(sg.ip):'')+'</div>';
+      const snapTotal = sg.snapshot && sg.snapshot.estimate ? Number(sg.snapshot.estimate.total) : null;
+      if (snapTotal != null && Math.abs(snapTotal - Number(est.total)) > 0.009) flash('Heads up: this estimate was changed after the customer signed. The signed version total was ' + money(snapTotal) + '.', false);
+    } else $('#sigCard').classList.add('hide');
+  }
+  async function ensureSaved(){ if (dirty || !est.id) await save(); return !!est.id; }
+  $('#sendSign').onclick = async () => {
+    if (!await ensureSaved()) return;
+    if (est.status === 'draft' || est.status === 'declined'){ $('#status').value = 'sent'; await save(); }
+    const url = signUrl(), name = ((lead.first_name||'')+' '+(lead.last_name||'')).trim() || 'there';
+    const subj = 'Your estimate ' + est.estimate_no + ' from ' + (co.name||'');
+    const body = 'Hi ' + name.split(' ')[0] + ',\n\nHere is your estimate ' + est.estimate_no + ' for ' + money(est.total) + '. You can review and sign it here:\n' + url
+      + '\n\nCall us with any questions' + (co.phone ? ' at ' + co.phone : '') + '.\n\n' + (co.name||'');
+    $('#signLink').value = url; $('#sendBox').classList.remove('hide');
+    $('#mailLink').href = 'mailto:' + encodeURIComponent(lead.email||'') + '?subject=' + encodeURIComponent(subj) + '&body=' + encodeURIComponent(body);
+    $('#smsLink').href = 'sms:' + encodeURIComponent(lead.phone||'') + '?&body=' + encodeURIComponent('Your estimate from ' + (co.name||'') + ' (' + money(est.total) + '): ' + url);
+    renderSignature();
+  };
+  $('#copyLink').onclick = async () => { try { await navigator.clipboard.writeText($('#signLink').value); flash('Link copied.', true); } catch(e){ $('#signLink').select(); } };
+  $('#signHere').onclick = async () => { if (!await ensureSaved()) return; window.open(signUrl(), '_blank'); };
+  window.addEventListener('focus', async () => { if (!est.id) return; const r = await db.from('estimates').select('status,signed_at,signer_name').eq('id', est.id).single();
+    if (r.data && r.data.status !== est.status){ Object.assign(est, r.data); fillHeader(); renderSignature(); } });
+
   const pct = Number(est.price_adjust_pct)||0;
   $('#adjNote').innerHTML = pct ? '<b>Territory pricing:</b> lines added here are '+(pct>0?'+':'')+pct+'% vs. your price list'+(est.price_territory?' ('+esc(est.price_territory)+')':'')+'.'
     : '<span class="muted">Prices come straight from your price list'+(est.price_territory?' ('+esc(est.price_territory)+', no territory adjustment)':'')+'.</span>';
-  fillHeader(); renderLines();
+  fillHeader(); renderLines(); renderSignature();
 })();
 </script>
 </body>
