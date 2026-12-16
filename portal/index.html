@@ -490,10 +490,11 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
     const S = Number(rs[0].reading), d = (new Date(last.taken_at) - new Date(rs[0].taken_at)) / dayMs, tgt = targetAt(pt, S, d);
     return Number(last.reading) <= tgt * 1.1 + 0.05 ? ['On track', 'ok'] : ['Behind target', 'wet'];
   }
-  function dryChart(pt, rs){
+  function dryChart(pt, rs, origin){
     const D = pt.dry_standard == null ? null : Number(pt.dry_standard), N = Math.max(pctsOf(pt).length - 1, 1);
     const W = 320, H = 130, L = 30, R = 8, T = 8, B = 22;
-    const t0 = rs.length ? new Date(rs[0].taken_at).getTime() : Date.now();
+    const t0 = origin != null ? Math.min(origin, rs.length ? new Date(rs[0].taken_at).getTime() : origin) : (rs.length ? new Date(rs[0].taken_at).getTime() : Date.now());
+    const s0 = rs.length ? (new Date(rs[0].taken_at).getTime() - t0) / dayMs : 0;
     const days = rs.map(r => (new Date(r.taken_at).getTime() - t0) / dayMs);
     const maxD = Math.max(N, ...days, 1) + 0.3;
     const S = rs.length ? Number(rs[0].reading) : null;
@@ -502,12 +503,12 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
     const x = d => L + (W - L - R) * d / maxD, y = v => T + (H - T - B) * (1 - v / maxY);
     let g = '<svg viewBox="0 0 '+W+' '+H+'" style="width:100%;max-width:520px;height:auto;display:block" role="img" aria-label="Drying chart for '+esc(pt.material)+'">';
     for (let i = 0; i <= 4; i++){ const v = maxY * i / 4; g += '<line x1="'+L+'" x2="'+(W-R)+'" y1="'+y(v)+'" y2="'+y(v)+'" stroke="#eef2f6"/><text x="'+(L-4)+'" y="'+(y(v)+3)+'" font-size="9" text-anchor="end" fill="#6b7385">'+(Math.round(v*10)/10)+'</text>'; }
-    for (let d = 0; d <= Math.floor(maxD); d++) g += '<text x="'+x(d)+'" y="'+(H-6)+'" font-size="9" text-anchor="middle" fill="#6b7385">'+new Date(t0 + d*dayMs).toLocaleDateString([], {month:'short',day:'numeric'})+'</text>';
+    for (let d = 0; d <= Math.floor(maxD); d++) g += '<text x="'+x(d)+'" y="'+(H-6)+'" font-size="9" text-anchor="middle" fill="#6b7385">Day '+(d+1)+' · '+new Date(t0 + d*dayMs).toLocaleDateString([], {month:'numeric',day:'numeric'})+'</text>';
     if (D != null) g += '<line x1="'+L+'" x2="'+(W-R)+'" y1="'+y(D)+'" y2="'+y(D)+'" stroke="#15803d" stroke-dasharray="4 3"/><text x="'+(W-R)+'" y="'+(y(D)-3)+'" font-size="9" text-anchor="end" fill="#15803d">Dry standard '+D+'</text>';
     if (S != null){
-      let path = ''; for (let i = 0; i <= 40; i++){ const d = maxD * i / 40; path += (i ? 'L' : 'M') + x(d).toFixed(1) + ' ' + y(targetAt(pt, S, d)).toFixed(1); }
+      let path = ''; for (let i = 0; i <= 40; i++){ const d = s0 + (maxD - s0) * i / 40; path += (i ? 'L' : 'M') + x(d).toFixed(1) + ' ' + y(targetAt(pt, S, d - s0)).toFixed(1); }
       g += '<path d="'+path+'" fill="none" stroke="#9aa6b8" stroke-width="1.5" stroke-dasharray="5 4"/>';
-      pctsOf(pt).forEach((pc, i) => { g += '<circle cx="'+x(i).toFixed(1)+'" cy="'+y(targetAt(pt, S, i)).toFixed(1)+'" r="2.6" fill="#fff" stroke="#9aa6b8"><title>Day '+(i+1)+' target '+(Math.round(targetAt(pt, S, i)*10)/10)+'</title></circle>'; });
+      pctsOf(pt).forEach((pc, i) => { g += '<circle cx="'+x(s0 + i).toFixed(1)+'" cy="'+y(targetAt(pt, S, i)).toFixed(1)+'" r="2.6" fill="#fff" stroke="#9aa6b8"><title>Day '+(i+1)+' target '+(Math.round(targetAt(pt, S, i)*10)/10)+'</title></circle>'; });
     }
     if (rs.length){
       g += '<polyline fill="none" stroke="#00264d" stroke-width="2" points="'+rs.map((r,i)=>x(days[i]).toFixed(1)+','+y(Number(r.reading)).toFixed(1)).join(' ')+'"/>';
@@ -517,6 +518,10 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
       : pc.map((p,i)=>'Day '+(i+1)+' <b>'+(Math.round(targetAt(pt, S, i)*10)/10)+'</b>').join(' &rarr; ');
     return g + '</svg><div class="small muted" style="margin-top:2px"><span style="color:#00264d;font-weight:700">&#9472;</span> Readings &nbsp; <span style="color:#9aa6b8">- - -</span> Target &nbsp; <span style="color:#15803d">- - -</span> Dry standard'+(rs.some(r=>r.is_default)?' &nbsp; &#9675; Default (not measured)':'')+'</div><div class="small" style="margin-top:2px">Targets: '+tg+'</div>';
   }
+  // Day 1 = the date of loss (or the first reading if no date of loss is set)
+  const lossStart = (l, firstAt) => { const f = firstAt ? new Date(firstAt) : null; if (!l || !l.date_of_loss) return f ? new Date(f.getFullYear(), f.getMonth(), f.getDate()).getTime() : null;
+    const [y,m,d] = String(l.date_of_loss).slice(0,10).split('-').map(Number); return new Date(y, m-1, d).getTime(); };
+  const dayNo = (t0, at) => Math.floor((new Date(at).getTime() - t0) / dayMs) + 1;
   const sameDay = (a, b) => new Date(a).toDateString() === new Date(b).toDateString();
   async function jobMoisture(l){
     try { await db.rpc('ensure_moisture_points', { lid: l.id }); } catch(_){}
@@ -533,10 +538,10 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
         return '<div class="mp" data-p="'+p.id+'"><div class="mp-h"><div><b>'+esc(p.material)+'</b> <span class="muted small">'+esc([p.room,p.location].filter(Boolean).join(' · '))+'</span>'
           + '<div class="small muted">Added '+new Date(p.created_at).toLocaleDateString([], {month:'short',day:'numeric'})+' · Dry standard <b>'+(p.dry_standard??'not set')+'</b>'+(p.meter?' · '+esc(p.meter):'')+(last?' · last '+last.reading:'')+'</div></div>'
           + '<span class="'+st[i][1]+' small">'+st[i][0]+'</span></div>'
-          + dryChart(p, rs)
+          + dryChart(p, rs, lossStart(l, rs[0] && rs[0].taken_at))
           + '<div class="bar" style="margin:8px 0 0"><input class="mIn" data-p="'+p.id+'" type="number" step="0.1" inputmode="decimal" placeholder="New reading" style="width:130px">'
           + '<button class="link" data-edit="'+p.id+'">Edit point</button><button class="link" data-hist="'+p.id+'">Hide readings</button><button class="link red" data-rm="'+p.id+'">Remove</button></div>'
-          + '<table class="mini" id="h'+p.id+'"><thead><tr><th>Day</th><th>Date</th><th>Reading</th><th>By</th><th></th></tr></thead><tbody>'+rs.map(r=>'<tr><td>'+(Math.floor((new Date(r.taken_at) - new Date(rs[0].taken_at)) / dayMs + 0.5) + 1)+'</td><td class="small">'+new Date(r.taken_at).toLocaleString([], {weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})+'</td><td class="'+(r.is_default?'muted':(p.dry_standard!=null&&Number(r.reading)<=Number(p.dry_standard)?'ok':'wet'))+'">'+r.reading+(r.is_default?' <span class="tag">Default</span>':'')+'</td><td class="small">'+esc(r.is_default?'not measured':(r.taken_by||''))+'</td><td><button class="link" data-medit="'+r.id+'">Edit</button><button class="link red" data-del="'+r.id+'">&times;</button></td></tr>').join('')+'</tbody></table></div>'; }).join('')
+          + '<table class="mini" id="h'+p.id+'"><thead><tr><th>Day</th><th>Date</th><th>Reading</th><th>By</th><th></th></tr></thead><tbody>'+rs.map(r=>'<tr><td>'+dayNo(lossStart(l, rs[0].taken_at), r.taken_at)+'</td><td class="small">'+new Date(r.taken_at).toLocaleString([], {weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})+'</td><td class="'+(r.is_default?'muted':(p.dry_standard!=null&&Number(r.reading)<=Number(p.dry_standard)?'ok':'wet'))+'">'+r.reading+(r.is_default?' <span class="tag">Default</span>':'')+'</td><td class="small">'+esc(r.is_default?'not measured':(r.taken_by||''))+'</td><td><button class="link" data-medit="'+r.id+'">Edit</button><button class="link red" data-del="'+r.id+'">&times;</button></td></tr>').join('')+'</tbody></table></div>'; }).join('')
       + '<details class="mp"><summary><b>+ Add a moisture point</b></summary><div class="form3">'+roomInput('mRoom', rooms)+'<input id="mLoc" placeholder="Location (N wall 12 in up)">'
       + '<select id="mMat">'+mats.map(m=>'<option>'+esc(m)+'</option>').join('')+'</select><input id="mDry" type="number" step="0.1" placeholder="Dry standard"><input id="mMeter" placeholder="Meter / scale"><input id="mPcts" value="100, 80, 75" title="Target % of the first reading for day 1, 2, 3" placeholder="Targets %: 100, 80, 75"><label class="small muted" style="display:block">Date added<input id="mStart" type="datetime-local" value="'+nowLocal()+'" style="width:100%"></label><label class="small muted" style="display:block">First reading (optional)<input id="mFirst" type="number" step="0.1" inputmode="decimal" style="width:100%"></label></div>'
       + '<div class="bar" style="margin-top:6px"><button class="act" id="mAddPt">Add point</button></div><p class="small muted">Tip: take a reading of the same material in an unaffected room and use it as the dry standard.</p></details>';
@@ -583,10 +588,10 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
   const ATMO_LOCS = ['Outside', 'Unaffected area', 'Affected area', 'Dehu exhaust'];
   const ATMO_COL = { 'Outside': '#94a3b8', 'Unaffected area': '#15803d', 'Affected area': '#00264d', 'Dehu exhaust': '#1fb5d6' };
   const ATMO_PCTS = [100, 80, 75];
-  function atmoChart(rows){
+  function atmoChart(rows, origin){
     const asc = rows.slice().sort((x,y)=>new Date(x.taken_at)-new Date(y.taken_at)).filter(r=>r.gpp!=null);
     if (!asc.length) return '<div class="small muted" style="margin:8px 0">The GPP chart and affected-area targets fill in from the first readings. Targets: day 1 100%, day 2 80%, day 3 75% of the first affected-area GPP.</div>';
-    const t0 = new Date(asc[0].taken_at).getTime(), dd = r => (new Date(r.taken_at).getTime() - t0) / dayMs;
+    const t0 = origin != null ? Math.min(origin, new Date(asc[0].taken_at).getTime()) : new Date(asc[0].taken_at).getTime(), dd = r => (new Date(r.taken_at).getTime() - t0) / dayMs;
     const W = 320, H = 150, L = 30, R = 8, T = 8, B = 22;
     const aff = asc.filter(r=>r.location==='Affected area'), unaff = asc.filter(r=>r.location==='Unaffected area');
     const goal = unaff.length ? Number(unaff[unaff.length-1].gpp) : null, S = aff.length ? Number(aff[0].gpp) : null, a0 = aff.length ? dd(aff[0]) : 0;
@@ -595,7 +600,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
     const x = d => L + (W - L - R) * d / maxD, y = v => T + (H - T - B) * (1 - v / maxY);
     let g = '<svg viewBox="0 0 '+W+' '+H+'" style="width:100%;max-width:560px;height:auto;display:block" role="img" aria-label="GPP chart">';
     for (let i = 0; i <= 4; i++){ const v = maxY * i / 4; g += '<line x1="'+L+'" x2="'+(W-R)+'" y1="'+y(v)+'" y2="'+y(v)+'" stroke="#eef2f6"/><text x="'+(L-4)+'" y="'+(y(v)+3)+'" font-size="9" text-anchor="end" fill="#6b7385">'+Math.round(v)+'</text>'; }
-    for (let d = 0; d <= Math.floor(maxD); d++) g += '<text x="'+x(d)+'" y="'+(H-6)+'" font-size="9" text-anchor="middle" fill="#6b7385">'+new Date(t0 + d*dayMs).toLocaleDateString([], {month:'short',day:'numeric'})+'</text>';
+    for (let d = 0; d <= Math.floor(maxD); d++) g += '<text x="'+x(d)+'" y="'+(H-6)+'" font-size="9" text-anchor="middle" fill="#6b7385">Day '+(d+1)+' · '+new Date(t0 + d*dayMs).toLocaleDateString([], {month:'numeric',day:'numeric'})+'</text>';
     if (S != null){ let p = ''; for (let i = 0; i <= 40; i++){ const d = a0 + (maxD - a0) * i / 40; p += (i ? 'L' : 'M') + x(d).toFixed(1) + ' ' + y(tgt(d)).toFixed(1); }
       g += '<path d="'+p+'" fill="none" stroke="#9aa6b8" stroke-width="1.5" stroke-dasharray="5 4"/>'; }
     const locs = [...new Set(asc.map(r=>r.location))];
@@ -621,12 +626,12 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
       + '<table class="mini"><thead><tr><th>Location</th><th>&deg;F</th><th>RH %</th><th>GPP</th><th>Dew pt</th></tr></thead><tbody>'
       + ATMO_LOCS.map((loc,i) => '<tr data-loc="'+esc(loc)+'"><td><span style="color:'+ATMO_COL[loc]+';font-weight:700">&#9679;</span> '+esc(loc)+'</td><td><input class="aT" type="number" step="0.1" inputmode="decimal" style="width:78px"></td><td><input class="aH" type="number" step="0.1" min="0" max="100" inputmode="decimal" style="width:78px"></td><td class="aG"><b></b></td><td class="aD"></td></tr>').join('')
       + '</tbody></table>'
-      + atmoChart(rows||[])
+      + atmoChart(rows||[], lossStart(l, (rows||[]).length ? rows[rows.length-1].taken_at : null))
       + '<details class="mp"><summary><b>+ Reading at another location</b> <span class="small muted">(HVAC, crawlspace, second room)</span></summary><div class="form3"><input id="aLoc" list="aLocL" placeholder="Location"><datalist id="aLocL"><option value="HVAC"><option value="Crawlspace"><option value="Attic"><option value="Affected area 2"></datalist>'
       + '<input id="aTemp" type="number" step="0.1" placeholder="Temp &deg;F"><input id="aRh" type="number" step="0.1" min="0" max="100" placeholder="RH %"></div>'
       + '<div class="bar" style="margin-top:6px"><span id="aCalc" class="small muted">GPP and dew point calculate as you type</span><span style="margin-left:auto"></span><button class="act" id="aAddR">Add reading</button></div></details>'
       + '<table class="mini"><thead><tr><th>When</th><th>Location</th><th>&deg;F</th><th>RH</th><th>GPP</th><th>Dew pt</th><th></th></tr></thead><tbody>'
-      + ((rows||[]).map(r => '<tr'+(r.is_default?' class="muted"':'')+'><td class="small">'+new Date(r.taken_at).toLocaleString([], {weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})+'</td><td>'+esc(r.location)+(r.is_default?' <span class="tag">Default</span>':'')+'</td><td>'+r.temp_f+'</td><td>'+r.rh+'%</td><td><b>'+(r.gpp??'')+'</b></td><td>'+(r.dew_point_f??'')+'</td><td><button class="link" data-aedit="'+r.id+'">Edit</button><button class="link red" data-del="'+r.id+'">&times;</button></td></tr>').join('') || '<tr><td colspan="7" class="muted">No readings yet.</td></tr>')
+      + ((rows||[]).map(r => '<tr'+(r.is_default?' class="muted"':'')+'><td class="small">Day '+dayNo(lossStart(l, rows[rows.length-1].taken_at), r.taken_at)+' · '+new Date(r.taken_at).toLocaleString([], {weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})+'</td><td>'+esc(r.location)+(r.is_default?' <span class="tag">Default</span>':'')+'</td><td>'+r.temp_f+'</td><td>'+r.rh+'%</td><td><b>'+(r.gpp??'')+'</b></td><td>'+(r.dew_point_f??'')+'</td><td><button class="link" data-aedit="'+r.id+'">Edit</button><button class="link red" data-del="'+r.id+'">&times;</button></td></tr>').join('') || '<tr><td colspan="7" class="muted">No readings yet.</td></tr>')
       + '</tbody></table><p class="muted small">GPP = grains of moisture per pound of dry air. Drying is working when the affected area GPP drops toward the unaffected area and the dehu exhaust is well below the affected area.</p>';
     document.querySelectorAll('tr[data-loc]').forEach(tr => { const upd = () => { const t = tr.querySelector('.aT').value, h = tr.querySelector('.aH').value;
       if (t !== '' && h !== ''){ const p = psy(Number(t), Number(h)); tr.querySelector('.aG b').textContent = p.gpp; tr.querySelector('.aD').textContent = p.dew + '°'; } else { tr.querySelector('.aG b').textContent = ''; tr.querySelector('.aD').textContent = ''; } };
