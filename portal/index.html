@@ -1209,20 +1209,31 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
 
   function renderTeam(){
     $('#teamRows').innerHTML = members.map(m => '<tr data-email="'+esc(m.email)+'"><td>'+esc(m.name)+'</td><td>'+esc(m.email)+'</td><td>'+esc(m.role)+'</td><td><input type="checkbox" data-a="notify"'+(m.notify_leads!==false?' checked':'')+((isOwner||m.email===me)?'':' disabled')+'></td><td>'
-      + (isOwner && m.email!==me ? '<button class="link red" data-a="del">Remove</button>' : '') + '</td></tr>').join('') || '<tr><td colspan="5" class="muted">No one added yet.</td></tr>';
+      + (isOwner && m.email!==me ? '<button class="link" data-a="inv">'+(m.invited_at?'Resend invite':'Send invite')+'</button><button class="link red" data-a="del">Remove</button>' : '')
+      + (m.invited_at ? '<div class="small muted">Invited '+new Date(m.invited_at).toLocaleDateString()+'</div>' : '') + '</td></tr>').join('') || '<tr><td colspan="5" class="muted">No one added yet.</td></tr>';
   }
   $('#teamRows').addEventListener('change', async e => { if (e.target.dataset.a!=='notify') return; const email = e.target.closest('tr').dataset.email;
     const { error } = await db.from('company_members').update({ notify_leads: e.target.checked }).eq('company_id', co.id).eq('email', email);
     if (error){ e.target.checked = !e.target.checked; return flash(error.message, false); }
     const m = members.find(x=>x.email===email); if (m) m.notify_leads = e.target.checked; flash('New-lead emails ' + (e.target.checked ? 'on' : 'off') + ' for ' + email + '.', true); });
-  $('#teamRows').addEventListener('click', async e => { if (e.target.dataset.a!=='del') return; const email = e.target.closest('tr').dataset.email;
+  async function inviteMember(email){
+    const call = () => db.functions.invoke('send-estimate', { body: { action: 'invite_member', company_id: co.id, email } });
+    let { data, error } = await call();
+    if (error && error.context && error.context.status === 401){ await db.auth.refreshSession(); ({ data, error } = await call()); }
+    let err = (data && data.error) || null; if (error && !err){ try { err = (await error.context.json()).error; } catch(_){ err = error.message; } }
+    if (err){ flash('Added, but the invite did not send: ' + err, false); return false; }
+    const m = members.find(x => x.email === email); if (m) m.invited_at = new Date().toISOString(); renderTeam();
+    flash('Invite emailed to ' + email + '. They set a password from the email and sign in.', true); return true;
+  }
+  $('#teamRows').addEventListener('click', async e => { if (e.target.dataset.a === 'inv'){ inviteMember(e.target.closest('tr').dataset.email); return; }
+    if (e.target.dataset.a!=='del') return; const email = e.target.closest('tr').dataset.email;
     if (!confirm('Remove '+email+' from this portal?')) return;
     const { error } = await db.from('company_members').delete().eq('company_id', co.id).eq('email', email);
     if (error) return flash(error.message, false); members = members.filter(m=>m.email!==email); renderTeam(); });
   $('#addTm').onclick = async () => { const email = $('#tmEmail').value.trim().toLowerCase(); if (!email.includes('@')) return flash('Enter an email.', false);
     const row = { company_id: co.id, email, name: $('#tmName').value.trim() || null, role: $('#tmRole').value };
     const { error } = await db.from('company_members').insert(row); if (error) return flash(error.message, false);
-    members.push(row); ['#tmEmail','#tmName'].forEach(s=>$(s).value=''); renderTeam(); flash(email+' added. They sign in at fixaflood.com/portal.', true); };
+    members.push(row); ['#tmEmail','#tmName'].forEach(s=>$(s).value=''); renderTeam(); flash(email+' added. Sending their invite...', true); inviteMember(email); };
 
   start();
 })();

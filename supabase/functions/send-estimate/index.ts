@@ -2,6 +2,7 @@
 // action "send":   a logged-in company user emails an estimate's signing link to the customer.
 // action "signed": the public signing page calls this after a signature; emails the company and a copy to the customer.
 // action "send_doc" / "doc_signed": the same two steps for job documents (work authorizations, change orders, releases).
+// action "invite_member": a company owner invites a team member (login plus "set your password" email).
 // action "send_invoice": email an invoice link to the customer (or several people).
 // action "send_package" / "package_view": a job package of documents and photos emailed as one view-only link.
 // action "send_agreement" / "agreement_signed": the Territory and Services Agreement between FixAFlood and a partner company.
@@ -357,6 +358,38 @@ Deno.serve(async (req) => {
         pk.photos = pk.photos.map((p: any) => ({ room: p.room, caption: p.caption, created_at: p.created_at, url: byPath[p.path] || null })).filter((p: any) => p.url);
       }
       return out({ ok: true, ...pk });
+    }
+
+    if (b.action === "invite_member") {
+      // A company owner (or FixAFlood staff) invites a team member: creates their login and emails a "set your password" link
+      const auth = req.headers.get("Authorization") || "";
+      if (!auth.startsWith("Bearer ")) return out({ error: "Please sign in again." }, 401);
+      const userDb = createClient(URL_, ANON, { global: { headers: { Authorization: auth } }, auth: { persistSession: false } });
+      const { data: u } = await userDb.auth.getUser(auth.slice(7));
+      if (!u?.user) return out({ error: "Please sign in again." }, 401);
+      const [{ data: owner }, { data: staff }] = await Promise.all([userDb.rpc("is_company_owner", { cid: b.company_id }), userDb.rpc("is_staff")]);
+      if (!owner && !staff) return out({ error: "Only the company owner can send team invites." }, 403);
+      const email = String(b.email || "").trim().toLowerCase();
+      if (!okEmail(email)) return out({ error: "Please enter a valid email." }, 400);
+      const { data: m } = await admin.from("company_members").select("email,name,role").eq("company_id", b.company_id).eq("email", email).maybeSingle();
+      if (!m) return out({ error: "Add them to the team first." }, 400);
+      const { data: co } = await admin.from("companies").select("*").eq("id", b.company_id).single();
+      let link = "", isNew = true;
+      const inv = await admin.auth.admin.generateLink({ type: "invite", email, options: { redirectTo: SITE + "/portal/" } });
+      if (inv.error) {
+        isNew = false;
+        const rec = await admin.auth.admin.generateLink({ type: "recovery", email, options: { redirectTo: SITE + "/portal/" } });
+        if (rec.error) return out({ error: "Could not create the login: " + rec.error.message }, 500);
+        link = rec.data.properties.action_link;
+      } else link = inv.data.properties.action_link;
+      const first = String(m.name || "").split(" ")[0] || "there";
+      const html = shell(co, `<p>Hi ${esc(first)},</p><p>${esc(u.user.email)} added you to the <b>${esc(co.name)}</b> team on the FixAFlood Pro Portal${m.role === "owner" ? " as an owner" : ""}.</p>
+        <p>The portal is where the team sees new leads, the job file with photos and drying logs, estimates and signed documents.</p>
+        ${button(link, isNew ? "Set your password and sign in" : "Sign in")}
+        <p style="font-size:13px;color:#6b7385">This link works once. After that, sign in anytime at fixaflood.com/portal with ${esc(email)} and your password, or use "Email me a sign-in link".</p>`);
+      await mail(email, `You're invited to the ${co.name} team on FixAFlood`, html, co.name, co.email || undefined);
+      await admin.from("company_members").update({ invited_at: new Date().toISOString() }).eq("company_id", b.company_id).eq("email", email);
+      return out({ ok: true, to: email, isNew });
     }
 
     if (b.action === "invite_owner") {
