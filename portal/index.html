@@ -34,6 +34,9 @@ button.link{background:none;border:0;color:var(--aqua-d);cursor:pointer;font-wei
 .col{background:#e9eff6;border-radius:10px;min-width:220px;width:220px;flex:0 0 auto;padding:8px}
 .col h3{font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--navy);margin:4px 4px 8px;display:flex;justify-content:space-between}
 .col.drop{outline:2px dashed var(--aqua)}
+.wfbar{height:5px;background:#e6ebf1;border-radius:99px;overflow:hidden;margin:7px 0 4px}.wfbar i{display:block;height:100%;background:linear-gradient(90deg,#1fb5d6,#00264d)}
+.steps{display:grid;grid-template-columns:1fr 1fr;gap:3px 12px;font-size:13px}.steps div{color:#5b6b82}.steps div.ok{color:#15803d;font-weight:600}.steps span{display:inline-block;width:16px}
+@media (max-width:520px){.steps{grid-template-columns:1fr}}
 .lc{background:#fff;border:1px solid var(--line);border-radius:8px;padding:9px 10px;margin-bottom:8px;cursor:pointer}
 .lc:hover{border-color:var(--aqua)}.lc b{display:block;color:var(--navy)}.lc .m{color:var(--muted);font-size:12px}
 .lc.hot{border-left:4px solid var(--red)}.lc.due{border-left:4px solid #f59e0b}
@@ -117,6 +120,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
 
   <section id="tab-board">
     <div class="bar"><input id="q" placeholder="Search name, phone, address or ZIP" style="min-width:260px"><span style="margin-left:auto"></span><button class="act" id="newLead">+ Add lead</button></div>
+    <div id="flowSum" class="small" style="margin:0 0 10px"></div>
     <div class="board" id="board"></div>
     <p class="muted small">Drag a card to another column to move it, or open it to update.</p>
   </section>
@@ -191,8 +195,16 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
   const $ = s => document.querySelector(s);
   const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
   const money = n => n==null||n==='' ? '' : '$' + Math.round(Number(n)).toLocaleString();
-  const STAGES = [['new','New'],['contacted','Contacted'],['inspection_scheduled','Inspection scheduled'],['estimate_sent','Estimate sent'],
-    ['won','Won'],['in_progress','Job in progress'],['completed','Completed'],['review_requested','Review requested'],['lost','Lost']];
+  // Workflow stages, in order. next = what to do now; stuck = days in the stage before the card turns red.
+  const STAGES = [['new','New lead'],['contacted','Contacted'],['inspection_scheduled','Inspection'],['estimate_sent','Estimate sent'],
+    ['won','Authorized'],['drying','Drying'],['dry','Dry'],['repairs','Repairs'],['completed','Completed'],['invoiced','Invoiced'],['paid','Paid'],
+    ['review_requested','Review'],['lost','Lost']];
+  const FLOW = { new: ['Call the customer', 0.04], contacted: ['Book the inspection', 2], inspection_scheduled: ['Inspect, then send the work authorization or estimate', 3],
+    estimate_sent: ['Follow up for the signature', 5], won: ['Place equipment and start the drying log', 1], drying: ['Daily readings until every point is dry', 5],
+    dry: ['Pick up equipment, get the removal form signed', 3], repairs: ['Finish repairs and do the final walkthrough', 30], completed: ['Send the invoice', 3],
+    invoiced: ['Collect payment', 30], paid: ['Request a review', 7], review_requested: ['Done', 9999], lost: ['', 9999], in_progress: ['Daily readings until every point is dry', 5] };
+  const flowIdx = k => { const i = STAGES.findIndex(s => s[0] === (k === 'in_progress' ? 'drying' : k)); return i < 0 ? 0 : i; };
+  const daysIn = l => (Date.now() - new Date(l.stage_changed_at || l.received_at)) / 86400000;
   const stageName = k => (STAGES.find(s=>s[0]===k)||[k,k])[1];
   const ago = d => { const m = (Date.now()-new Date(d))/60000; return m<60 ? Math.max(1,Math.round(m))+'m ago' : m<1440 ? Math.round(m/60)+'h ago' : Math.round(m/1440)+'d ago'; };
   const today = () => new Date().toISOString().slice(0,10);
@@ -328,10 +340,60 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
     return '<div class="lc'+(hot?' hot':due?' due':'')+'" draggable="true" data-id="'+l.id+'"><b>'+esc(((l.first_name||'')+' '+(l.last_name||'')).trim() || 'Unknown caller')+'</b>'
       + '<div class="m">'+(l.damage_type?'<span class="tag">'+esc(l.damage_type)+'</span>':'')+esc(l.zip||'')+' &middot; '+ago(l.received_at)+'</div>'
       + (l.stage==='new' && !l.first_contact_at ? '<div class="m" style="color:'+(hot?'#d00519':'#b45309')+';font-weight:700">Not contacted yet &middot; '+ago(l.received_at).replace(' ago','')+' waiting</div>' : '')
-      + (l.job_value?'<div class="m">'+money(l.job_value)+'</div>':'') + (due?'<div class="m">Follow up '+l.next_follow_up+'</div>':'') + '</div>';
+      + (l.job_value?'<div class="m">'+money(l.job_value)+'</div>':'') + (due?'<div class="m">Follow up '+l.next_follow_up+'</div>':'')
+      + workflowBits(l) + '</div>';
+  }
+  // ---- Job progress: every step from lead to paid, checked off from what has happened in the system ----
+  async function renderFlow(l){
+    const el = $('#flowCard'); if (!el) return;
+    const [docs, eq, pts, rds, inv] = await Promise.all([
+      db.from('job_documents').select('kind,status').eq('lead_id', l.id),
+      db.from('job_equipment').select('removed_on').eq('lead_id', l.id),
+      db.from('moisture_points').select('id,dry_standard').eq('lead_id', l.id).eq('archived', false),
+      db.from('moisture_readings').select('point_id,reading,is_default,taken_at').eq('lead_id', l.id).eq('is_default', false).order('taken_at'),
+      db.from('invoices').select('status').eq('lead_id', l.id).neq('status', 'void')]);
+    const signed = k => (docs.data||[]).some(d => d.status === 'signed' && (Array.isArray(k) ? k.includes(d.kind) : d.kind === k));
+    const last = {}; (rds.data||[]).forEach(r => last[r.point_id] = r);
+    const ptsD = (pts.data||[]).filter(p => p.dry_standard != null), allDry = ptsD.length > 0 && ptsD.every(p => last[p.id] && Number(last[p.id].reading) <= Number(p.dry_standard));
+    const days = new Set((rds.data||[]).map(r => new Date(r.taken_at).toDateString())).size;
+    const eqs = eq.data||[], invs = inv.data||[], r = flowIdx(l.stage), past = k => r >= flowIdx(k);
+    const steps = [
+      ['Contacted', !!l.first_contact_at || past('contacted')],
+      ['Inspection done', past('estimate_sent')],
+      ['Work authorization signed', signed(['eswa_residential','eswa_commercial','eswa_tpa']) || past('won')],
+      ['Equipment placed', eqs.length > 0 || past('drying')],
+      ['Readings on 3 days', days >= 3 || past('dry')],
+      ['All points at dry standard', allDry || past('dry')],
+      ['Equipment removed', (eqs.length > 0 && eqs.every(e => e.removed_on)) || signed('remove_equipment') || past('repairs')],
+      ['Repair contract (if repairs)', signed('repair_contract') || past('completed'), true],
+      ['Certificate of Satisfaction signed', signed('certificate_satisfaction') || past('completed')],
+      ['Invoice sent', invs.length > 0 && invs.some(i => i.status !== 'draft') || past('invoiced')],
+      ['Paid in full', invs.length > 0 && invs.every(i => i.status === 'paid') || past('paid')],
+      ['Review requested', past('review_requested')]];
+    const done = steps.filter(s => s[1]).length, nextStep = steps.find(s => !s[1] && !s[2]);
+    el.innerHTML = '<div class="bar" style="margin:0 0 6px"><strong>Job progress</strong><span class="small muted" style="margin-left:auto">'+done+' of '+steps.length+' steps &middot; '+stageName(l.stage)+' for '+(daysIn(l) < 1 ? Math.max(1, Math.round(daysIn(l)*24))+' hours' : Math.floor(daysIn(l))+' days')+'</span></div>'
+      + '<div class="wfbar" style="height:8px"><i style="width:'+Math.round(done/steps.length*100)+'%"></i></div>'
+      + (l.stage === 'lost' ? '<p class="small muted">This job is marked Lost.</p>' : nextStep ? '<p class="small" style="margin:8px 0"><b>Next:</b> '+esc(nextStep[0])+'</p>' : '<p class="small ok" style="margin:8px 0"><b>Every step is done.</b></p>')
+      + '<div class="steps">' + steps.map(s => '<div class="'+(s[1]?'ok':'')+'"><span>'+(s[1]?'&#10003;':'&#9675;')+'</span> '+esc(s[0])+'</div>').join('') + '</div>';
+  }
+  function workflowBits(l){
+    if (l.stage === 'lost') return '';
+    const f = FLOW[l.stage] || ['', 9999], d = daysIn(l), stuck = d > f[1], pct = Math.round((flowIdx(l.stage) + 1) / (STAGES.length - 1) * 100);
+    const dTxt = d < 1 ? Math.max(1, Math.round(d * 24)) + 'h' : Math.floor(d) + 'd';
+    return '<div class="wfbar"><i style="width:'+Math.min(100,pct)+'%"></i></div>'
+      + '<div class="m" style="display:flex;justify-content:space-between;gap:6px"><span>'+(f[0] && l.stage !== 'review_requested' ? 'Next: '+esc(f[0]) : 'Job complete')+'</span>'
+      + '<span style="white-space:nowrap;font-weight:700;color:'+(stuck && l.stage !== 'review_requested' ? '#d00519' : '#5b6b82')+'">'+dTxt+' in stage</span></div>';
   }
   function renderBoard(){
     const list = filtered($('#q').value);
+    const open = list.filter(l => !['lost','review_requested'].includes(l.stage)), stuck = open.filter(l => daysIn(l) > (FLOW[l.stage]||['',9999])[1]);
+    $('#flowSum').innerHTML = '<b>'+open.length+'</b> open jobs &middot; <b style="color:'+(stuck.length?'#d00519':'inherit')+'">'+stuck.length+'</b> past their target time'
+      + (stuck.length ? ' <span class="muted">(red on the cards)</span>' : '') + ' &middot; <button class="link" id="flowStats">Average days per stage</button><div id="flowTbl"></div>';
+    $('#flowStats').onclick = async () => { const el = $('#flowTbl'); if (el.innerHTML){ el.innerHTML = ''; return; }
+      const { data, error } = await db.rpc('pipeline_summary', { cid: co.id }); if (error) return flash('Run Script 37 in Supabase first.', false);
+      const now = {}, hist = {}; (data.now||[]).forEach(r => now[r.stage] = r); (data.history||[]).forEach(r => hist[r.stage] = r);
+      el.innerHTML = '<table class="mini" style="margin-top:6px"><thead><tr><th>Stage</th><th>Jobs now</th><th>Avg days there now</th><th>Avg days to move on (last 6 months)</th><th>Target</th></tr></thead><tbody>'
+        + STAGES.filter(s => s[0] !== 'lost').map(([k,n]) => '<tr><td>'+n+'</td><td>'+((now[k]||{}).jobs||0)+'</td><td>'+((now[k]||{}).avg_days ?? '')+'</td><td>'+((hist[k]||{}).avg_days ?? '')+'</td><td>'+(FLOW[k][1] >= 9999 ? '' : FLOW[k][1] < 1 ? '1 hour' : FLOW[k][1] + ' days')+'</td></tr>').join('') + '</tbody></table>'; };
     $('#board').innerHTML = STAGES.map(([k,n]) => { const c = list.filter(l=>l.stage===k);
       return '<div class="col" data-stage="'+k+'"><h3>'+n+'<span>'+c.length+'</span></h3>'+c.map(card).join('')+'</div>'; }).join('');
   }
@@ -380,6 +442,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
       + '<div class="card"><strong>Activity</strong><div class="bar" style="margin-top:8px"><select id="aKind"><option value="note">Note</option><option value="call">Call</option><option value="text">Text</option><option value="email">Email</option></select>'
       + '<input id="aBody" placeholder="What happened?" style="flex:1"><button class="act alt" id="aAdd">Add</button></div>'
       + '<div class="tl">'+(acts||[]).map(a=>'<div><div class="k">'+esc(a.kind)+' &middot; '+esc(a.author_email||'')+' &middot; '+new Date(a.created_at).toLocaleString()+'</div>'+esc(a.body)+'</div>').join('')+'</div></div>'
+      + '<div class="card" id="flowCard"></div>'
       + '<div class="card" id="intakeCard"></div>'
       + '<div class="card" id="insCard"></div>'
       + '<div class="card" id="docCard"></div>'
@@ -389,7 +452,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
       + '<div class="card" id="jobCard"></div>';
     $('#drawer').classList.add('open'); document.documentElement.classList.add('drawer-open');
     $('#dClose').onclick = closeDrawer;
-    renderInsurance(l); renderIntake(l);
+    renderInsurance(l); renderIntake(l); renderFlow(l);
     if (hasSuite){ renderJob(l); renderEstimates(l); renderInvoices(l); renderDocs(l); renderPackage(l); }
     else ['docCard','estCard','jobCard','pkgCard','invCard'].forEach((id, i) => { const el = $('#'+id); if (!el) return;
       el.innerHTML = i ? '' : '<strong>Estimates, e-signature documents and the job file</strong><p class="small muted" style="margin:6px 0 0">These come with the Pro Portal suite: estimates customers sign online, work authorizations and change orders for e-signature, the job file with photos, moisture and drying logs, and automatic review requests. Ask FixAFlood to turn it on: (855) 349-2356 or partners@fixaflood.com.</p>';

@@ -789,7 +789,7 @@ tr.dirty td{background:#fff8e6}
   };
 
   // ---------- Leads ----------
-  const LSTAGES = ['new','contacted','inspection_scheduled','estimate_sent','won','in_progress','completed','review_requested','lost'];
+  const LSTAGES = ['new','contacted','inspection_scheduled','estimate_sent','won','drying','dry','repairs','completed','invoiced','paid','review_requested','lost'];
   let allLeads = [];
   async function loadLeads(){
     const { data, error } = await db.from('leads').select('*').order('received_at', { ascending:false }).limit(1000);
