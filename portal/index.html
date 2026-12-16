@@ -25,6 +25,8 @@ button.act{background:var(--navy);color:#fff;border:0;border-radius:8px;padding:
 button.act.alt{background:#fff;color:var(--navy);border:1px solid var(--navy)}
 a.act{display:inline-block;background:var(--navy);color:#fff!important;border-radius:8px;padding:8px 14px;font-weight:600;text-decoration:none}
 button.link{background:none;border:0;color:var(--aqua-d);cursor:pointer;font-weight:600;padding:2px 4px}button.link.red{color:var(--red)}
+.secs{display:flex;gap:4px;margin-bottom:10px;border-bottom:2px solid var(--line)}.secs button{border:0;background:none;padding:10px 16px;font-size:15px;font-weight:800;color:#5b6b82;cursor:pointer;border-bottom:3px solid transparent;margin-bottom:-2px}.secs button.on{color:var(--navy);border-bottom-color:#1fb5d6}
+.tabs button.secoff{display:none}
 .tabs{display:flex;gap:6px;margin-bottom:14px}
 .tabs button{border:1px solid var(--line);background:#fff;padding:8px 16px;border-radius:8px;font-weight:600;cursor:pointer;color:var(--navy)}
 .tabs button.on{background:var(--navy);color:#fff;border-color:var(--navy)}
@@ -78,6 +80,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
   main{padding:10px}
   .card{padding:12px;border-radius:10px}
   header{padding:10px 12px;gap:8px}header .who{font-size:11px;flex-basis:100%;order:9;margin-left:0}
+  .secs{overflow-x:auto}.secs button{flex:0 0 auto;padding:10px 12px}
   .tabs{overflow-x:auto;flex-wrap:nowrap;-webkit-overflow-scrolling:touch;padding-bottom:4px}.tabs button{flex:0 0 auto;padding:8px 12px}
   input,select,textarea{font-size:16px}
   button.act,a.act,.btn{min-height:42px}
@@ -119,7 +122,8 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
   <div id="msg" class="msg"></div>
   <div id="pendingBanner" class="card hide" style="border-color:#f3d9a4;background:#fff8e6"><strong>Your account is being verified.</strong>
     <p class="small" style="margin:6px 0 0">Set up your company profile now: logo, address, license, insurance and review links. Leads, estimates, documents and the rest of the portal open as soon as FixAFlood verifies your license, IICRC certification and insurance. Questions? Call (855) 349-2356 or email partners@fixaflood.com.</p></div>
-  <div class="tabs"><button data-tab="board" class="on">Pipeline</button><button data-tab="list">All leads</button><button data-tab="bizdev">Biz Dev</button><button data-tab="tpls">Templates</button><button data-tab="forms">Forms</button><button data-tab="prices">Price list</button><button data-tab="profile">Company</button><button data-tab="team">Team</button></div>
+  <div class="secs" id="secs"><button data-sec="sales" class="on">Sales</button><button data-sec="ops">Operations</button><button data-sec="acct">Accounting</button><button data-sec="company">Company</button></div>
+  <div class="tabs"><button data-tab="board" class="on">Pipeline</button><button data-tab="list">All leads</button><button data-tab="bizdev">Biz Dev</button><button data-tab="jobs">Jobs board</button><button data-tab="invoices">Invoices</button><button data-tab="tpls">Templates</button><button data-tab="forms">Forms</button><button data-tab="prices">Price list</button><button data-tab="profile">Company</button><button data-tab="team">Team</button></div>
   <div class="stats" id="stats"></div>
 
   <section id="tab-board">
@@ -180,6 +184,21 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
     </div>
   </section>
 
+  <section id="tab-jobs" class="hide">
+    <div id="jobsSum" class="small" style="margin:0 0 10px"></div>
+    <div class="board phases" id="jobsBoard"></div>
+  </section>
+
+  <section id="tab-invoices" class="hide">
+    <div class="card">
+      <div class="bar"><strong>Invoices and receivables</strong><select id="invF"><option value="open">Open (balance due)</option><option value="overdue">Overdue</option><option value="paid">Paid</option><option value="all">All</option></select>
+        <input id="invQ" placeholder="Search customer, invoice number" style="min-width:200px"></div>
+      <div id="agingRow" class="stats" style="margin:10px 0"></div>
+      <div class="scroll"><table><thead><tr><th>Invoice</th><th>Customer / property</th><th>Issued</th><th>Due</th><th>Total</th><th>Paid</th><th>Balance</th><th>Status</th></tr></thead><tbody id="invRows"></tbody></table></div>
+      <p class="small muted">Tap an invoice to open its job, where you can view, send, record a payment or resend it.</p>
+    </div>
+  </section>
+
   <section id="tab-bizdev" class="hide">
     <div class="stats" id="bdStats"></div>
     <div class="card">
@@ -226,7 +245,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
   const stageName = k => (STAGES.find(s=>s[0]===k)||[k,k])[1];
   const ago = d => { const m = (Date.now()-new Date(d))/60000; return m<60 ? Math.max(1,Math.round(m))+'m ago' : m<1440 ? Math.round(m/60)+'h ago' : Math.round(m/1440)+'d ago'; };
   const today = () => new Date().toISOString().slice(0,10);
-  let hasSuite = true, db, me, companies = [], co = null, isOwner = false, myRole = 'member', leads = [], members = [], openId = null, started = false;
+  let curSec = 'sales', curTab = 'board', allInvoices = [], allPayments = [], hasSuite = true, db, me, companies = [], co = null, isOwner = false, myRole = 'member', leads = [], members = [], openId = null, started = false;
   function flash(text, ok){ const el=$('#msg'); el.textContent=text; el.className='msg '+(ok?'ok':'err'); if(ok) setTimeout(()=>el.className='msg',3500); }
 
   try { db = await window.fafDb(); } catch(e){ document.body.innerHTML = '<p style="padding:20px">'+esc(e.message)+'</p>'; return; }
@@ -293,7 +312,10 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
 
   document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
     document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x===b));
-    ['board','list','bizdev','tpls','forms','prices','profile','team'].forEach(t => $('#tab-'+t).classList.toggle('hide', b.dataset.tab!==t));
+    ['board','list','bizdev','jobs','invoices','tpls','forms','prices','profile','team'].forEach(t => $('#tab-'+t).classList.toggle('hide', b.dataset.tab!==t));
+    if (b.dataset.tab === 'jobs') renderJobs();
+    if (b.dataset.tab === 'invoices') refreshMoney().then(renderInvoicesTab);
+    curTab = b.dataset.tab; renderStats();
     if (b.dataset.tab === 'bizdev') loadBizDev();
     if (b.dataset.tab === 'prices') loadPrices();
     if (b.dataset.tab === 'tpls') loadTemplates();
@@ -308,6 +330,8 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
     ]);
     if (l.error) return flash(l.error.message, false);
     leads = l.data || []; members = m.data || [];
+    try { const [iv, pm] = await Promise.all([db.from('invoices').select('*').eq('company_id', co.id).neq('status', 'void').order('issued_on', { ascending: false }),
+      db.from('invoice_payments').select('amount,paid_on,invoice_id').eq('company_id', co.id)]); allInvoices = iv.data || []; allPayments = pm.data || []; } catch(_){ allInvoices = []; allPayments = []; }
     const { data: own } = await db.rpc('is_company_owner', { cid: co.id }); const { data: st } = await db.rpc('is_staff');
     isOwner = !!own || !!st;
     try { const { data: rl } = await db.rpc('my_company_role', { cid: co.id }); myRole = st ? 'owner' : (rl || (own ? 'owner' : 'member')); } catch(_){ myRole = isOwner ? 'owner' : 'member'; }
@@ -318,9 +342,11 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
     const pending = !st && cr.data && cr.data.onboarding_status && cr.data.onboarding_status !== 'live' && !cr.data.verified;
     $('#pendingBanner').classList.toggle('hide', !pending); $('#stats').classList.toggle('hide', !!pending);
     document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('hide', !!pending && b.dataset.tab !== 'profile'));
-    if (pending){ document.querySelector('.tabs button[data-tab="profile"]').click(); return; }
+    document.querySelectorAll('#secs button').forEach(b => b.classList.toggle('hide', !!pending && b.dataset.sec !== 'company'));
+    if (pending){ showSection('company'); return; }
     // Without the Pro Portal suite: leads, intake, team and profile only
-    ['tpls','forms','prices'].forEach(t => { const b = document.querySelector('.tabs button[data-tab="'+t+'"]'); if (b) b.classList.toggle('hide', !hasSuite); });
+    ['tpls','forms','prices','invoices'].forEach(t => { const b = document.querySelector('.tabs button[data-tab="'+t+'"]'); if (b) b.classList.toggle('hide', !hasSuite); });
+    showSection(curSec, true);
     document.querySelectorAll('.owner-only').forEach(el => el.classList.toggle('hide', !isOwner));
     $('#fStage').innerHTML = '<option value="">All stages</option>' + STAGES.map(s=>'<option value="'+s[0]+'">'+s[1]+'</option>').join('');
     renderAll();
@@ -339,21 +365,90 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
     q = (q||'').toLowerCase();
     return leads.filter(l => !q || [l.first_name,l.last_name,l.phone,l.email,l.address,l.zip,l.damage_type,l.lead_code].join(' ').toLowerCase().includes(q));
   }
-  function renderAll(){ renderStats(); renderBoard(); renderList(); renderTeam(); }
+  function renderAll(){ renderStats(); renderBoard(); renderList(); renderTeam(); if (curTab === 'jobs') renderJobs(); }
 
+  // ---- Sections: Sales, Operations, Accounting and Company, each with its own tabs and dashboard ----
+  const SECTIONS = { sales: ['board','list','bizdev'], ops: ['jobs','forms','tpls','prices'], acct: ['invoices'], company: ['profile','team'] };
+  function showSection(sec, keepTab){
+    curSec = sec;
+    document.querySelectorAll('#secs button').forEach(x => x.classList.toggle('on', x.dataset.sec === sec));
+    document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('secoff', !SECTIONS[sec].includes(b.dataset.tab)));
+    const first = [...document.querySelectorAll('.tabs button')].find(b => SECTIONS[sec].includes(b.dataset.tab) && !b.classList.contains('hide') && (!keepTab || b.dataset.tab === curTab))
+      || [...document.querySelectorAll('.tabs button')].find(b => SECTIONS[sec].includes(b.dataset.tab) && !b.classList.contains('hide'));
+    if (first) first.click(); else { ['board','list','bizdev','jobs','invoices','tpls','forms','prices','profile','team'].forEach(t => $('#tab-'+t).classList.add('hide')); renderStats(); }
+  }
+  document.querySelectorAll('#secs button').forEach(b => b.onclick = () => showSection(b.dataset.sec));
+
+  // Operations: jobs from authorization to completion
+  function renderJobs(){
+    const cols = [['won','Authorized'],['drying','Drying'],['dry','Dry'],['repairs','Repairs'],['completed','Completed']];
+    const list = leads.filter(l => cols.some(c => c[0] === l.stage) || l.stage === 'in_progress');
+    const stuck = list.filter(l => daysIn(l) > (FLOW[l.stage]||['',9999])[1]);
+    $('#jobsSum').innerHTML = '<b>'+list.length+'</b> active jobs &middot; <b style="color:'+(stuck.length?'#d00519':'inherit')+'">'+stuck.length+'</b> past their target time';
+    $('#jobsBoard').innerHTML = cols.map(([k,n]) => { const c = list.filter(l => l.stage === k || (k === 'drying' && l.stage === 'in_progress'));
+      return '<div class="col"><h3>'+n+'<span>'+c.length+'</span></h3>'+c.map(card).join('')+'</div>'; }).join('');
+  }
+  $('#jobsBoard').addEventListener('click', e => { const c = e.target.closest('.lc'); if (c) openLead(c.dataset.id); });
+
+  // Accounting: every invoice with balance, due date and aging
+  const leadName = id => { const l = leads.find(x => x.id === id); return l ? ((((l.first_name||'')+' '+(l.last_name||'')).trim() || 'Customer') + (l.address ? '<div class="small muted">'+esc(l.address)+'</div>' : '')) : 'Job'; };
+  const bal = i => Math.max(0, Number(i.total||0) - Number(i.amount_paid||0));
+  const daysLate = i => i.due_on && bal(i) > 0 ? Math.floor((Date.now() - new Date(i.due_on + 'T23:59:59')) / 86400000) : 0;
+  async function refreshMoney(){
+    try { const [iv, pm] = await Promise.all([db.from('invoices').select('*').eq('company_id', co.id).neq('status', 'void').order('issued_on', { ascending: false }),
+      db.from('invoice_payments').select('amount,paid_on,invoice_id').eq('company_id', co.id)]); allInvoices = iv.data || []; allPayments = pm.data || []; } catch(_){}
+    renderStats();
+  }
+  function renderInvoicesTab(){
+    const f = $('#invF').value, q = $('#invQ').value.trim().toLowerCase();
+    const open = allInvoices.filter(i => bal(i) > 0 && i.status !== 'draft');
+    const b = [['Current', 0], ['1-30 days late', 0], ['31-60 days late', 0], ['61-90 days late', 0], ['Over 90 days', 0]];
+    open.forEach(i => { const d = daysLate(i), v = bal(i); b[d <= 0 ? 0 : d <= 30 ? 1 : d <= 60 ? 2 : d <= 90 ? 3 : 4][1] += v; });
+    $('#agingRow').innerHTML = b.map(([k,v], ix) => '<div class="stat"><b style="'+(ix >= 2 && v ? 'color:#d00519' : '')+'">'+money(v)+'</b><span>'+k+'</span></div>').join('');
+    const list = allInvoices.filter(i => (f === 'all') || (f === 'paid' && bal(i) <= 0) || (f === 'open' && bal(i) > 0) || (f === 'overdue' && daysLate(i) > 0))
+      .filter(i => !q || (i.invoice_no||'').toLowerCase().includes(q) || leadName(i.lead_id).toLowerCase().includes(q));
+    $('#invRows').innerHTML = list.map(i => { const d = daysLate(i);
+      return '<tr data-lead="'+i.lead_id+'" style="cursor:pointer"><td><b>'+esc(i.invoice_no)+'</b></td><td>'+leadName(i.lead_id)+'</td><td class="small">'+(i.issued_on||'')+'</td>'
+        + '<td class="small" style="'+(d>0?'color:#d00519;font-weight:700':'')+'">'+(i.due_on||'')+(d>0?'<br>'+d+' days late':'')+'</td><td>'+money(i.total)+'</td><td>'+money(i.amount_paid)+'</td><td><b>'+money(bal(i))+'</b></td><td><span class="tag">'+esc(i.status)+'</span></td></tr>'; }).join('')
+      || '<tr><td colspan="8" class="muted">No invoices here.</td></tr>';
+  }
+  ['#invF','#invQ'].forEach(sel => $(sel).addEventListener('input', renderInvoicesTab));
+  $('#invRows').addEventListener('click', e => { const tr = e.target.closest('tr[data-lead]'); if (tr) openLead(tr.dataset.lead); });
   function renderStats(){
     const month = new Date(); month.setDate(1); month.setHours(0,0,0,0);
+    const ms = month.toISOString().slice(0,10), card2 = ([k,v,red]) => '<div class="stat"><b'+(red?' style="color:#d00519"':'')+'>'+v+'</b><span>'+k+'</span></div>';
+    const rank = l => flowIdx(l.stage), wonIdx = flowIdx('won');
+    if (curSec === 'ops'){
+      const act = leads.filter(l => ['won','drying','dry','repairs','completed','in_progress'].includes(l.stage));
+      const stuck = act.filter(l => daysIn(l) > (FLOW[l.stage]||['',9999])[1]);
+      const doneMonth = leads.filter(l => l.stage !== 'lost' && rank(l) >= flowIdx('completed') && new Date(l.stage_changed_at || 0) >= month);
+      $('#stats').innerHTML = [['Active jobs', act.length], ['Authorized, not started', leads.filter(l=>l.stage==='won').length], ['Drying now', leads.filter(l=>['drying','in_progress'].includes(l.stage)).length],
+        ['In repairs', leads.filter(l=>l.stage==='repairs').length], ['Past target time', stuck.length, stuck.length > 0], ['Completed this month', doneMonth.length]].map(card2).join('');
+      return;
+    }
+    if (curSec === 'acct'){
+      const billed = allInvoices.filter(i => i.status !== 'draft' && (i.issued_on||'') >= ms).reduce((t,i) => t + Number(i.total||0), 0);
+      const coll = allPayments.filter(p => (p.paid_on||'') >= ms).reduce((t,p) => t + Number(p.amount||0), 0);
+      const open = allInvoices.filter(i => i.status !== 'draft' && Math.max(0, Number(i.total||0) - Number(i.amount_paid||0)) > 0);
+      const ar = open.reduce((t,i) => t + Math.max(0, Number(i.total||0) - Number(i.amount_paid||0)), 0);
+      const late = open.filter(i => i.due_on && new Date(i.due_on + 'T23:59:59') < new Date());
+      const toBill = leads.filter(l => l.stage === 'completed').length;
+      $('#stats').innerHTML = [['Invoiced this month', money(billed) || '$0'], ['Collected this month', money(coll) || '$0'], ['Outstanding (A/R)', money(ar) || '$0'],
+        ['Overdue invoices', late.length + (late.length ? ' · ' + money(late.reduce((t,i) => t + Number(i.total||0) - Number(i.amount_paid||0), 0)) : ''), late.length > 0],
+        ['Completed, not invoiced', toBill, toBill > 0], ['Draft invoices', allInvoices.filter(i => i.status === 'draft').length]].map(card2).join('');
+      return;
+    }
+    if (curSec === 'company'){ $('#stats').innerHTML = ''; return; }
     const thisMonth = leads.filter(l => new Date(l.received_at) >= month);
-    const wonStages = ['won','in_progress','completed','review_requested'];
-    const won = leads.filter(l => wonStages.includes(l.stage)), lost = leads.filter(l=>l.stage==='lost');
+    const won = leads.filter(l => l.stage !== 'lost' && rank(l) >= wonIdx), lost = leads.filter(l=>l.stage==='lost');
     const decided = won.length + lost.length;
-    const due = leads.filter(l => l.next_follow_up && l.next_follow_up <= today() && !['lost','completed','review_requested'].includes(l.stage));
-    $('#stats').innerHTML = [
-      ['New, not contacted', leads.filter(l=>l.stage==='new').length], ['Leads this month', thisMonth.length],
-      ['Follow-ups due', due.length], ['Jobs won', won.length],
-      ['Close rate', decided ? Math.round(won.length/decided*100)+'%' : '-'], ['Won job value', money(won.reduce((a,l)=>a+(Number(l.job_value)||0),0)) || '$0']
-    ].map(([k,v])=>'<div class="stat"><b>'+v+'</b><span>'+k+'</span></div>').join('');
+    const due = leads.filter(l => l.next_follow_up && l.next_follow_up <= today() && l.stage !== 'lost' && rank(l) < wonIdx);
+    const pipeVal = leads.filter(l => l.stage === 'estimate_sent').reduce((a,l)=>a+(Number(l.job_value)||0),0);
+    $('#stats').innerHTML = [['New, not contacted', leads.filter(l=>l.stage==='new').length, leads.some(l=>l.stage==='new')], ['Leads this month', thisMonth.length],
+      ['Follow-ups due', due.length, due.length > 0], ['Estimates out', leads.filter(l=>l.stage==='estimate_sent').length + (pipeVal ? ' · ' + money(pipeVal) : '')],
+      ['Close rate', decided ? Math.round(won.length/decided*100)+'%' : '-'], ['Won job value', money(won.reduce((a,l)=>a+(Number(l.job_value)||0),0)) || '$0']].map(card2).join('');
   }
+
 
   function card(l){
     const hot = l.stage==='new' && (Date.now()-new Date(l.received_at)) > 15*60000;
