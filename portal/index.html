@@ -765,7 +765,8 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
     if (!open){ el.innerHTML = '<div class="bar" style="margin:0"><strong>Send job package</strong><span class="small muted">Documents and photos in one email to the customer, adjuster or anyone</span><span style="margin-left:auto"></span><button class="act" id="pkgOpen">Choose what to send</button></div>';
       $('#pkgOpen').onclick = () => renderPackage(l, true); return; }
     el.innerHTML = '<strong>Send job package</strong><div class="muted small">Loading...</div>';
-    const [{ data: docs }, { data: ph }] = await Promise.all([
+    const [{ data: ests }, { data: docs }, { data: ph }] = await Promise.all([
+      db.from('estimates').select('id,estimate_no,title,status,total,signed_at').eq('lead_id', l.id).neq('status', 'void').order('created_at'),
       db.from('job_documents').select('id,title,kind,status,signed_at,created_at').eq('lead_id', l.id).neq('status', 'void').order('created_at'),
       db.from('job_photos').select('*').eq('lead_id', l.id).order('room').order('created_at')]);
     let urls = {};
@@ -774,6 +775,8 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
     const rooms = {}; (ph||[]).forEach(r => (rooms[r.room||'General'] = rooms[r.room||'General'] || []).push(r));
     const to = [l.email, l.adjuster_email].filter(Boolean).join(', ');
     el.innerHTML = '<div class="bar"><strong>Send job package</strong><span style="margin-left:auto"></span><button class="link" id="pkgClose">Close</button></div>'
+      + ((ests||[]).length ? '<div class="small" style="font-weight:700;color:var(--navy)">Estimates</div>' + (ests||[]).map(e => '<label style="display:flex;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)"><input type="checkbox" class="pkE" value="'+e.id+'"'+(e.status==='signed'?' checked':'')+' style="width:20px;height:20px">'
+          + '<span>Estimate '+esc(e.estimate_no||'')+' '+esc(e.title||'')+' <span class="small muted">$'+Number(e.total||0).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})+' &middot; '+(e.status==='signed'?'signed '+new Date(e.signed_at).toLocaleDateString():e.status)+'</span></span></label>').join('') + '<div style="height:10px"></div>' : '')
       + '<div class="small" style="font-weight:700;color:var(--navy)">Documents <button class="link" id="pkgAllD">Select all</button></div>'
       + ((docs||[]).length ? (docs||[]).map(d => '<label style="display:flex;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)"><input type="checkbox" class="pkD" value="'+d.id+'"'+(pre(d)?' checked':'')+' style="width:20px;height:20px">'
           + '<span>'+esc(d.title)+' <span class="small muted">'+(d.status==='signed' ? 'signed '+new Date(d.signed_at).toLocaleDateString() : d.status)+'</span></span></label>').join('') : '<p class="small muted">No documents on this job yet.</p>')
@@ -788,24 +791,24 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
     const count = () => { const n = el.querySelectorAll('.pkP:checked').length; $('#pkgPc').textContent = n ? n + ' selected' : ''; };
     el.querySelectorAll('.pkP').forEach(x => x.onchange = count);
     $('#pkgClose').onclick = () => renderPackage(l, false);
-    $('#pkgAllD').onclick = () => el.querySelectorAll('.pkD').forEach(x => x.checked = true);
+    $('#pkgAllD').onclick = () => el.querySelectorAll('.pkD,.pkE').forEach(x => x.checked = true);
     $('#pkgAllP').onclick = () => { el.querySelectorAll('.pkP').forEach(x => x.checked = true); count(); };
     $('#pkgNoP').onclick = () => { el.querySelectorAll('.pkP').forEach(x => x.checked = false); count(); };
     el.querySelectorAll('button[data-room]').forEach(b => b.onclick = () => { el.querySelectorAll('.pkP').forEach(x => { if (x.dataset.room === b.dataset.room) x.checked = true; }); count(); });
     $('#pkSend').onclick = async () => {
-      const document_ids = [...el.querySelectorAll('.pkD:checked')].map(x=>x.value), photo_ids = [...el.querySelectorAll('.pkP:checked')].map(x=>x.value);
+      const estimate_ids = [...el.querySelectorAll('.pkE:checked')].map(x=>x.value), document_ids = [...el.querySelectorAll('.pkD:checked')].map(x=>x.value), photo_ids = [...el.querySelectorAll('.pkP:checked')].map(x=>x.value);
       const to = $('#pkTo').value.trim();
-      if (!document_ids.length && !photo_ids.length) return flash('Check at least one document or photo.', false);
+      if (!estimate_ids.length && !document_ids.length && !photo_ids.length) return flash('Check at least one estimate, document or photo.', false);
       if (!to.split(',').map(x=>x.trim()).filter(Boolean).length || !to.split(',').map(x=>x.trim()).filter(Boolean).every(x => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x))) return flash('Enter a valid email. Separate several with commas.', false);
       const b = $('#pkSend'); b.disabled = true; b.textContent = 'Sending...';
       try {
-        const call = () => db.functions.invoke('send-estimate', { body: { action: 'send_package', lead_id: l.id, document_ids, photo_ids, to, title: $('#pkTitle').value, message: $('#pkMsg').value } });
+        const call = () => db.functions.invoke('send-estimate', { body: { action: 'send_package', lead_id: l.id, estimate_ids, document_ids, photo_ids, to, title: $('#pkTitle').value, message: $('#pkMsg').value } });
         let { data, error } = await call();
         if (error && error.context && error.context.status === 401){ await db.auth.refreshSession(); ({ data, error } = await call()); }
         let err = (data && data.error) || null;
         if (error && !err){ try { err = (await error.context.json()).error; } catch(_){ err = error.message; } }
         if (err) return flash(err, false);
-        flash('Package sent to ' + to + ': ' + document_ids.length + ' documents, ' + photo_ids.length + ' photos.', true); renderPackage(l, false);
+        flash('Package sent to ' + to + ': ' + (estimate_ids.length ? estimate_ids.length + ' estimates, ' : '') + document_ids.length + ' documents, ' + photo_ids.length + ' photos.', true); renderPackage(l, false);
       } finally { b.disabled = false; b.textContent = 'Send package'; }
     };
   }

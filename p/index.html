@@ -46,7 +46,17 @@ h1{font-size:21px;color:var(--navy);margin:0 0 4px}h2{font-size:16px;color:var(-
   let err = (data && data.error) || null;
   if (error && !err){ try { err = (await error.context.json()).error; } catch(_){ err = 'Sorry, this page could not load.'; } }
   if (err){ app.innerHTML = '<div class="card">'+esc(err)+'</div>'; return; }
-  const c = data.company || {}, j = data.job || {}, docs = data.documents || [], photos = data.photos || [];
+  const c = data.company || {}, j = data.job || {}, docs = data.documents || [], photos = data.photos || [], ests = data.estimates || [];
+  const money = n => '$' + Number(n||0).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+  function estHtml(x){ const e = x.estimate || {}, sec = {}; (x.lines||[]).forEach(r => (sec[r.section||'Items'] = sec[r.section||'Items'] || []).push(r));
+    return '<div class="small muted">Estimate '+esc(e.estimate_no||'')+' &middot; '+esc(D.fdate(e.created_at))+(x.customer&&x.customer.address?' &middot; '+esc(x.customer.address):'')+'</div>'
+      + '<table style="width:100%;border-collapse:collapse;font-size:14px;margin-top:8px"><thead><tr><th style="text-align:left">Description</th><th>Qty</th><th>Unit</th><th style="text-align:right">Price</th><th style="text-align:right">Amount</th></tr></thead><tbody>'
+      + Object.entries(sec).map(([s2, rs]) => '<tr><td colspan="5" style="background:#f3f7fb;font-weight:700;color:#00264d;padding:6px">'+esc(s2)+'</td></tr>' + rs.map(r => '<tr><td style="padding:5px 6px;border-bottom:1px solid #dfe6ee">'+esc(r.description)+'</td><td style="text-align:center">'+r.qty+'</td><td style="text-align:center">'+esc(r.unit||'')+'</td><td style="text-align:right">'+money(r.unit_price)+'</td><td style="text-align:right">'+money(Number(r.qty)*Number(r.unit_price))+'</td></tr>').join('')).join('')
+      + '</tbody></table><div style="max-width:320px;margin:10px 0 0 auto">'
+      + [['Subtotal', e.subtotal], e.op_amount ? ['Overhead and profit ('+e.op_pct+'%)', e.op_amount] : null, e.tax_amount ? ['Tax ('+e.tax_pct+'%)', e.tax_amount] : null].filter(Boolean).map(r => '<div style="display:flex;justify-content:space-between"><span>'+r[0]+'</span><span>'+money(r[1])+'</span></div>').join('')
+      + '<div style="display:flex;justify-content:space-between;font-weight:800;font-size:18px;color:#00264d;border-top:2px solid #00264d;margin-top:4px;padding-top:6px"><span>Total</span><span>'+money(e.total)+'</span></div></div>'
+      + (e.notes ? '<p class="small" style="white-space:pre-wrap">'+esc(e.notes)+'</p>' : '')
+      + (x.signature && x.signature.action === 'signed' ? '<div style="margin-top:14px;border-top:1px solid #dfe6ee;padding-top:10px"><div class="small muted">Signed</div>'+(x.signature.signature_png?'<img src="'+esc(x.signature.signature_png)+'" style="max-width:280px;max-height:90px;display:block">':'')+'<div class="small">'+esc(x.signature.signer_name)+' &middot; '+new Date(x.signature.created_at).toLocaleString()+'</div></div>' : ''); }
   document.title = data.title + ' | ' + (c.name || '');
   const D = window.FAFDocs;
   const rooms = {}; photos.forEach(p => (rooms[p.room || 'General'] = rooms[p.room || 'General'] || []).push(p));
@@ -54,16 +64,17 @@ h1{font-size:21px;color:var(--navy);margin:0 0 4px}h2{font-size:16px;color:var(-
       + '<div class="muted small">'+esc(c.name||'')+(c.phone?' &middot; '+esc(c.phone):'')+(c.email?' &middot; '+esc(c.email):'')+'</div></div></div>'
       + '<div class="small" style="margin-top:10px">'+[j.customer && 'Customer: <b>'+esc(j.customer)+'</b>', j.address && 'Property: <b>'+esc(j.address)+'</b>', j.claim_number && 'Claim: <b>'+esc(j.claim_number)+'</b>', j.insurance_company && 'Insurance: <b>'+esc(j.insurance_company)+'</b>', j.date_of_loss && 'Date of loss: <b>'+esc(D.fdate(j.date_of_loss))+'</b>'].filter(Boolean).join(' &middot; ')+'</div>'
       + (data.message ? '<div class="msgbox">'+esc(data.message)+'</div>' : '')
-      + '<div class="toc noprint" style="margin-top:12px">'+docs.map((d,i)=>'<a href="#doc'+i+'">'+esc(d.document.title)+(d.document.status==='signed'?' <span class="muted small">(signed)</span>':'')+'</a>').join('')
+      + '<div class="toc noprint" style="margin-top:12px">'+ests.map((x,i)=>'<a href="#est'+i+'">Estimate '+esc((x.estimate||{}).estimate_no||'')+' '+esc((x.estimate||{}).title||'')+((x.estimate||{}).status==='signed'?' <span class="muted small">(signed)</span>':'')+'</a>').join('')+docs.map((d,i)=>'<a href="#doc'+i+'">'+esc(d.document.title)+(d.document.status==='signed'?' <span class="muted small">(signed)</span>':'')+'</a>').join('')
       + (photos.length ? '<a href="#photos">Photos ('+photos.length+')</a>' : '')+'</div>'
       + '<p class="noprint" style="margin:12px 0 0"><button class="btn alt" onclick="window.print()">Print or save everything as PDF</button></p></div>'
+    + ests.map((x,i) => '<div class="card docwrap" id="est'+i+'"><div class="doc-h"><h2>Estimate '+esc((x.estimate||{}).estimate_no||'')+' '+esc((x.estimate||{}).title||'')+'</h2><button class="btn alt noprint" data-printe="'+i+'">Print this estimate</button></div>'+estHtml(x)+'</div>').join('')
     + docs.map((d,i) => '<div class="card docwrap" id="doc'+i+'"><div class="doc-h noprint"><h2>'+esc(d.document.title)+'</h2><button class="btn alt" data-print="'+i+'">Print this document</button></div>'
       + '<div class="paper">'+D.render(d, { mode: 'final' })+'</div></div>').join('')
     + (photos.length ? '<div class="card docwrap" id="photos"><h2>Photos</h2>' + Object.entries(rooms).map(([room, list]) => '<div class="room">'+esc(room)+' <span class="muted small">('+list.length+')</span></div><div class="ph">'
       + list.map(p => '<figure><img src="'+esc(p.url)+'" data-full="'+esc(p.url)+'" loading="lazy" alt="'+esc(p.caption||room)+'"><figcaption>'+esc(p.caption || D.fdate(p.created_at))+'</figcaption></figure>').join('')+'</div>').join('') + '</div>' : '');
   app.querySelectorAll('img[data-full]').forEach(img => img.onclick = () => { const lb = document.createElement('div'); lb.className = 'lightbox'; lb.innerHTML = '<img src="'+img.dataset.full+'">'; lb.onclick = () => lb.remove(); document.body.appendChild(lb); });
-  app.querySelectorAll('[data-print]').forEach(b => b.onclick = () => {
-    const keep = $('#doc'+b.dataset.print); const all = [...app.children]; all.forEach(x => { if (x !== keep) x.classList.add('noprint'); });
+  app.querySelectorAll('[data-print],[data-printe]').forEach(b => b.onclick = () => {
+    const keep = b.dataset.printe != null ? $('#est'+b.dataset.printe) : $('#doc'+b.dataset.print); const all = [...app.children]; all.forEach(x => { if (x !== keep) x.classList.add('noprint'); });
     window.print(); setTimeout(() => all.forEach(x => { if (x !== keep) x.classList.remove('noprint'); }), 500); });
 })();
 </script>
