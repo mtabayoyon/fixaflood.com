@@ -813,9 +813,10 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
     const el = $('#docCard'); if (!el) return;
     const { data } = await db.from('job_documents').select('id,title,status,sent_at,signed_at,signer_name,updated_at').eq('lead_id', l.id).order('created_at', { ascending:false });
     const badge = st => '<span class="tag" style="'+(st==='signed'?'background:#e6f6ea;color:#15803d':st==='declined'||st==='void'?'background:#fdecec;color:#d00519':'')+'">'+esc(st)+'</span>';
-    el.innerHTML = '<div class="bar" style="margin-bottom:6px"><strong>Documents</strong><span style="margin-left:auto"></span><button class="act" id="newDocBtn">+ New document</button></div>'
+    el.innerHTML = '<div class="bar" style="margin-bottom:6px"><strong>Documents</strong><span style="margin-left:auto"></span><button class="act alt" id="docPkgBtn">Send job package</button><button class="act" id="newDocBtn">+ New document</button></div>'
       + ((data||[]).map(d => '<div style="display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid var(--line)"><a href="/portal/document/?id='+d.id+'"><b>'+esc(d.title)+'</b></a>'
         + '<span class="small">'+badge(d.status)+(d.signed_at?' '+new Date(d.signed_at).toLocaleDateString()+' by '+esc(d.signer_name||''):d.sent_at?' sent '+new Date(d.sent_at).toLocaleDateString():'')+'</span></div>').join('') || '<p class="muted small" style="margin:0">No documents yet. Tap New document for a work authorization, change order or release.</p>');
+    if ($('#docPkgBtn')) $('#docPkgBtn').onclick = () => { renderPackage(l, true); setTimeout(() => $('#pkgCard') && $('#pkgCard').scrollIntoView({ behavior: 'smooth', block: 'start' }), 300); };
     $('#newDocBtn').onclick = () => { location.href = '/portal/document/?lead=' + l.id; };
   }
 
