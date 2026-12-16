@@ -531,20 +531,24 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
     $('#jobBody').innerHTML = '<div class="bar"><b>'+dry+' of '+(pts||[]).length+'</b>&nbsp;points dry<span style="margin-left:auto" class="small muted">Reading time</span><input id="mWhen" type="datetime-local" value="'+nowLocal()+'"><button class="act" id="mSaveAll">Save readings</button></div>'
       + (pts||[]).map((p,i) => { const rs = byPt[p.id]||[], last = rs[rs.length-1];
         return '<div class="mp" data-p="'+p.id+'"><div class="mp-h"><div><b>'+esc(p.material)+'</b> <span class="muted small">'+esc([p.room,p.location].filter(Boolean).join(' · '))+'</span>'
-          + '<div class="small muted">Dry standard <b>'+(p.dry_standard??'not set')+'</b>'+(p.meter?' · '+esc(p.meter):'')+(last?' · last '+last.reading:'')+'</div></div>'
+          + '<div class="small muted">Added '+new Date(p.created_at).toLocaleDateString([], {month:'short',day:'numeric'})+' · Dry standard <b>'+(p.dry_standard??'not set')+'</b>'+(p.meter?' · '+esc(p.meter):'')+(last?' · last '+last.reading:'')+'</div></div>'
           + '<span class="'+st[i][1]+' small">'+st[i][0]+'</span></div>'
           + dryChart(p, rs)
           + '<div class="bar" style="margin:8px 0 0"><input class="mIn" data-p="'+p.id+'" type="number" step="0.1" inputmode="decimal" placeholder="New reading" style="width:130px">'
           + '<button class="link" data-edit="'+p.id+'">Edit point</button><button class="link" data-hist="'+p.id+'">Readings ('+rs.length+')</button><button class="link red" data-rm="'+p.id+'">Remove</button></div>'
           + '<table class="mini hide" id="h'+p.id+'"><tbody>'+rs.slice().reverse().map(r=>'<tr><td class="small">'+new Date(r.taken_at).toLocaleString([], {month:'numeric',day:'numeric',hour:'numeric',minute:'2-digit'})+'</td><td class="'+(r.is_default?'muted':(p.dry_standard!=null&&Number(r.reading)<=Number(p.dry_standard)?'ok':'wet'))+'">'+r.reading+(r.is_default?' <span class="tag">Default</span>':'')+'</td><td class="small">'+esc(r.is_default?'not measured':(r.taken_by||''))+'</td><td><button class="link" data-medit="'+r.id+'">Edit</button><button class="link red" data-del="'+r.id+'">&times;</button></td></tr>').join('')+'</tbody></table></div>'; }).join('')
       + '<details class="mp"><summary><b>+ Add a moisture point</b></summary><div class="form3">'+roomInput('mRoom', rooms)+'<input id="mLoc" placeholder="Location (N wall 12 in up)">'
-      + '<select id="mMat">'+mats.map(m=>'<option>'+esc(m)+'</option>').join('')+'</select><input id="mDry" type="number" step="0.1" placeholder="Dry standard"><input id="mMeter" placeholder="Meter / scale"><input id="mPcts" value="100, 80, 75" title="Target % of the first reading for day 1, 2, 3" placeholder="Targets %: 100, 80, 75"></div>'
+      + '<select id="mMat">'+mats.map(m=>'<option>'+esc(m)+'</option>').join('')+'</select><input id="mDry" type="number" step="0.1" placeholder="Dry standard"><input id="mMeter" placeholder="Meter / scale"><input id="mPcts" value="100, 80, 75" title="Target % of the first reading for day 1, 2, 3" placeholder="Targets %: 100, 80, 75"><label class="small muted" style="display:block">Date added<input id="mStart" type="datetime-local" value="'+nowLocal()+'" style="width:100%"></label><label class="small muted" style="display:block">First reading (optional)<input id="mFirst" type="number" step="0.1" inputmode="decimal" style="width:100%"></label></div>'
       + '<div class="bar" style="margin-top:6px"><button class="act" id="mAddPt">Add point</button></div><p class="small muted">Tip: take a reading of the same material in an unaffected room and use it as the dry standard.</p></details>';
     const fillDry = () => { const v = DRY_DEFAULTS[$('#mMat').value]; $('#mDry').value = v ?? ''; }; $('#mMat').onchange = fillDry; fillDry();
     $('#mAddPt').onclick = async () => {
-      const { error } = await db.from('moisture_points').insert({ lead_id: l.id, room: $('#mRoom').value.trim() || null, location: $('#mLoc').value.trim() || null, material: $('#mMat').value,
-        dry_standard: $('#mDry').value === '' ? null : Number($('#mDry').value), meter: $('#mMeter').value.trim() || null, target_pcts: (v => v.length >= 2 ? v : [100,80,75])($('#mPcts').value.split(/[ ,]+/).map(Number).filter(n => n > 0 && n <= 200)), created_by: me });
-      if (error) return flash(error.message, false); jobMoisture(l); };
+      const start = $('#mStart').value ? new Date($('#mStart').value).toISOString() : new Date().toISOString();
+      const { data: np, error } = await db.from('moisture_points').insert({ created_at: start, lead_id: l.id, room: $('#mRoom').value.trim() || null, location: $('#mLoc').value.trim() || null, material: $('#mMat').value,
+        dry_standard: $('#mDry').value === '' ? null : Number($('#mDry').value), meter: $('#mMeter').value.trim() || null, target_pcts: (v => v.length >= 2 ? v : [100,80,75])($('#mPcts').value.split(/[ ,]+/).map(Number).filter(n => n > 0 && n <= 200)), created_by: me }).select().single();
+      if (error) return flash(error.message, false);
+      if ($('#mFirst').value !== ''){ const e2 = await db.from('moisture_readings').insert({ lead_id: l.id, point_id: np.id, room: np.room, location: np.location, material: np.material,
+        dry_standard: np.dry_standard, meter: np.meter, reading: Number($('#mFirst').value), taken_at: start, taken_by: me }); if (e2.error) return flash(e2.error.message, false); }
+      jobMoisture(l); };
     $('#mSaveAll').onclick = async () => {
       const when = new Date($('#mWhen').value).toISOString();
       const ins = [], ups = [];
