@@ -79,3 +79,47 @@
     }).catch(function () { w.textContent = "We couldn't confirm the payment yet. If you were charged, email partners@fixaflood.com."; });
   }
 })();
+
+/* Homeowner mold inspection requests, and the accept link for offered requests */
+(function () {
+  var C = window.FAF_CONFIG || {}, FN = (C.SUPABASE_URL || "") + "/functions/v1/directory";
+  function call(body) {
+    return fetch(FN, { method: "POST", headers: { "Content-Type": "application/json", apikey: C.SUPABASE_KEY || "" }, body: JSON.stringify(body) })
+      .then(function (r) { return r.json(); });
+  }
+  function esc(s) { return String(s || "").replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+  var f = document.querySelector("form[data-mold-request]");
+  if (f) f.addEventListener("submit", function (e) {
+    e.preventDefault();
+    if (!f.checkValidity()) { f.reportValidity(); return; }
+    var msg = f.querySelector(".form-msg"), btn = f.querySelector("button[type=submit]"), d = { action: "mold_request", page_url: location.href };
+    new FormData(f).forEach(function (v, k) { d[k] = v; });
+    btn.disabled = true; btn.textContent = "Sending...";
+    call(d).then(function (j) {
+      if (j.error) throw new Error(j.error);
+      f.classList.add("done"); msg.className = "form-msg ok";
+      msg.textContent = "Got it. A mold inspection company serving your area will call you shortly.";
+      btn.style.display = "none";
+      try { (window.dataLayer = window.dataLayer || []).push({ event: "generate_lead", service: "mold" }); } catch (x) {}
+    }).catch(function (err) {
+      btn.disabled = false; btn.textContent = "Try again"; msg.className = "form-msg err";
+      msg.textContent = (err && err.message) || "Something went wrong. Please call (855) 349-2356.";
+    });
+  });
+  var a = document.getElementById("maccept");
+  if (a) {
+    var k = new URLSearchParams(location.search).get("k");
+    if (!k) { a.textContent = "This link isn't valid."; return; }
+    a.innerHTML = '<button class="btn btn-call" id="maccbtn">Accept this request</button>';
+    document.getElementById("maccbtn").onclick = function () {
+      this.disabled = true; this.textContent = "Accepting...";
+      call({ action: "accept", k: k }).then(function (j) {
+        if (j.error) { a.textContent = j.error; return; }
+        if (!j.won) { a.innerHTML = "<b>Another company accepted this request first.</b> Requests go to whoever accepts first, or own your city to get them all."; return; }
+        var l = j.lead || {};
+        a.innerHTML = "<b>It's yours. Call them now.</b><br>" + esc(l.name) + "<br>" + (l.phone ? '<a href="tel:' + esc(String(l.phone).replace(/[^0-9+]/g, "")) + '">' + esc(l.phone) + "</a><br>" : "") +
+          (l.email ? esc(l.email) + "<br>" : "") + (l.zip ? "ZIP " + esc(l.zip) + "<br>" : "") + (l.description ? esc(l.description) : "") + "<br><span class=\"small muted\">We also emailed you these details.</span>";
+      }).catch(function () { a.textContent = "Something went wrong. Please try the link again."; });
+    };
+  }
+})();

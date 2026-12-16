@@ -4,9 +4,14 @@
 // action "checkout": opens Stripe Checkout for an exclusive territory (slug), holds it for 31 minutes.
 // action "confirm":  the welcome page confirms a paid checkout (checked with Stripe, never trusted from the browser).
 // action "status":   which territories of a service are taken, their partner, and which listings are Verified.
+// action "mold_request": a homeowner requests a mold inspection on a mold city page (saved as a lead, service = mold).
+//   Sold city -> the exclusive inspector. Unsold Bay Area -> NIET. Unsold elsewhere -> offered to Verified claimed
+//   companies in that city (first to accept gets it). partners@ is copied on every request with the city's top listings.
+// action "accept":   a company accepts an offered request from its email link (token); first one wins.
 // Stripe webhook:    POST with a "stripe-signature" header; checkout.session.completed confirms the sale.
 // Secrets (Supabase > Edge Functions > Secrets): STRIPE_SECRET_KEY, RESEND_API_KEY (already set),
-//   STRIPE_WEBHOOK_SECRET (optional, for the webhook), PARTNERS_EMAIL (optional, default partners@fixaflood.com).
+//   STRIPE_WEBHOOK_SECRET (optional, for the webhook), PARTNERS_EMAIL (optional, default partners@fixaflood.com),
+//   NIET_EMAIL (optional, default info@blackmoldtest.com).
 // Deploy with "Verify JWT" turned OFF: public pages and Stripe call it without a login.
 import { createClient } from "npm:@supabase/supabase-js@2";
 
@@ -17,6 +22,9 @@ const WHSEC = Deno.env.get("STRIPE_WEBHOOK_SECRET") || "";
 const RESEND = Deno.env.get("RESEND_API_KEY") || "";
 const FROM = Deno.env.get("FROM_EMAIL") || "estimates@fixaflood.com";
 const PARTNERS = Deno.env.get("PARTNERS_EMAIL") || "partners@fixaflood.com";
+const NIET = Deno.env.get("NIET_EMAIL") || "info@blackmoldtest.com";
+// Unsold mold cities National Indoor Environmental Testing covers locally
+const NIET_AREA = ["mold-ca-san-francisco", "mold-ca-oakland", "mold-ca-san-jose", "mold-ca-fremont", "mold-ca-santa-clara", "mold-ca-sunnyvale", "mold-ca-walnut-creek", "mold-ca-petaluma", "mold-ca-santa-rosa"];
 const SITE = (Deno.env.get("SITE_URL") || "https://fixaflood.com").replace(/\/$/, "");
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, stripe-signature", "Access-Control-Allow-Methods": "POST, OPTIONS" };
 const out = (o: unknown, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { ...cors, "Content-Type": "application/json" } });
@@ -158,6 +166,88 @@ Deno.serve(async (req) => {
       });
       await sb.from("territories").update({ status: "pending", pending_until: new Date(expires * 1000).toISOString(), checkout_session: s.id }).eq("id", t.id);
       return out({ url: s.url });
+    }
+
+    if (b.action === "mold_request") {
+      if (clip(b.company_website)) return out({ ok: true });   // honeypot
+      const slug = clip(b.t, 80), first = clip(b.first_name, 80), last = clip(b.last_name, 80), phone = clip(b.phone, 40), email = clip(b.email, 200);
+      const zip = clip(b.zip, 10), what = clip(b.description, 2000), kind = clip(b.property, 40) || "Home";
+      if (!first || phone.replace(/\D/g, "").length < 10) return out({ error: "Please add your name and a phone number." }, 400);
+      if (email && !okEmail(email)) return out({ error: "Please check your email address." }, 400);
+      const { data: t } = await sb.from("territories").select("*").eq("slug", slug).eq("service", "mold").maybeSingle();
+      if (!t) return out({ error: "Please pick your city again." }, 400);
+      const place = t.city + ", " + t.state;
+      const sold = (t.status === "sold" || t.status === "house") && !!(t.lead_email || t.exclusive_company_id);
+      const routedTo = sold ? "exclusive" : NIET_AREA.includes(slug) ? "niet" : "offer";
+      const code = "MOLD-" + Date.now().toString(36).toUpperCase();
+      const { data: lead, error } = await sb.from("leads").insert({
+        lead_code: code, service: "mold", source: "mold-directory", damage_type: "Mold inspection", territory_id: t.id,
+        company_id: sold ? t.exclusive_company_id || null : null, routed_to: routedTo === "exclusive" ? (t.company_name || t.lead_email) : routedTo === "niet" ? "National Indoor Environmental Testing" : "Offered to claimed companies",
+        first_name: first, last_name: last, phone, email: email || null, zip, address: clip(b.address, 200) || null,
+        description: (kind ? kind + ". " : "") + what, page: clip(b.page_url, 500),
+        consent: "Agreed to be contacted by a mold inspection company serving " + place,
+      }).select("id").single();
+      if (error) throw new Error(error.message);
+      const who = `${esc(first)} ${esc(last)}`.trim();
+      const details = table({ Name: (first + " " + last).trim(), Phone: phone, Email: email, ZIP: zip, Address: b.address, Property: kind, "What they see": what, City: place, Request: code });
+      const teaser = table({ City: place, ZIP: zip, Property: kind, "What they see": what });
+
+      if (routedTo === "exclusive" && t.lead_email && okEmail(t.lead_email))
+        await mail(t.lead_email, "New mold inspection request: " + place, box(`<h2 style="margin:0 0 10px">New mold inspection request from ${who}</h2>${details}<p>Call them right away. This request went only to you as the exclusive FixAFlood mold inspector for ${esc(t.city)}.</p>`), email || undefined);
+      if (routedTo === "niet")
+        await mail(NIET, "New mold inspection request: " + place, box(`<h2 style="margin:0 0 10px">New mold inspection request from ${who}</h2>${details}<p>Sent to NIET because ${esc(t.city)} has no exclusive mold inspector yet.</p>`), email || undefined);
+
+      let offered = 0;
+      if (routedTo === "offer") {
+        const { data: claims } = await sb.from("form_submissions").select("code,company,name,email").eq("kind", "directory_claim").eq("status", "Verified").eq("territory_slug", slug).limit(10);
+        const seen = new Set<string>();
+        for (const c of claims || []) {
+          if (!c.email || !okEmail(c.email) || seen.has(c.email.toLowerCase())) continue;
+          seen.add(c.email.toLowerCase());
+          const { data: o } = await sb.from("lead_offers").insert({ lead_id: lead.id, territory_slug: slug, company: c.company, name: c.name, email: c.email, claim_code: c.code }).select("token").single();
+          if (!o) continue;
+          await mail(c.email, "Mold inspection request in " + place + ": first to accept gets it",
+            box(`<h2 style="margin:0 0 10px">A homeowner in ${esc(place)} wants a mold inspection</h2>${teaser}<p>This request is being offered to the verified mold inspectors listed in ${esc(t.city)}. The first company to accept gets the homeowner's name and phone number.</p>` +
+              `<p style="margin:24px 0"><a href="${SITE}/mold-inspectors/accept/?k=${o.token}" style="background:#d0021b;color:#fff;text-decoration:none;padding:12px 22px;border-radius:8px;font-weight:700;display:inline-block">Accept this request</a></p>` +
+              `<p style="font-size:13px;color:#6b7385">Want every request in ${esc(t.city)} to come only to you? <a href="${SITE}/mold-inspectors/claim/?t=${esc(slug)}">Become the exclusive mold inspector</a> for $99/month.</p>`));
+          offered++;
+        }
+      }
+
+      // partners@ gets every request, with the city's top listed companies to call when nobody has claimed yet
+      let top = "";
+      if (routedTo === "offer") {
+        try {
+          const j = await (await fetch(SITE + "/mold-inspectors/listings.json")).json();
+          const rows = (j.listings || []).filter((x: any) => x.l.split("--")[0] === slug).slice(0, 3);
+          top = rows.length ? "<p><b>Top listed companies to call:</b></p><ul>" + rows.map((x: any) => `<li>${esc(x.n)}${x.p ? " &middot; " + esc(x.p) : ""}</li>`).join("") + "</ul><p>Tell them a homeowner in " + esc(t.city) + " is waiting: claiming their free listing gets them this request, or they can own " + esc(t.city) + " for $99/month.</p>" : "";
+        } catch { /* listings file unavailable */ }
+      }
+      await mail(PARTNERS, "Mold request " + (routedTo === "exclusive" ? "(sent to exclusive)" : routedTo === "niet" ? "(sent to NIET)" : offered ? `(offered to ${offered})` : "(NOT CLAIMED - call companies)") + ": " + place,
+        box(`<h2 style="margin:0 0 10px">Mold inspection request: ${esc(place)}</h2>${details}${routedTo === "offer" && !offered ? "<p><b>No verified company has claimed a listing in " + esc(t.city) + " yet.</b> Call the homeowner or a company below.</p>" : ""}${top}`), email || undefined);
+      if (email) await mail(email, "We got your mold inspection request", box(`<h2 style="margin:0 0 10px">Thanks, ${esc(first)}</h2><p>We received your request for a mold inspection in ${esc(place)}. A mold inspection company serving your area will contact you shortly.</p><p>Request number: ${esc(code)}</p>`));
+      return out({ ok: true, id: code });
+    }
+
+    if (b.action === "accept") {
+      const token = clip(b.k, 100);
+      const { data: o } = await sb.from("lead_offers").select("*").eq("token", token).maybeSingle();
+      if (!o) return out({ error: "This link isn't valid." }, 404);
+      if (o.outcome === "won") {
+        const { data: l } = await sb.from("leads").select("*").eq("id", o.lead_id).single();
+        return out({ ok: true, won: true, lead: { name: (l.first_name + " " + (l.last_name || "")).trim(), phone: l.phone, email: l.email, zip: l.zip, address: l.address, description: l.description } });
+      }
+      // first to accept wins: only claim the lead if nobody else has
+      const { data: wonBy } = await sb.from("lead_offers").select("id").eq("lead_id", o.lead_id).eq("outcome", "won").limit(1);
+      if (wonBy && wonBy.length) { await sb.from("lead_offers").update({ accepted_at: new Date().toISOString(), outcome: "late" }).eq("id", o.id); return out({ ok: true, won: false }); }
+      const { data: upd } = await sb.from("lead_offers").update({ accepted_at: new Date().toISOString(), outcome: "won" }).eq("id", o.id).is("outcome", null).select("id");
+      const { data: winners } = await sb.from("lead_offers").select("id,accepted_at").eq("lead_id", o.lead_id).eq("outcome", "won").order("accepted_at");
+      if (!upd || !upd.length || (winners && winners[0] && winners[0].id !== o.id)) { await sb.from("lead_offers").update({ outcome: "late" }).eq("id", o.id); return out({ ok: true, won: false }); }
+      const { data: l } = await sb.from("leads").update({ routed_to: o.company + " (accepted offer)", assigned_to: o.email }).eq("id", o.lead_id).select("*").single();
+      const place = l.description;
+      await mail(o.email, "Mold inspection request: " + (l.first_name + " " + (l.last_name || "")).trim(), box(`<h2 style="margin:0 0 10px">It's yours. Call them now.</h2>` + table({ Name: (l.first_name + " " + (l.last_name || "")).trim(), Phone: l.phone, Email: l.email, ZIP: l.zip, Address: l.address, "What they see": l.description, Request: l.lead_code })));
+      await mail(PARTNERS, "Mold request accepted by " + o.company, box(table({ Company: o.company, Contact: o.name, Email: o.email, Request: l.lead_code, Homeowner: (l.first_name + " " + (l.last_name || "")).trim() })));
+      return out({ ok: true, won: true, lead: { name: (l.first_name + " " + (l.last_name || "")).trim(), phone: l.phone, email: l.email, zip: l.zip, address: l.address, description: place } });
     }
 
     if (b.action === "confirm") return out(await confirm(clip(b.session_id, 200)));
