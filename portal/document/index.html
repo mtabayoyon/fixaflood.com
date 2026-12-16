@@ -73,7 +73,7 @@ h1{color:var(--navy);font-size:20px;margin:0}
       <div class="bar" style="margin-bottom:8px"><strong>Customer signature</strong><span class="muted small" id="signStatus"></span></div>
       <div id="sendBox">
         <div class="bar"><input id="signerTitle" placeholder="Your title (e.g. Project Manager)" style="width:240px"><span class="muted small">You sign for the company when you send. Your name: <b id="meName"></b></span></div>
-        <div class="bar" style="margin-top:8px"><input id="sendTo" type="email" placeholder="Customer email" style="flex:1;min-width:220px"><button class="act" id="emailNow">Email for signature</button><button class="act alt" id="signHere">Sign on this device</button></div>
+        <div class="bar" style="margin-top:8px"><input id="sendTo" type="email" multiple placeholder="Customer email" style="flex:1;min-width:220px"><button class="act" id="emailNow">Email for signature</button><button class="act alt" id="signHere">Sign on this device</button></div>
         <textarea id="sendNote" rows="2" placeholder="Optional note to the customer" style="width:100%;margin-top:8px"></textarea>
         <div class="bar" style="margin-top:8px"><input id="signLink" readonly style="flex:1" placeholder="The signing link appears after you send"><button class="act alt" id="copyLink">Copy link</button><a class="act alt" id="smsLink">Text it</a></div>
         <div class="muted small" id="sentInfo" style="margin-top:6px"></div>
@@ -84,7 +84,7 @@ h1{color:var(--navy);font-size:20px;margin:0}
 </main>
 <script src="/assets/config.js"></script>
 <script src="/assets/db.js"></script>
-<script src="/assets/docs.js?v=7"></script>
+<script src="/assets/docs.js?v=8"></script>
 <script>
 (async function(){
   const $ = s => document.querySelector(s);
@@ -137,7 +137,8 @@ h1{color:var(--navy);font-size:20px;margin:0}
     myName = (mem && mem.name) || me; $('#meName').textContent = myName;
     const ests = (await db.from('estimates').select('id,estimate_no,title,total').eq('lead_id', doc.lead_id).neq('status','void').order('created_at',{ascending:false})).data || [];
     $('#dEst').innerHTML = '<option value="">None</option>' + ests.map(e=>'<option value="'+e.id+'"'+(e.id===doc.estimate_id?' selected':'')+'>'+esc(e.estimate_no)+' $'+Math.round(e.total||0).toLocaleString()+'</option>').join('');
-    if (!$('#sendTo').value) $('#sendTo').value = (ctx.lead && ctx.lead.email) || '';
+    if (!$('#sendTo').value) $('#sendTo').value = doc.kind === 'drying_report' ? [ctx.lead && ctx.lead.email, ctx.lead && ctx.lead.adjuster_email].filter(Boolean).join(', ') : ((ctx.lead && ctx.lead.email) || '');
+    if (doc.kind === 'drying_report'){ $('#emailNow').textContent = 'Email report'; $('#signHere').classList.add('hide'); $('#sendTo').placeholder = 'Customer and adjuster emails, separated by commas'; }
     $('#docView').classList.remove('hide'); draw();
     if (await applyPlan(false)) draw();
   }
@@ -224,7 +225,7 @@ h1{color:var(--navy);font-size:20px;margin:0}
   }
   $('#emailNow').onclick = async () => {
     const to = $('#sendTo').value.trim();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) return flash('Enter a valid customer email.', false);
+    if (!to.split(',').map(x=>x.trim()).filter(Boolean).every(x => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x))) return flash('Enter a valid email. For several people, separate them with commas.', false);
     const b = $('#emailNow'); b.disabled = true; b.textContent = 'Sending...';
     try {
       if (!await markSent()) return;
@@ -236,7 +237,7 @@ h1{color:var(--navy);font-size:20px;margin:0}
       if (err) return flash(err, false);
       doc = (await db.from('job_documents').select('*').eq('id', doc.id).single()).data; $('#sendNote').value = '';
       flash(doc.title + ' emailed to ' + to + '.', true); draw();
-    } finally { b.disabled = false; b.textContent = 'Email for signature'; }
+    } finally { b.disabled = false; b.textContent = doc.kind === 'drying_report' ? 'Email report' : 'Email for signature'; }
   };
   $('#signHere').onclick = async () => { if (!await markSent()) return; draw(); window.open('/sign/?d=' + doc.public_token, '_blank'); };
   $('#copyLink').onclick = async () => { if (doc.status === 'draft'){ if (!await markSent()) return; draw(); }

@@ -185,7 +185,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
 
 <script src="/assets/config.js"></script>
 <script src="/assets/db.js"></script>
-<script src="/assets/docs.js?v=7"></script>
+<script src="/assets/docs.js?v=8"></script>
 <script>
 (async function(){
   const $ = s => document.querySelector(s);
@@ -614,7 +614,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
     return g + '</svg><div class="small muted">' + locs.map(l => '<span style="color:'+(ATMO_COL[l]||'#b45309')+';font-weight:700">&#9472;</span> '+esc(l)).join(' &nbsp; ') + ' &nbsp; <span style="color:#9aa6b8">- - -</span> Affected target</div>'
       + (S != null ? '<div class="small" style="margin-top:2px">Affected-area targets: ' + ATMO_PCTS.map((p,i)=>'Day '+(i+1)+' <b>'+Math.round(tgt(a0+i))+'</b>').join(' &rarr; ') + ' GPP' + (goal!=null?' (goal: unaffected '+goal+')':'') + (status?' &middot; '+status:'') + '</div>' : '')
       + (gd.length ? '<div class="small" style="margin-top:2px">Grain depression (affected minus dehu exhaust): ' + gd.map(([d,v])=>'Day '+d+' <b>'+v+'</b>').join(' &rarr; ') + ' GPP</div>' : '')
-      + (asc.some(r=>r.is_default) ? '<div class="small muted">&#9675; Default readings (not measured). Saving a real reading for that day replaces them. Defaults print on reports marked "(default)".</div>' : '');
+      + (asc.some(r=>r.is_default) ? '<div class="small muted">&#9675; Default readings (not measured). Saving a real reading for that day replaces them.</div>' : '');
   }
   async function jobAtmo(l){
     try { await db.rpc('ensure_atmo_defaults', { lid: l.id }); } catch(_){}
@@ -771,7 +771,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
   // ================= Forms (document templates) =================
   const KINDS = [['eswa_residential','Work authorization (residential)'],['eswa_commercial','Work authorization (commercial)'],['eswa_tpa','Work authorization (TPA program)'],
     ['appointment','Appointment confirmation'],['change_order','Change order'],['repair_contract','Repair contract'],['limitations','Limitations / release'],
-    ['remove_equipment','Equipment removal release'],['certificate_satisfaction','Certificate of satisfaction'],['other','Other']];
+    ['remove_equipment','Equipment removal release'],['certificate_satisfaction','Certificate of satisfaction'],['other','Other'],['drying_report','Drying report']];
   const DOC_SETTINGS = [['minimum_charge','Minimum charge (e.g. $1,500.00)'],['op_percent','Overhead & profit (e.g. 20%)'],['card_fee','Card processing fee (e.g. 2%)'],
     ['site_visit_fee','Site visit fee (e.g. $350.00)'],['down_payment','Repair contract down payment (e.g. $1,000.00)'],['warranty','Workmanship warranty (e.g. 2 years)'],
     ['cgl_insurer','General liability insurer and phone'],['workers_comp_insurer','Workers comp insurer and phone'],['cancel_contact','Where customers send a cancellation notice (address, fax, email)'],

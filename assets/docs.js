@@ -47,11 +47,14 @@
     const t = (head, rows) => '<table class="fd-t"><thead><tr>'+head.map(h=>'<th>'+esc(h)+'</th>').join('')+'</tr></thead><tbody>'
       + (rows.length ? rows.map(r=>'<tr>'+r.map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>').join('') : '<tr><td colspan="'+head.length+'" class="fd-muted">None recorded</td></tr>') + '</tbody></table>';
     if (key === 'moisture_readings') return t(['Room','Location','Material','Reading','Dry standard','Taken'],
-      (ctx.moisture||[]).map(r=>[r.room||'', r.location||'', r.material||'', r.reading + (r.is_default ? ' (default)' : ''), r.dry_standard ?? '', fdate(r.taken_at)]));
+      (ctx.moisture||[]).map(r=>[r.room||'', r.location||'', r.material||'', r.reading, r.dry_standard ?? '', fdate(r.taken_at)]));
     if (key === 'atmospheric_readings') return t(['Location','Temp °F','RH %','GPP','Taken'],
-      (ctx.atmosphere||[]).map(r=>[r.location||'', r.temp_f, r.rh, (r.gpp ?? '') + (r.is_default ? ' (default)' : ''), fdate(r.taken_at)]));
+      (ctx.atmosphere||[]).map(r=>[r.location||'', r.temp_f, r.rh, (r.gpp ?? ''), fdate(r.taken_at)]));
     if (key === 'equipment_list') return t(['Equipment','Qty','Room','Placed','Removed'],
       (ctx.equipment||[]).map(r=>[r.equipment, r.quantity, r.room||'', fdate(r.placed_on), fdate(r.removed_on)]));
+    if (key === 'moisture_charts') return moistureCharts(ctx);
+    if (key === 'atmosphere_chart') return atmosphereChart(ctx);
+    if (key === 'drying_summary') return dryingSummary(ctx);
     if (key === 'review_links'){
       const links = reviewLinks(ctx);
       if (!links.length) return null;
@@ -59,6 +62,74 @@
     }
     return null;
   }
+
+  // ---- Drying report charts (same math as the Pro Portal job file) ----
+  const DAY = 86400000;
+  const lossT0 = (ctx, firstAt) => { const l = ctx.lead||{}; if (l.date_of_loss){ const [y,m,d] = String(l.date_of_loss).slice(0,10).split('-').map(Number); return new Date(y, m-1, d).getTime(); }
+    if (!firstAt) return null; const f = new Date(firstAt); return new Date(f.getFullYear(), f.getMonth(), f.getDate()).getTime(); };
+  const pctAt = (p, d) => { if (d <= 0) return p[0]; const i = Math.floor(d); if (i >= p.length - 1) return p[p.length-1]; return p[i] + (p[i+1]-p[i])*(d-i); };
+  function svgFrame(maxD, maxY, t0){
+    const W = 340, H = 140, L = 30, R = 8, T = 8, B = 22;
+    const x = d => L + (W-L-R)*d/maxD, y = v => T + (H-T-B)*(1 - v/maxY);
+    let g = '<svg viewBox="0 0 '+W+' '+H+'" style="width:100%;max-width:560px;height:auto;display:block">';
+    for (let i = 0; i <= 4; i++){ const v = maxY*i/4; g += '<line x1="'+L+'" x2="'+(W-R)+'" y1="'+y(v)+'" y2="'+y(v)+'" stroke="#e6ebf1"/><text x="'+(L-4)+'" y="'+(y(v)+3)+'" font-size="9" text-anchor="end" fill="#6b7385">'+(Math.round(v*10)/10)+'</text>'; }
+    for (let d = 0; d <= Math.floor(maxD); d++) g += '<text x="'+x(d)+'" y="'+(H-6)+'" font-size="9" text-anchor="middle" fill="#6b7385">Day '+(d+1)+' · '+new Date(t0+d*DAY).toLocaleDateString('en-US',{month:'numeric',day:'numeric'})+'</text>';
+    return { g, x, y, W, R };
+  }
+  function moistureCharts(ctx){
+    const pts = (ctx.points||[]).filter(p => (p.readings||[]).length);
+    if (!pts.length) return '<p class="fd-muted">No moisture readings recorded.</p>';
+    return pts.map(p => {
+      const rs = p.readings, D = p.dry_standard == null ? null : Number(p.dry_standard), pc = (p.target_pcts && p.target_pcts.length ? p.target_pcts : [100,80,75]).map(Number);
+      const t0 = Math.min(lossT0(ctx, rs[0].taken_at) ?? Infinity, new Date(rs[0].taken_at).getTime()), dd = r => (new Date(r.taken_at).getTime() - t0)/DAY, s0 = dd(rs[0]), S = Number(rs[0].reading);
+      const maxD = Math.max(2, ...rs.map(dd), s0 + pc.length - 1) + 0.3, maxY = Math.max(1, ...rs.map(r=>Number(r.reading)), D ?? 0) * 1.15;
+      const f = svgFrame(maxD, maxY, t0); let g = f.g;
+      const tgt = d => { const v = S*pctAt(pc, d - s0)/100; return D == null ? v : Math.max(D, v); };
+      if (D != null) g += '<line x1="30" x2="'+(f.W-f.R)+'" y1="'+f.y(D)+'" y2="'+f.y(D)+'" stroke="#15803d" stroke-dasharray="4 3"/>';
+      let path = ''; for (let i = 0; i <= 40; i++){ const d = s0 + (maxD - s0)*i/40; path += (i?'L':'M')+f.x(d).toFixed(1)+' '+f.y(tgt(d)).toFixed(1); }
+      g += '<path d="'+path+'" fill="none" stroke="#9aa6b8" stroke-width="1.5" stroke-dasharray="5 4"/>';
+      g += '<polyline fill="none" stroke="#00264d" stroke-width="2" points="'+rs.map(r=>f.x(dd(r)).toFixed(1)+','+f.y(Number(r.reading)).toFixed(1)).join(' ')+'"/>';
+      rs.forEach(r => { const c = D != null && Number(r.reading) <= D ? '#15803d' : '#00264d'; g += '<circle cx="'+f.x(dd(r)).toFixed(1)+'" cy="'+f.y(Number(r.reading)).toFixed(1)+'" r="3" fill="'+c+'" stroke="'+c+'" stroke-width="1.5"/>'; });
+      g += '</svg>';
+      const last = rs[rs.length-1], dry = D != null && Number(last.reading) <= D;
+      return '<div class="fd-pt"><div><b>'+esc(p.material)+'</b>'+(p.room||p.location?' &middot; '+esc([p.room,p.location].filter(Boolean).join(', ')):'')
+        + ' &middot; dry standard '+(D ?? 'not set')+(p.meter?' &middot; '+esc(p.meter):'')+' &middot; <b style="color:'+(dry?'#15803d':'#b42318')+'">'+(dry?'Dry':'Not yet dry')+'</b></div>'+g
+        + '<div class="fd-small"><span style="color:#00264d">&#9472;</span> Readings &nbsp; <span style="color:#9aa6b8">- - -</span> Target ('+pc.join('/')+'% of first reading) &nbsp; <span style="color:#15803d">- - -</span> Dry standard</div>'
+        + '<table class="fd-t"><thead><tr><th>Day</th><th>Date</th><th>Reading</th></tr></thead><tbody>'+rs.map(r=>'<tr><td>'+(Math.floor((new Date(r.taken_at).getTime()-t0)/DAY)+1)+'</td><td>'+fdate(r.taken_at)+'</td><td>'+r.reading+'</td></tr>').join('')+'</tbody></table></div>';
+    }).join('');
+  }
+  function atmosphereChart(ctx){
+    const asc = (ctx.atmosphere_all||[]).filter(r=>r.gpp!=null);
+    if (!asc.length) return '<p class="fd-muted">No atmospheric readings recorded.</p>';
+    const COL = { 'Outside':'#94a3b8', 'Unaffected area':'#15803d', 'Affected area':'#00264d', 'Dehu exhaust':'#1fb5d6' };
+    const t0 = Math.min(lossT0(ctx, asc[0].taken_at) ?? Infinity, new Date(asc[0].taken_at).getTime()), dd = r => (new Date(r.taken_at).getTime()-t0)/DAY;
+    const maxD = Math.max(2, ...asc.map(dd)) + 0.3, maxY = Math.max(10, ...asc.map(r=>Number(r.gpp))) * 1.15;
+    const f = svgFrame(maxD, maxY, t0); let g = f.g;
+    const locs = [...new Set(asc.map(r=>r.location))];
+    locs.forEach(loc => { const rs = asc.filter(r=>r.location===loc), c = COL[loc] || '#b45309';
+      g += '<polyline fill="none" stroke="'+c+'" stroke-width="2" points="'+rs.map(r=>f.x(dd(r)).toFixed(1)+','+f.y(Number(r.gpp)).toFixed(1)).join(' ')+'"/>';
+      rs.forEach(r => g += '<circle cx="'+f.x(dd(r)).toFixed(1)+'" cy="'+f.y(Number(r.gpp)).toFixed(1)+'" r="3" fill="'+c+'" stroke="'+c+'" stroke-width="1.5"/>'); });
+    g += '</svg>';
+    const aff = asc.filter(r=>r.location==='Affected area'), dex = asc.filter(r=>r.location==='Dehu exhaust'), gd = [];
+    aff.forEach(a => { const e = dex.find(r => Math.floor(dd(r)) === Math.floor(dd(a))); if (e) gd.push([Math.floor(dd(a))+1, fdate(a.taken_at), Number(a.gpp), Number(e.gpp), Math.round((Number(a.gpp)-Number(e.gpp))*10)/10, a.is_default || e.is_default]); });
+    return g + '<div class="fd-small">' + locs.map(l=>'<span style="color:'+(COL[l]||'#b45309')+'">&#9472;</span> '+esc(l)).join(' &nbsp; ') + ' (GPP)</div>'
+      + (gd.length ? '<table class="fd-t"><thead><tr><th>Day</th><th>Date</th><th>Affected GPP</th><th>Dehu exhaust GPP</th><th>Grain depression</th></tr></thead><tbody>'
+        + gd.map(r=>'<tr><td>'+r[0]+'</td><td>'+r[1]+'</td><td>'+r[2]+'</td><td>'+r[3]+'</td><td><b>'+r[4]+'</b>'+'</td></tr>').join('') + '</tbody></table>' : '');
+  }
+  function dryingSummary(ctx){
+    const pts = (ctx.points||[]).filter(p => (p.readings||[]).length);
+    const dryN = pts.filter(p => p.dry_standard != null && Number(p.readings[p.readings.length-1].reading) <= Number(p.dry_standard)).length;
+    const all = pts.flatMap(p => p.readings), first = all.length ? all.reduce((a,r)=>r.taken_at<a?r.taken_at:a, all[0].taken_at) : null, last = all.length ? all.reduce((a,r)=>r.taken_at>a?r.taken_at:a, all[0].taken_at) : null;
+    const t0 = lossT0(ctx, first), days = first ? Math.floor((new Date(last).getTime() - (t0 ?? new Date(first).getTime()))/DAY) + 1 : 0;
+    const eq = (ctx.equipment||[]), eqDays = eq.reduce((a,r)=>a + r.quantity * Math.max(1, Math.round(((r.removed_on ? new Date(r.removed_on) : new Date()) - new Date(r.placed_on))/DAY) + (r.removed_on?0:1)), 0);
+    return '<table class="fd-t"><tbody>'
+      + '<tr><th>Monitoring points</th><td>'+pts.length+' ('+dryN+' at dry standard)</td></tr>'
+      + '<tr><th>Readings taken</th><td>'+(first ? fdate(first)+' to '+fdate(last) : 'None')+'</td></tr>'
+      + '<tr><th>Drying days (from date of loss)</th><td>'+days+'</td></tr>'
+      + '<tr><th>Equipment days</th><td>'+eqDays+' across '+eq.length+' placements</td></tr>'
+      + '<tr><th>Status</th><td><b>'+(pts.length && dryN === pts.length ? 'All monitored materials at dry standard' : 'Drying in progress')+'</b></td></tr></tbody></table>';
+  }
+
   // Review sites from the company's document settings (shown to every customer the same way)
   function reviewLinks(ctx){
     const st = (ctx.company && ctx.company.settings) || {}, ok = u => /^https?:\/\//i.test(String(u||'').trim());
@@ -156,7 +227,7 @@
     const head = '<div class="fd-head">'+(c.logo_url ? '<img src="'+esc(c.logo_url)+'" alt="'+esc(c.name)+'">' : '<b class="fd-co">'+esc(c.name)+'</b>')
       + '<div class="fd-addr">'+esc(c.name||'')+'<br>'+esc([c.address_line,[c.city,c.state].filter(Boolean).join(', '),c.zip].filter(Boolean).join(', '))
       + '<br>'+esc([c.phone,c.email].filter(Boolean).join(' · '))+(c.license_info||c.iicrc_firm ? '<br>'+esc([c.license_info, c.iicrc_firm ? 'IICRC '+c.iicrc_firm : ''].filter(Boolean).join(' · ')) : '')+'</div></div>';
-    const party = opts.party || 'Customer';
+    const party = opts.party || 'Customer', noSign = d.kind === 'drying_report';
     let foot = '<div class="fd-sigs">';
     if (d.company_signs){
       foot += '<div class="fd-sig"><div class="fd-k">'+esc(c.name||'Contractor')+'</div>'
@@ -172,6 +243,7 @@
       foot += '<div class="fd-sig"><div class="fd-k">'+esc(party)+'</div><div class="fd-small fd-pending">'+esc(party)+' signs online</div></div>';
     }
     foot += '</div>';
+    if (noSign) foot = '';
     return '<div class="fd">'+head+blocks(d.body, 0)+foot+'</div>';
   }
 
@@ -218,6 +290,7 @@
     + '.fd input.fd-in{width:auto!important;min-width:160px;padding:3px 6px!important;border-radius:5px!important}.fd input.fd-num{width:120px!important;min-width:0}.fd textarea.fd-long{width:100%!important;padding:6px!important}'
     + '.fd .fd-ck input{width:18px!important;height:18px!important;vertical-align:middle;margin:0 4px 0 0}'
     + '.fd .fd-rate{display:flex!important}.fd .fd-rate label{display:inline-block!important}.fd .fd-rate input{position:absolute!important;opacity:0!important;width:1px!important;height:1px!important;padding:0!important}'
+    + '.fd-pt{border:1px solid #e3e8ef;border-radius:8px;padding:10px 12px;margin:10px 0;page-break-inside:avoid}.fd-t th{white-space:nowrap}'
     + '.fd-reviews{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}.fd-reviews a{background:#00264d;color:#fff;text-decoration:none;padding:9px 14px;border-radius:8px;font-weight:700;font-size:13.5px}'
     + '@media print{.fd-in{border:none;border-bottom:1px solid #14213d;background:none}}';
   if (!document.getElementById('fd-css')){ const s = document.createElement('style'); s.id = 'fd-css'; s.textContent = css; document.head.appendChild(s); }

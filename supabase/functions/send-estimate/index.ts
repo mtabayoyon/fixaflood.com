@@ -110,10 +110,22 @@ Deno.serve(async (req) => {
       const { data: d } = await userDb.from("job_documents").select("*").eq("id", b.document_id).maybeSingle();
       if (!d) return out({ error: "Document not found, or you do not have access to it." }, 404);
       if (["void", "signed", "declined"].includes(d.status)) return out({ error: "This document is " + d.status + " and cannot be sent." }, 400);
-      const to = String(b.to || "").trim().toLowerCase();
-      if (!okEmail(to)) return out({ error: "Please enter a valid customer email." }, 400);
+      const to = String(b.to || "").split(",").map((x) => x.trim().toLowerCase()).filter(Boolean).join(",");
+      if (!to || !to.split(",").every(okEmail)) return out({ error: "Please enter a valid email. Separate several with commas." }, 400);
       const { data: co } = await admin.from("companies").select("*").eq("id", d.company_id).single();
-      const { data: lead } = await admin.from("leads").select("first_name").eq("id", d.lead_id).maybeSingle();
+      const { data: lead } = await admin.from("leads").select("first_name,address,claim_number").eq("id", d.lead_id).maybeSingle();
+      if (d.kind === "drying_report") {
+        const rlink = `${SITE}/sign/?d=${d.public_token}`;
+        const rnote = String(b.message || "").trim().slice(0, 2000);
+        const rhtml = shell(co, `<p>Hello,</p><p>${esc(co.name)} sent the <b>${esc(d.title)}</b>${lead?.address ? " for " + esc(lead.address) : ""}${lead?.claim_number ? " (claim " + esc(lead.claim_number) + ")" : ""}.</p>
+          ${rnote ? `<p style="white-space:pre-wrap;background:#f4f6f9;padding:12px;border-radius:8px">${esc(rnote)}</p>` : ""}
+          <p>It shows the moisture readings and drying charts for each monitoring point, atmospheric readings with grain depression, and the drying equipment used.</p>${button(rlink, "View the drying report")}
+          <p style="font-size:13px;color:#6b7385">You can print it or save it as a PDF from that page. Questions? Reply to this email${co.phone ? " or call " + esc(co.phone) : ""}.</p>`);
+        await mail(to, `${d.title}: ${lead?.address || co.name}`, rhtml, co.name, co.email || undefined);
+        await admin.from("job_documents").update({ status: d.status === "draft" ? "sent" : d.status, sent_at: new Date().toISOString(), sent_to: to, send_count: (d.send_count || 0) + 1 }).eq("id", d.id);
+        await admin.from("lead_activities").insert({ lead_id: d.lead_id, kind: "system", body: `${d.title} emailed to ${to}`, author_email: u.user.email });
+        return out({ ok: true, to });
+      }
       const first = (lead?.first_name || "").trim() || "there";
       const link = `${SITE}/sign/?d=${d.public_token}`;
       const note = String(b.message || "").trim().slice(0, 2000);
