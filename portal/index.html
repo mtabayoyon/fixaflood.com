@@ -1373,9 +1373,19 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
   }
   const resetPage = key => { if (pages[key]) pages[key].page = 1; };
   // Supabase returns at most 1,000 rows per request, so large lists load in pages
-  async function fetchAll(make, page = 1000){
-    let all = [], from = 0;
-    for (;;){ const { data, error } = await make().range(from, from + page - 1); if (error) return { data: all, error }; all = all.concat(data || []); if (!data || data.length < page) break; from += page; }
+  // Loads every row: first page tells the total, then the rest load 6 pages at a time
+  async function fetchAll(make, page = 1000, onProgress){
+    const first = await make().range(0, page - 1);
+    if (first.error) return { data: [], error: first.error };
+    let all = first.data || [];
+    if (all.length < page) return { data: all, error: null };
+    for (let from = page; ; ){
+      const batch = []; for (let k = 0; k < 6; k++, from += page) batch.push(make().range(from, from + page - 1));
+      const res = await Promise.all(batch); let done = false;
+      for (const r of res){ if (r.error) return { data: all, error: r.error }; all = all.concat(r.data || []); if (!r.data || r.data.length < page) done = true; }
+      if (onProgress) onProgress(all.length);
+      if (done) break;
+    }
     return { data: all, error: null };
   }
   const normPhone = v => String(v||'').replace(/\D/g,'').replace(/^1(?=\d{10}$)/,'');
@@ -1436,14 +1446,27 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
     return out;
   }
   async function loadCustomers(){
-    const { data, error } = await fetchAll(() => db.from('customers').select('*').eq('company_id', co.id).order('name'));
-    if (error) return flash('Customers need Script 44 in Supabase.', false);
+    $('#cuRows').innerHTML = '<tr><td colspan="8" class="muted">Loading customers...</td></tr>';
+    const { data, error } = await fetchAll(() => db.from('customers').select('*').eq('company_id', co.id).order('name').order('id'), 1000,
+      n => { $('#cuRows').innerHTML = '<tr><td colspan="8" class="muted">Loading customers... ' + n.toLocaleString() + ' so far</td></tr>'; });
+    if (error){ $('#cuRows').innerHTML = '<tr><td colspan="8" style="color:#d00519">Customers did not load: ' + esc(error.message || String(error)) + '</td></tr>'; return; }
     custs = data || [];
     const verts = [...new Set(custs.map(c => c.vertical).filter(Boolean))].sort();
     const cur = $('#cuVert').value; $('#cuVert').innerHTML = '<option value="">All verticals</option>' + verts.map(v => '<option'+(v===cur?' selected':'')+'>'+esc(v)+'</option>').join('');
     renderCustomers();
   }
-  const custJobs = c => leads.filter(l => (c.email && l.email && l.email.toLowerCase() === c.email.toLowerCase()) || (c.phone && l.phone && normPhone(l.phone) === normPhone(c.phone) && normPhone(c.phone).length >= 10) || l.customer_id === c.id);
+  // Jobs per customer, matched by email, phone or link. Lookups are built once per leads list so 30,000+ customers stay fast.
+  let jobIdx = null, jobIdxFor = null;
+  function custJobs(c){
+    if (jobIdxFor !== leads){ jobIdx = { e: {}, p: {}, c: {} }; jobIdxFor = leads;
+      const add = (m, k, l) => { if (k) (m[k] || (m[k] = [])).push(l); };
+      leads.forEach(l => { add(jobIdx.e, (l.email||'').toLowerCase(), l); const ph = normPhone(l.phone); if (ph.length >= 10) add(jobIdx.p, ph, l); add(jobIdx.c, l.customer_id, l); }); }
+    const out = new Set(); const ph = normPhone(c.phone);
+    (c.email ? jobIdx.e[c.email.toLowerCase()] || [] : []).forEach(l => out.add(l));
+    (ph.length >= 10 ? jobIdx.p[ph] || [] : []).forEach(l => out.add(l));
+    (jobIdx.c[c.id] || []).forEach(l => out.add(l));
+    return [...out];
+  }
   function renderCustomers(){
     const q = $('#cuQ').value.trim().toLowerCase(), t = $('#cuType').value, v = $('#cuVert').value;
     const list = custs.filter(c => (!t || c.type === t) && (!v || c.vertical === v) && (!q || [c.name, c.company_name, c.email, c.phone, c.address, c.city].join(' ').toLowerCase().includes(q)));
@@ -1519,7 +1542,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
   let bdPartners = [], bdStats = {};
   async function loadBizDev(){
     const bdCatsNow = () => [...new Set(BD_CATS.concat(bdPartners.map(p => p.category).filter(Boolean)))];
-    const [p, st] = await Promise.all([fetchAll(() => db.from('referral_partners').select('*').eq('company_id', co.id).order('name')), fetchAll(() => db.rpc('referral_partner_stats', { cid: co.id }))]);
+    const [p, st] = await Promise.all([fetchAll(() => db.from('referral_partners').select('*').eq('company_id', co.id).order('name').order('id')), fetchAll(() => db.rpc('referral_partner_stats', { cid: co.id }))]);
     if (p.error) return flash('Biz Dev needs Script 43 in Supabase.', false);
     bdPartners = p.data || []; bdStats = {}; (st.data || []).forEach(r => bdStats[r.partner_id] = r);
     const curCat = $('#bdCat').value; $('#bdCat').innerHTML = '<option value="">All verticals</option>' + bdCatsNow().map(c => '<option'+(c===curCat?' selected':'')+'>'+esc(c)+'</option>').join('');
