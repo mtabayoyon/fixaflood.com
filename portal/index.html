@@ -123,7 +123,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
   <div id="pendingBanner" class="card hide" style="border-color:#f3d9a4;background:#fff8e6"><strong>Your account is being verified.</strong>
     <p class="small" style="margin:6px 0 0">Set up your company profile now: logo, address, license, insurance and review links. Leads, estimates, documents and the rest of the portal open as soon as FixAFlood verifies your license, IICRC certification and insurance. Questions? Call (855) 349-2356 or email partners@fixaflood.com.</p></div>
   <div class="secs" id="secs"><button data-sec="sales" class="on">Sales</button><button data-sec="ops">Operations</button><button data-sec="acct">Accounting</button><button data-sec="company">Company</button></div>
-  <div class="tabs"><button data-tab="board" class="on">Pipeline</button><button data-tab="list">All leads</button><button data-tab="bizdev">Biz Dev</button><button data-tab="jobs">Jobs board</button><button data-tab="invoices">Invoices</button><button data-tab="tpls">Templates</button><button data-tab="forms">Forms</button><button data-tab="prices">Price list</button><button data-tab="profile">Company</button><button data-tab="team">Team</button></div>
+  <div class="tabs"><button data-tab="board" class="on">Pipeline</button><button data-tab="list">All leads</button><button data-tab="customers">Customers</button><button data-tab="bizdev">Biz Dev</button><button data-tab="jobs">Jobs board</button><button data-tab="invoices">Invoices</button><button data-tab="tpls">Templates</button><button data-tab="forms">Forms</button><button data-tab="prices">Price list</button><button data-tab="profile">Company</button><button data-tab="team">Team</button></div>
   <div class="stats" id="stats"></div>
 
   <section id="tab-board">
@@ -197,6 +197,30 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
       <div class="scroll"><table><thead><tr><th>Invoice</th><th>Customer / property</th><th>Issued</th><th>Due</th><th>Total</th><th>Paid</th><th>Balance</th><th>Status</th></tr></thead><tbody id="invRows"></tbody></table></div>
       <p class="small muted">Tap an invoice to open its job, where you can view, send, record a payment or resend it.</p>
     </div>
+  </section>
+
+  <section id="tab-customers" class="hide">
+    <div class="stats" id="cuStats"></div>
+    <div class="card">
+      <div class="bar"><strong>Customers</strong><input id="cuQ" placeholder="Search name, company, phone, email, address" style="min-width:220px">
+        <select id="cuType"><option value="">Residential and commercial</option><option value="residential">Residential</option><option value="commercial">Commercial</option></select>
+        <select id="cuVert"><option value="">All verticals</option></select>
+        <span style="margin-left:auto"></span><button class="act alt" id="cuImpBtn">Import customers</button><button class="act" id="cuAdd">+ Add customer</button></div>
+      <div id="cuImport" class="hide" style="border:1px dashed var(--line);border-radius:10px;padding:12px;margin:8px 0">
+        <b>Import from QuickBooks, HubSpot, JobSight or any spreadsheet</b>
+        <ol class="small" style="margin:6px 0 10px 18px;padding:0">
+          <li><b>QuickBooks:</b> Reports, then Customer Contact List (add Company, Billing Address, Phone and Email columns), then Export to Excel and save as CSV. Or Sales, Customers, Export.</li>
+          <li><b>HubSpot:</b> Contacts (or Companies), then Export, CSV.</li>
+          <li><b>JobSight:</b> export your customer or job list as CSV.</li>
+        </ol>
+        <div class="bar"><select id="cuSrc"><option value="quickbooks">From QuickBooks</option><option value="hubspot">From HubSpot</option><option value="jobsight">From JobSight</option><option value="csv">Other spreadsheet</option></select>
+          <input type="file" id="cuFile" accept=".csv,text/csv"><label class="small"><input type="checkbox" id="cuAcct" checked> Add commercial customers as Biz Dev accounts</label></div>
+        <div id="cuPrev" class="small"></div>
+      </div>
+      <div class="scroll"><table><thead><tr><th>Customer</th><th>Type</th><th>Vertical</th><th>Contact</th><th>Address</th><th>Jobs</th><th>Sales</th><th>Source</th></tr></thead><tbody id="cuRows"></tbody></table></div>
+      <p class="small muted">Repeat customers are matched to leads by email or phone, so their jobs show here. Tap a customer to edit them or open their jobs.</p>
+    </div>
+    <div class="card hide" id="cuDetail"></div>
   </section>
 
   <section id="tab-bizdev" class="hide">
@@ -312,7 +336,8 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
 
   document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
     document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x===b));
-    ['board','list','bizdev','jobs','invoices','tpls','forms','prices','profile','team'].forEach(t => $('#tab-'+t).classList.toggle('hide', b.dataset.tab!==t));
+    ['board','list','customers','bizdev','jobs','invoices','tpls','forms','prices','profile','team'].forEach(t => $('#tab-'+t).classList.toggle('hide', b.dataset.tab!==t));
+    if (b.dataset.tab === 'customers') loadCustomers();
     if (b.dataset.tab === 'jobs') renderJobs();
     if (b.dataset.tab === 'invoices') refreshMoney().then(renderInvoicesTab);
     curTab = b.dataset.tab; renderStats();
@@ -368,14 +393,14 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
   function renderAll(){ renderStats(); renderBoard(); renderList(); renderTeam(); if (curTab === 'jobs') renderJobs(); }
 
   // ---- Sections: Sales, Operations, Accounting and Company, each with its own tabs and dashboard ----
-  const SECTIONS = { sales: ['board','list','bizdev'], ops: ['jobs','forms','tpls','prices'], acct: ['invoices'], company: ['profile','team'] };
+  const SECTIONS = { sales: ['board','list','customers','bizdev'], ops: ['jobs','forms','tpls','prices'], acct: ['invoices'], company: ['profile','team'] };
   function showSection(sec, keepTab){
     curSec = sec;
     document.querySelectorAll('#secs button').forEach(x => x.classList.toggle('on', x.dataset.sec === sec));
     document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('secoff', !SECTIONS[sec].includes(b.dataset.tab)));
     const first = [...document.querySelectorAll('.tabs button')].find(b => SECTIONS[sec].includes(b.dataset.tab) && !b.classList.contains('hide') && (!keepTab || b.dataset.tab === curTab))
       || [...document.querySelectorAll('.tabs button')].find(b => SECTIONS[sec].includes(b.dataset.tab) && !b.classList.contains('hide'));
-    if (first) first.click(); else { ['board','list','bizdev','jobs','invoices','tpls','forms','prices','profile','team'].forEach(t => $('#tab-'+t).classList.add('hide')); renderStats(); }
+    if (first) first.click(); else { ['board','list','customers','bizdev','jobs','invoices','tpls','forms','prices','profile','team'].forEach(t => $('#tab-'+t).classList.add('hide')); renderStats(); }
   }
   document.querySelectorAll('#secs button').forEach(b => b.onclick = () => showSection(b.dataset.sec));
 
@@ -1323,6 +1348,130 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
     leads.unshift(data); renderAll(); openLead(data.id);
   };
 
+  // ---- Customers: one row per customer, imported from QuickBooks, HubSpot, JobSight or any CSV ----
+  let custs = [];
+  const normPhone = v => String(v||'').replace(/\D/g,'').replace(/^1(?=\d{10}$)/,'');
+  const COMM_RX = /\b(llc|inc|corp|co\.|company|management|mgmt|properties|property|realty|hoa|association|assn|church|school|district|university|college|hotel|inn|resort|apartments|apts|partners|group|holdings|capital|engineers|center|centre|clinic|hospital|medical|dental|restaurant|cafe|bank|trust|foundation|county|city of|state of|army|corps|federal|tribe|rancheria|club)\b/i;
+  const VERT_RULES = [[/hoa|homeowners|association|community|condo/i,'HOA / community management'],[/management|mgmt|property|properties|realty|apartments|apts|living/i,'Property management'],
+    [/hotel|inn|resort|hospitality|restaurant|cafe|bar\b/i,'Hospitality'],[/hospital|medical|clinic|dental|health|care\b/i,'Healthcare'],[/school|district|university|college|academy|education/i,'Education'],
+    [/county|city of|state of|federal|army|corps|government|rancheria|tribe/i,'Government'],[/insurance|agency|agent/i,'Insurance agent'],[/church|ministr|temple|synagogue|mosque/i,'Other'],
+    [/engineer|construction|builders|contractor|electric|plumb/i,'Contractor'],[/center|centre|office|executive|capital|group|holdings|partners|bank|trust/i,'Commercial / facilities']];
+  const guessVertical = (name, type) => { if (type !== 'commercial') return 'Residential homeowner'; for (const [rx, v] of VERT_RULES) if (rx.test(name)) return v; return 'Commercial / facilities'; };
+  function parseCSV(text){
+    const rows = []; let row = [], cell = '', q = false;
+    for (let i = 0; i < text.length; i++){ const ch = text[i];
+      if (q){ if (ch === '"'){ if (text[i+1] === '"'){ cell += '"'; i++; } else q = false; } else cell += ch; }
+      else if (ch === '"') q = true; else if (ch === ','){ row.push(cell); cell = ''; } else if (ch === '\n' || ch === '\r'){ if (ch === '\r' && text[i+1] === '\n') i++; row.push(cell); rows.push(row); row = []; cell = ''; } else cell += ch; }
+    if (cell !== '' || row.length){ row.push(cell); rows.push(row); }
+    return rows.filter(r => r.some(c => String(c).trim() !== ''));
+  }
+  function mapRows(rows, src){
+    // Find the header row (QuickBooks reports put titles above it)
+    const HDR = /^(customer|name|display name|full name|first name|last name|company|company name|email|e-mail|phone|phone numbers?|mobile|billing address|address|city|state|zip|record id)$/i;
+    let h = rows.findIndex(r => r.filter(c => HDR.test(String(c).trim())).length >= 2);
+    if (h < 0) h = 0;
+    const head = rows[h].map(c => String(c).trim().toLowerCase());
+    const col = (...names) => { for (const n of names){ const i = head.findIndex(x => x === n); if (i >= 0) return i; } for (const n of names){ const i = head.findIndex(x => x.includes(n)); if (i >= 0) return i; } return -1; };
+    const exact = (...names) => { for (const n of names){ const i = head.findIndex(x => x === n); if (i >= 0) return i; } return -1; };
+    const ix = { name: exact('customer','display name','customer full name','full name','name','contact','customer name'), first: col('first name'), last: col('last name'), company: col('company name','company','associated company','organization'),
+      email: col('email','e-mail','email address'), phone: col('phone','phone number','mobile','mobile phone number','main phone'), addr: col('billing address','address','street address','street','billing street','bill to address'),
+      city: col('city','billing city'), state: col('state','billing state','state/region'), zip: col('zip','postal code','billing zip','zip code'), total: col('total','sales','total sales','amount','lifetime value','balance'), id: col('id','record id','customer id') };
+    const out = [];
+    rows.slice(h + 1).forEach(r => { const g = i => i >= 0 ? String(r[i]||'').trim() : '';
+      let name = g(ix.name) || [g(ix.first), g(ix.last)].filter(Boolean).join(' ') || g(ix.company);
+      if (/^(total|customer contact list|allied restoration)/i.test(name)) return;
+      if (!name || /^total\b|^total for/i.test(name)) return;
+      let addr = g(ix.addr);
+      // QuickBooks sub-customers come as "Customer:R- 123 Main St" (the job under the customer); keep the customer, use the job as the address
+      let jobType = null; if (name.includes(':')){ const [parent, sub] = name.split(/:(.+)/); const sm = String(sub||'').match(/^\s*(R|C|Repairs)\s*-\s*(.+)$/i); if (sm){ jobType = sm[1]; addr = addr || sm[2]; } name = parent.trim(); }
+      const m = name.match(/^\s*(R|C|Repairs)\s*-\s*(.+)$/i) || (jobType ? [null, jobType, addr] : null);
+      if (m){ addr = addr || m[2]; }
+      const company = g(ix.company);
+      const type = (m && /^C$/i.test(m[1])) || (company && company !== name) || COMM_RX.test(company || name) ? 'commercial' : 'residential';
+      const totalRaw = g(ix.total).replace(/[$,]/g,'');
+      out.push({ name: m && !jobType ? (company || addr) : name, company_name: type === 'commercial' ? (company || name) : (company || null), email: g(ix.email).toLowerCase() || null, phone: g(ix.phone) || null,
+        address: addr || null, city: g(ix.city) || null, state: g(ix.state) || null, zip: g(ix.zip) || null, type, vertical: guessVertical(company || name, type),
+        total_sales: totalRaw && !isNaN(Number(totalRaw)) ? Number(totalRaw) : null, external_id: g(ix.id) || null, source: src });
+    });
+    return out;
+  }
+  async function loadCustomers(){
+    const { data, error } = await db.from('customers').select('*').eq('company_id', co.id).order('name').limit(5000);
+    if (error) return flash('Customers need Script 44 in Supabase.', false);
+    custs = data || [];
+    const verts = [...new Set(custs.map(c => c.vertical).filter(Boolean))].sort();
+    const cur = $('#cuVert').value; $('#cuVert').innerHTML = '<option value="">All verticals</option>' + verts.map(v => '<option'+(v===cur?' selected':'')+'>'+esc(v)+'</option>').join('');
+    renderCustomers();
+  }
+  const custJobs = c => leads.filter(l => (c.email && l.email && l.email.toLowerCase() === c.email.toLowerCase()) || (c.phone && l.phone && normPhone(l.phone) === normPhone(c.phone) && normPhone(c.phone).length >= 10) || l.customer_id === c.id);
+  function renderCustomers(){
+    const q = $('#cuQ').value.trim().toLowerCase(), t = $('#cuType').value, v = $('#cuVert').value;
+    const list = custs.filter(c => (!t || c.type === t) && (!v || c.vertical === v) && (!q || [c.name, c.company_name, c.email, c.phone, c.address, c.city].join(' ').toLowerCase().includes(q)));
+    const repeat = custs.filter(c => custJobs(c).length > 1).length, comm = custs.filter(c => c.type === 'commercial').length;
+    $('#cuStats').innerHTML = [['Customers', custs.length], ['Residential', custs.length - comm], ['Commercial', comm], ['Repeat customers', repeat],
+      ['Sales on record', money(custs.reduce((a,c) => a + Number(c.total_sales||0), 0)) || '$0']].map(([k,x]) => '<div class="stat"><b>'+x+'</b><span>'+k+'</span></div>').join('');
+    $('#cuRows').innerHTML = list.slice(0, 600).map(c => { const j = custJobs(c).length;
+      return '<tr data-id="'+c.id+'" style="cursor:pointer"><td><b>'+esc(c.name)+'</b>'+(c.company_name && c.company_name !== c.name ? '<div class="small muted">'+esc(c.company_name)+'</div>' : '')+'</td>'
+        + '<td class="small">'+(c.type === 'commercial' ? 'Commercial' : 'Residential')+'</td><td class="small">'+esc(c.vertical||'')+'</td>'
+        + '<td class="small">'+esc(c.phone||'')+(c.email?'<br>'+esc(c.email):'')+'</td><td class="small">'+esc([c.address, c.city].filter(Boolean).join(', '))+'</td>'
+        + '<td>'+(j ? '<b>'+j+'</b>'+(j > 1 ? ' <span class="tag">repeat</span>' : '') : '')+'</td><td>'+(Number(c.total_sales) ? money(c.total_sales) : '')+'</td><td class="small muted">'+esc(c.source)+'</td></tr>'; }).join('')
+      + (list.length > 600 ? '<tr><td colspan="8" class="muted small">Showing 600 of '+list.length+'. Search to narrow it down.</td></tr>' : '')
+      || '<tr><td colspan="8" class="muted">No customers yet. Tap "Import customers" to bring them in from QuickBooks, HubSpot or JobSight.</td></tr>';
+  }
+  ['#cuQ','#cuType','#cuVert'].forEach(sel => $(sel).addEventListener('input', renderCustomers));
+  $('#cuImpBtn').onclick = () => $('#cuImport').classList.toggle('hide');
+  $('#cuFile').onchange = async () => {
+    const f = $('#cuFile').files[0]; if (!f) return;
+    const rows = mapRows(parseCSV(await f.text()), $('#cuSrc').value);
+    // merge duplicates inside the file, then skip ones already in the portal (same email, phone or name)
+    const key = c => (c.email && 'e:' + c.email) || (normPhone(c.phone).length >= 10 && 'p:' + normPhone(c.phone)) || 'n:' + c.name.toLowerCase();
+    const seen = new Map(); rows.forEach(c => { const k = key(c); if (seen.has(k)){ const o = seen.get(k); o.total_sales = (Number(o.total_sales)||0) + (Number(c.total_sales)||0) || null; ['email','phone','address','city','state','zip'].forEach(f2 => o[f2] = o[f2] || c[f2]); } else seen.set(k, c); });
+    const have = new Set(custs.map(key)), fresh = [...seen.values()].filter(c => !have.has(key(c))), dupes = seen.size - fresh.length;
+    const comm = fresh.filter(c => c.type === 'commercial').length;
+    $('#cuPrev').innerHTML = '<p>Found <b>'+rows.length+'</b> rows: <b>'+fresh.length+'</b> new customers ('+(fresh.length - comm)+' residential, '+comm+' commercial)'+(dupes ? ', '+dupes+' already in the portal (skipped)' : '')+'.</p>'
+      + (fresh.length ? '<table class="mini"><tbody>'+fresh.slice(0, 8).map(c => '<tr><td>'+esc(c.name)+'</td><td>'+(c.type==='commercial'?'Commercial':'Residential')+'</td><td>'+esc(c.vertical)+'</td><td>'+esc(c.phone||'')+' '+esc(c.email||'')+'</td></tr>').join('')+'</tbody></table>'
+        + '<div class="bar" style="margin-top:8px"><button class="act" id="cuGo">Import '+fresh.length+' customers</button><span class="small muted">You can fix any type or vertical afterward.</span></div>' : '');
+    if ($('#cuGo')) $('#cuGo').onclick = async () => {
+      const b = $('#cuGo'); b.disabled = true; b.textContent = 'Importing...';
+      let accts = {};
+      if ($('#cuAcct').checked){
+        const names = [...new Set(fresh.filter(c => c.type === 'commercial').map(c => c.company_name || c.name))];
+        const { data: ex } = await db.from('referral_partners').select('id,name').eq('company_id', co.id); (ex||[]).forEach(a => accts[a.name.toLowerCase()] = a.id);
+        const add = names.filter(n => !accts[n.toLowerCase()]).map(n => { const c = fresh.find(x => (x.company_name || x.name) === n);
+          return { company_id: co.id, name: n, category: c.vertical, status: 'active', phone: c.phone, email: c.email, address: [c.address, c.city].filter(Boolean).join(', ') || null, notes: 'Imported customer (' + c.source + ')', created_by: me }; });
+        for (let i = 0; i < add.length; i += 200){ const { data: ins, error } = await db.from('referral_partners').insert(add.slice(i, i + 200)).select('id,name'); if (error){ b.disabled = false; return flash(error.message, false); } (ins||[]).forEach(a => accts[a.name.toLowerCase()] = a.id); }
+      }
+      const recs = fresh.map(c => Object.assign({ company_id: co.id, created_by: me, account_id: c.type === 'commercial' ? (accts[(c.company_name || c.name).toLowerCase()] || null) : null }, c));
+      for (let i = 0; i < recs.length; i += 300){ const { error } = await db.from('customers').insert(recs.slice(i, i + 300)); if (error){ b.disabled = false; b.textContent = 'Try again'; return flash(error.message, false); } b.textContent = 'Imported ' + Math.min(i + 300, recs.length) + ' of ' + recs.length + '...'; }
+      flash(recs.length + ' customers imported.', true); $('#cuFile').value = ''; $('#cuPrev').innerHTML = ''; $('#cuImport').classList.add('hide'); loadCustomers();
+    };
+  };
+  async function openCustomer(id){
+    const c = id ? custs.find(x => x.id === id) : { name: '', type: 'residential', vertical: 'Residential homeowner', source: 'manual' };
+    const el = $('#cuDetail'); el.classList.remove('hide');
+    const verts = ['Residential homeowner'].concat(BD_CATS), jobs = id ? custJobs(c) : [];
+    el.innerHTML = '<div class="bar"><strong>'+(id ? esc(c.name) : 'New customer')+'</strong><span style="margin-left:auto"></span><button class="link" id="cuClose">Close</button></div>'
+      + '<div class="form3"><input id="cuName" placeholder="Name *" value="'+esc(c.name)+'"><input id="cuCo" placeholder="Company (commercial)" value="'+esc(c.company_name)+'">'
+      + '<select id="cuT"><option value="residential"'+(c.type==='residential'?' selected':'')+'>Residential</option><option value="commercial"'+(c.type==='commercial'?' selected':'')+'>Commercial</option></select>'
+      + '<select id="cuV">'+verts.map(v => '<option'+(v===c.vertical?' selected':'')+'>'+esc(v)+'</option>').join('')+'</select><input id="cuPh" placeholder="Phone" value="'+esc(c.phone)+'"><input id="cuEm" placeholder="Email" value="'+esc(c.email)+'">'
+      + '<input id="cuAd" placeholder="Address" value="'+esc(c.address)+'"><input id="cuCi" placeholder="City" value="'+esc(c.city)+'"><input id="cuZi" placeholder="ZIP" value="'+esc(c.zip)+'"></div>'
+      + '<textarea id="cuNo" rows="2" style="width:100%;margin-top:6px" placeholder="Notes">'+esc(c.notes)+'</textarea>'
+      + '<div class="bar" style="margin-top:8px"><button class="act" id="cuSave">'+(id?'Save':'Add customer')+'</button>'+(id?'<button class="link red" id="cuDel">Delete</button>':'')+'</div>'
+      + (id ? '<h3 style="margin:14px 0 6px;font-size:15px">Jobs ('+jobs.length+')</h3><table class="mini"><tbody>'+(jobs.map(l => '<tr data-lead="'+l.id+'" style="cursor:pointer"><td class="small">'+new Date(l.received_at).toLocaleDateString()+'</td><td>'+esc(l.damage_type||'')+'</td><td class="small">'+esc(l.address||'')+'</td><td><span class="tag">'+esc(stageName(l.stage))+'</span></td></tr>').join('') || '<tr><td class="muted small">No jobs matched by email or phone yet.</td></tr>')+'</tbody></table>' : '');
+    el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    $('#cuClose').onclick = () => el.classList.add('hide');
+    $('#cuSave').onclick = async () => {
+      const row = { name: $('#cuName').value.trim(), company_name: $('#cuCo').value.trim() || null, type: $('#cuT').value, vertical: $('#cuV').value, phone: $('#cuPh').value.trim() || null,
+        email: $('#cuEm').value.trim().toLowerCase() || null, address: $('#cuAd').value.trim() || null, city: $('#cuCi').value.trim() || null, zip: $('#cuZi').value.trim() || null, notes: $('#cuNo').value.trim() || null };
+      if (!row.name) return flash('Enter a name.', false);
+      const r = id ? await db.from('customers').update(row).eq('id', id) : await db.from('customers').insert(Object.assign({ company_id: co.id, source: 'manual', created_by: me }, row)).select('id').single();
+      if (r.error) return flash(r.error.message, false); flash('Saved.', true); await loadCustomers(); openCustomer(id || r.data.id); };
+    if ($('#cuDel')) $('#cuDel').onclick = async () => { if (!confirm('Delete ' + c.name + '? Their jobs stay.')) return;
+      const { error } = await db.from('customers').delete().eq('id', id); if (error) return flash(error.message, false); el.classList.add('hide'); loadCustomers(); };
+    el.querySelectorAll('tr[data-lead]').forEach(tr => tr.onclick = () => openLead(tr.dataset.lead));
+  }
+  $('#cuRows').addEventListener('click', e => { const tr = e.target.closest('tr[data-id]'); if (tr) openCustomer(tr.dataset.id); });
+  $('#cuAdd').onclick = () => openCustomer(null);
   // ---- Biz Dev: accounts by customer vertical, touches, follow-ups and the jobs each account brings ----
   const BD_CATS = ['Property management','HOA / community management','Multi-family','Commercial / facilities','Hospitality','Healthcare','Education','Government','Retail','Insurance agent','Adjuster / TPA','Plumber','Realtor','Contractor','Other'];
   const BD_ST = { prospect: 'Prospect', contacted: 'Contacted', meeting: 'Meeting set', active: 'Active account', inactive: 'Inactive' };
