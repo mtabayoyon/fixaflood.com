@@ -35,11 +35,12 @@ const isMold = (slug: string) => /^mold-/.test(slug);
 const db = () => createClient(URL_, SERVICE, { auth: { persistSession: false } });
 
 async function mail(to: string, subject: string, html: string, replyTo?: string) {
-  if (!RESEND) return;
-  await fetch("https://api.resend.com/emails", {
+  if (!RESEND) { console.log("EMAIL NOT SENT (RESEND_API_KEY missing): " + subject); return; }
+  const r = await fetch("https://api.resend.com/emails", {
     method: "POST", headers: { Authorization: "Bearer " + RESEND, "Content-Type": "application/json" },
     body: JSON.stringify({ from: `FixAFlood Partners <${FROM}>`, to: [to], subject, html, ...(replyTo ? { reply_to: replyTo } : {}) }),
   });
+  console.log((r.ok ? "Email sent to " : "EMAIL FAILED (" + r.status + ": " + (await r.text()).slice(0, 200) + ") to ") + to + ": " + subject);
 }
 const box = (inner: string) => `<div style="font-family:Arial,Helvetica,sans-serif;background:#f4f6f9;padding:24px"><div style="max-width:560px;margin:0 auto;background:#fff;border-radius:10px;padding:28px;color:#14213d"><img src="${SITE}/assets/fixaflood-logo.png" alt="FixAFlood" style="height:34px;margin-bottom:14px">${inner}</div></div>`;
 const table = (o: Record<string, unknown>) => "<table style=\"font-size:14px\">" + Object.entries(o).filter(([, v]) => v).map(([k, v]) => `<tr><td style="color:#6b7385;padding:2px 12px 2px 0">${esc(k)}</td><td>${esc(v)}</td></tr>`).join("") + "</table>";
