@@ -184,7 +184,7 @@ tr.dirty td{background:#fff8e6}
     </div>
     <div class="card">
       <h2 style="margin-top:0">Agreements</h2>
-      <div class="scroll"><table><thead><tr><th>No.</th><th>Company</th><th>Monthly</th><th>Status</th><th>Sent</th><th>Signed</th><th></th></tr></thead><tbody id="agRows"></tbody></table></div>
+      <div class="scroll"><table><thead><tr><th>No.</th><th>Company and actions</th><th>Monthly</th><th>Status</th><th>Sent</th><th>Signed</th></tr></thead><tbody id="agRows"></tbody></table></div>
       <p class="muted small">Flow: Create draft, Preview, Send (FixAFlood signs when it is sent), the partner signs online, you collect the first payment, then Activate. Activate assigns the territories, sets the listing and turns on the portal suite.</p>
     </div>
     <div class="card" id="agTplCard">
@@ -674,15 +674,16 @@ tr.dirty td{background:#fff8e6}
       $('#agResp').value = st.response_minutes||''; $('#agGl').value = st.min_gl_insurance||''; $('#agGov').value = st.governing_state||''; $('#agVenue').value = st.venue||''; }
     const total = x => { const tm = x.terms||{}; let n = (tm.territories||[]).reduce((s,y)=>s+Number(y.price||0),0); if (tm.suite) n += Number(tm.suite_price||0) + Number(tm.extra_users||0)*Number(tm.extra_user_price||0); if (tm.ppc) n += Math.max(Number(tm.ppc_fee||0), Number(tm.ppc_pct||0)/100*Number(tm.ppc_budget||0)); return n; };
     const d = v => v ? new Date(v).toLocaleDateString() : '';
+    const agBtns = x => '<button class="act" style="padding:5px 10px" data-a="preview">Preview</button>'
+        + (['draft','sent'].includes(x.status) ? '<button class="act" style="padding:5px 10px" data-a="send">'+(x.status==='sent'?'Resend':'Send')+'</button>' : '')
+        + (x.status!=='draft' ? '<button class="link" data-a="link">Copy link</button>' : '')
+        + (x.status==='signed' && !x.activated_at ? '<button class="act" style="padding:5px 10px" data-a="activate">Activate</button>' : '')
+        + (['draft','sent'].includes(x.status) ? '<button class="link red" data-a="void">Void</button>' : '');
     $('#agRows').innerHTML = (a.data||[]).map(x => { const co = companies.find(c=>c.id===x.company_id)||{};
-      return '<tr data-id="'+x.id+'"><td>'+x.agreement_no+'</td><td>'+esc(co.name||'')+'<br><span class="muted small">'+esc((x.terms.territories||[]).map(y=>y.city).join(', '))+(x.terms.suite?' · portal suite':'')+(x.terms.ppc?' · PPC':'')+'</span></td>'
+      return '<tr data-id="'+x.id+'"><td>'+x.agreement_no+'</td><td>'+esc(co.name||'')+'<br><span class="muted small">'+esc((x.terms.territories||[]).map(y=>y.city).join(', '))+(x.terms.suite?' · portal suite':'')+(x.terms.ppc?' · PPC':'')+'</span><div class="agAct" style="margin-top:6px;display:flex;flex-wrap:wrap;gap:4px">'+agBtns(x)+'</div></td>'
         + '<td>$'+total(x).toLocaleString()+'</td><td><span class="badge">'+x.status+'</span>'+(x.activated_at?' <span class="badge s-sold">active</span>':'')+'</td>'
         + '<td class="small">'+d(x.sent_at)+(x.sent_to?'<br><span class="muted">'+esc(x.sent_to)+'</span>':'')+'</td><td class="small">'+d(x.signed_at)+(x.signer_name?'<br><span class="muted">'+esc(x.signer_name)+(x.signer_title?', '+esc(x.signer_title):'')+'</span>':'')+(x.decline_reason?'<br><span class="muted">'+esc(x.decline_reason)+'</span>':'')+'</td>'
-        + '<td style="white-space:nowrap"><button class="link" data-a="preview">Preview</button>'
-        + (['draft','sent'].includes(x.status) ? '<button class="link" data-a="send">'+(x.status==='sent'?'Resend':'Send')+'</button>' : '')
-        + (x.status!=='draft' ? '<button class="link" data-a="link">Copy link</button>' : '')
-        + (x.status==='signed' && !x.activated_at ? '<button class="link" data-a="activate">Activate</button>' : '')
-        + (['draft','sent'].includes(x.status) ? '<button class="link red" data-a="void">Void</button>' : '') + '</td></tr>'; }).join('') || '<tr><td colspan="7" class="muted">No agreements yet.</td></tr>';
+        + '</tr>'; }).join('') || '<tr><td colspan="6" class="muted">No agreements yet.</td></tr>';
     $('#agRows').querySelectorAll('button[data-a]').forEach(btn => btn.onclick = () => agAction(btn.dataset.a, (a.data||[]).find(x=>x.id===btn.closest('tr').dataset.id)));
   }
   async function agCreate(){
