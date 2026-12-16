@@ -119,7 +119,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
   <div id="msg" class="msg"></div>
   <div id="pendingBanner" class="card hide" style="border-color:#f3d9a4;background:#fff8e6"><strong>Your account is being verified.</strong>
     <p class="small" style="margin:6px 0 0">Set up your company profile now: logo, address, license, insurance and review links. Leads, estimates, documents and the rest of the portal open as soon as FixAFlood verifies your license, IICRC certification and insurance. Questions? Call (855) 349-2356 or email partners@fixaflood.com.</p></div>
-  <div class="tabs"><button data-tab="board" class="on">Pipeline</button><button data-tab="list">All leads</button><button data-tab="tpls">Templates</button><button data-tab="forms">Forms</button><button data-tab="prices">Price list</button><button data-tab="profile">Company</button><button data-tab="team">Team</button></div>
+  <div class="tabs"><button data-tab="board" class="on">Pipeline</button><button data-tab="list">All leads</button><button data-tab="bizdev">Biz Dev</button><button data-tab="tpls">Templates</button><button data-tab="forms">Forms</button><button data-tab="prices">Price list</button><button data-tab="profile">Company</button><button data-tab="team">Team</button></div>
   <div class="stats" id="stats"></div>
 
   <section id="tab-board">
@@ -178,6 +178,20 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
       <div class="bar owner-edit" style="margin-top:12px"><button class="act" id="profSave">Save profile</button></div>
       <p class="muted small" id="profNote"></p>
     </div>
+  </section>
+
+  <section id="tab-bizdev" class="hide">
+    <div class="stats" id="bdStats"></div>
+    <div class="card">
+      <div class="bar"><strong>Referral partners</strong><input id="bdQ" placeholder="Search name, contact, phone" style="min-width:200px">
+        <select id="bdStatus"><option value="">All statuses</option><option value="prospect">Prospect</option><option value="contacted">Contacted</option><option value="meeting">Meeting set</option><option value="active">Active partner</option><option value="inactive">Inactive</option></select>
+        <select id="bdCat"><option value="">All types</option></select>
+        <label class="small"><input type="checkbox" id="bdDue"> Follow-ups due</label>
+        <span style="margin-left:auto"></span><button class="act" id="bdAdd">+ Add partner</button></div>
+      <div class="scroll"><table><thead><tr><th>Partner</th><th>Type</th><th>Status</th><th>Next follow-up</th><th>Last touch</th><th>Jobs sent</th><th>Revenue</th></tr></thead><tbody id="bdRows"></tbody></table></div>
+      <p class="small muted">Plumbers, property managers, insurance agents, HOA managers and realtors who send you work. Log every visit, call and lunch-and-learn, set the next follow-up, and pick the partner under "Referred by" on each lead to see the jobs and revenue they bring in.</p>
+    </div>
+    <div class="card hide" id="bdDetail"></div>
   </section>
 
   <section id="tab-team" class="hide">
@@ -279,7 +293,8 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
 
   document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
     document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x===b));
-    ['board','list','tpls','forms','prices','profile','team'].forEach(t => $('#tab-'+t).classList.toggle('hide', b.dataset.tab!==t));
+    ['board','list','bizdev','tpls','forms','prices','profile','team'].forEach(t => $('#tab-'+t).classList.toggle('hide', b.dataset.tab!==t));
+    if (b.dataset.tab === 'bizdev') loadBizDev();
     if (b.dataset.tab === 'prices') loadPrices();
     if (b.dataset.tab === 'tpls') loadTemplates();
     if (b.dataset.tab === 'forms') loadForms();
@@ -454,6 +469,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
       + '<div class="card" style="margin-top:14px"><div class="grid2">'
       + '<label>Stage<select id="dStage">'+STAGES.map(s=>'<option value="'+s[0]+'"'+(s[0]===l.stage?' selected':'')+'>'+s[1]+'</option>').join('')+'</select></label>'
       + '<label>Assigned to<select id="dAssign">'+memberOpts+'</select></label>'
+      + '<label>Referred by<select id="dRef"><option value="">No referral partner</option></select></label>'
       + '<label>Job value ($)<input id="dValue" type="number" min="0" value="'+(l.job_value??'')+'"></label>'
       + '<label>Next follow-up<input id="dFollow" type="date" value="'+(l.next_follow_up||'')+'"></label>'
       + '<label id="dLostWrap"'+(l.stage==='lost'?'':' class="hide"')+' style="grid-column:1/-1">Why lost<input id="dLost" value="'+esc(l.lost_reason)+'" placeholder="Price, went with insurance vendor, no answer..."></label>'
@@ -478,7 +494,9 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
       el.innerHTML = i ? '' : '<strong>Estimates, e-signature documents and the job file</strong><p class="small muted" style="margin:6px 0 0">These come with the Pro Portal suite: estimates customers sign online, work authorizations and change orders for e-signature, the job file with photos, moisture and drying logs, and automatic review requests. Ask FixAFlood to turn it on: (855) 349-2356 or partners@fixaflood.com.</p>';
       if (i) el.classList.add('hide'); });
     $('#dStage').onchange = () => $('#dLostWrap').classList.toggle('hide', $('#dStage').value!=='lost');
-    $('#dSave').onclick = async () => { if (await saveLead(id, { stage: $('#dStage').value, assigned_to: $('#dAssign').value || null,
+    (async () => { const { data: rp } = await db.from('referral_partners').select('id,name,category').eq('company_id', co.id).neq('status', 'inactive').order('name');
+      const sel = $('#dRef'); if (!sel) return; sel.innerHTML = '<option value="">No referral partner</option>' + (rp||[]).map(p => '<option value="'+p.id+'"'+(p.id===l.referral_partner_id?' selected':'')+'>'+esc(p.name)+' ('+esc(p.category)+')</option>').join(''); sel.dataset.ready = '1'; })();
+    $('#dSave').onclick = async () => { if (await saveLead(id, { stage: $('#dStage').value, assigned_to: $('#dAssign').value || null, referral_partner_id: ($('#dRef') && $('#dRef').dataset.ready) ? ($('#dRef').value || null) : (l.referral_partner_id || null),
       job_value: $('#dValue').value===''?null:Number($('#dValue').value), next_follow_up: $('#dFollow').value || null,
       lost_reason: $('#dStage').value==='lost' ? ($('#dLost').value || null) : l.lost_reason })) flash('Saved.', true); };
     $('#aAdd').onclick = async () => { const body = $('#aBody').value.trim(); if (!body) return;
@@ -1210,6 +1228,71 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
     leads.unshift(data); renderAll(); openLead(data.id);
   };
 
+  // ---- Biz Dev: referral partners, touches, follow-ups and the jobs they send ----
+  const BD_CATS = ['Plumber','Property manager','Insurance agent','HOA / community manager','Realtor','Adjuster','Contractor','Other'];
+  const BD_ST = { prospect: 'Prospect', contacted: 'Contacted', meeting: 'Meeting set', active: 'Active partner', inactive: 'Inactive' };
+  const BD_KINDS = ['Visit','Call','Email','Text','Lunch-and-learn','Meeting','Gift / thank-you','Other'];
+  let bdPartners = [], bdStats = {};
+  async function loadBizDev(){
+    if (!$('#bdCat').options.length || $('#bdCat').options.length === 1) $('#bdCat').innerHTML = '<option value="">All types</option>' + BD_CATS.map(c => '<option>'+esc(c)+'</option>').join('');
+    const [p, st] = await Promise.all([db.from('referral_partners').select('*').eq('company_id', co.id).order('name'), db.rpc('referral_partner_stats', { cid: co.id })]);
+    if (p.error) return flash('Biz Dev needs Script 43 in Supabase.', false);
+    bdPartners = p.data || []; bdStats = {}; (st.data || []).forEach(r => bdStats[r.partner_id] = r);
+    const t = today(), due = bdPartners.filter(x => x.next_touch && x.next_touch <= t && x.status !== 'inactive');
+    const active = bdPartners.filter(x => x.status === 'active').length, sent = Object.values(bdStats).reduce((a,r) => a + (r.leads_sent||0), 0),
+          rev = Object.values(bdStats).reduce((a,r) => a + Number(r.revenue||0), 0), t90 = Object.values(bdStats).reduce((a,r) => a + (r.touches_90d||0), 0);
+    $('#bdStats').innerHTML = [['Partners', bdPartners.length], ['Active partners', active], ['Follow-ups due', due.length], ['Touches, last 90 days', t90], ['Leads sent to you', sent], ['Revenue from referrals', money(rev)]]
+      .map(([k,v]) => '<div class="stat"><b>'+v+'</b><span>'+k+'</span></div>').join('');
+    renderBizDev();
+  }
+  function renderBizDev(){
+    const q = $('#bdQ').value.trim().toLowerCase(), st = $('#bdStatus').value, cat = $('#bdCat').value, dueOnly = $('#bdDue').checked, t = today();
+    const list = bdPartners.filter(x => (!q || [x.name, x.contact_name, x.phone, x.email].join(' ').toLowerCase().includes(q)) && (!st || x.status === st) && (!cat || x.category === cat)
+      && (!dueOnly || (x.next_touch && x.next_touch <= t && x.status !== 'inactive')));
+    $('#bdRows').innerHTML = list.map(x => { const r = bdStats[x.id] || {}, overdue = x.next_touch && x.next_touch <= t && x.status !== 'inactive';
+      return '<tr data-id="'+x.id+'" style="cursor:pointer"><td><b>'+esc(x.name)+'</b>'+(x.contact_name?'<div class="small muted">'+esc(x.contact_name)+(x.phone?' &middot; '+esc(x.phone):'')+'</div>':'')+'</td><td class="small">'+esc(x.category)+'</td>'
+        + '<td><span class="tag">'+esc(BD_ST[x.status]||x.status)+'</span></td><td class="small" style="'+(overdue?'color:#d00519;font-weight:700':'')+'">'+(x.next_touch||'')+(overdue?' (due)':'')+'</td>'
+        + '<td class="small">'+(r.last_touch||'')+'</td><td>'+(r.leads_sent||0)+(r.jobs_won?' <span class="small muted">('+r.jobs_won+' won)</span>':'')+'</td><td>'+(Number(r.revenue)?money(r.revenue):'')+'</td></tr>'; }).join('')
+      || '<tr><td colspan="7" class="muted">No referral partners yet. Tap "+ Add partner" to start.</td></tr>';
+  }
+  async function openPartner(id){
+    const x = id ? bdPartners.find(p => p.id === id) : { name: '', category: 'Plumber', status: 'prospect', owner_email: me };
+    const el = $('#bdDetail'); el.classList.remove('hide');
+    const [tc, ld] = id ? await Promise.all([db.from('referral_touches').select('*').eq('partner_id', id).order('happened_on', { ascending: false }),
+      db.from('leads').select('id,first_name,last_name,address,stage,received_at,job_value').eq('referral_partner_id', id).order('received_at', { ascending: false })]) : [{ data: [] }, { data: [] }];
+    const opt = (arr, v) => arr.map(a => { const [k, n] = Array.isArray(a) ? a : [a, a]; return '<option value="'+esc(k)+'"'+(k===v?' selected':'')+'>'+esc(n)+'</option>'; }).join('');
+    el.innerHTML = '<div class="bar"><strong>'+(id ? esc(x.name) : 'New referral partner')+'</strong><span style="margin-left:auto"></span><button class="link" id="bdClose">Close</button></div>'
+      + '<div class="form3"><input id="bdName" placeholder="Business name *" value="'+esc(x.name)+'"><select id="bdCatE">'+opt(BD_CATS, x.category)+'</select><select id="bdSt">'+opt(Object.entries(BD_ST), x.status)+'</select>'
+      + '<input id="bdContact" placeholder="Contact name" value="'+esc(x.contact_name)+'"><input id="bdPhone" placeholder="Phone" value="'+esc(x.phone)+'"><input id="bdEmail" type="email" placeholder="Email" value="'+esc(x.email)+'">'
+      + '<input id="bdAddr" placeholder="Address" value="'+esc(x.address)+'"><select id="bdOwner"><option value="">Relationship owner</option>'+opt(members.map(m => [m.email, m.name || m.email]), x.owner_email)+'</select>'
+      + '<label class="small muted">Next follow-up<input id="bdNext" type="date" value="'+(x.next_touch||'')+'" style="width:100%"></label></div>'
+      + '<textarea id="bdNotes" rows="2" style="width:100%;margin-top:6px" placeholder="Notes: who refers what, best time to visit, what they need from us">'+esc(x.notes)+'</textarea>'
+      + '<div class="bar" style="margin-top:8px"><button class="act" id="bdSave">'+(id?'Save':'Add partner')+'</button>'+(id?'<button class="link red" id="bdDel">Delete</button>':'')+'</div>'
+      + (id ? '<h3 style="margin:14px 0 6px;font-size:15px">Log a touch</h3><div class="bar"><select id="tkKind">'+opt(BD_KINDS, 'Visit')+'</select><input id="tkDate" type="date" value="'+today()+'">'
+        + '<input id="tkNotes" placeholder="What happened (dropped off cards, met the office manager...)" style="flex:1;min-width:200px"><input id="tkNext" type="date" title="Next follow-up"><button class="act" id="tkAdd">Log it</button></div>'
+        + '<table class="mini"><tbody>'+((tc.data||[]).map(t => '<tr><td class="small">'+t.happened_on+'</td><td><span class="tag">'+esc(t.kind)+'</span></td><td class="small">'+esc(t.notes||'')+'</td><td class="small muted">'+esc(t.by_email||'')+'</td></tr>').join('') || '<tr><td class="muted small">No touches logged yet.</td></tr>')+'</tbody></table>'
+        + '<h3 style="margin:14px 0 6px;font-size:15px">Jobs they sent ('+(ld.data||[]).length+')</h3><table class="mini"><tbody>'+((ld.data||[]).map(l => '<tr data-lead="'+l.id+'" style="cursor:pointer"><td class="small">'+new Date(l.received_at).toLocaleDateString()+'</td><td>'+esc(((l.first_name||'')+' '+(l.last_name||'')).trim()||'Customer')+'</td><td class="small">'+esc(l.address||'')+'</td><td><span class="tag">'+esc(stageName(l.stage))+'</span></td></tr>').join('') || '<tr><td class="muted small">None yet. On a lead, choose this partner under "Referred by".</td></tr>')+'</tbody></table>' : '');
+    el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    $('#bdClose').onclick = () => el.classList.add('hide');
+    $('#bdSave').onclick = async () => {
+      const row = { name: $('#bdName').value.trim(), category: $('#bdCatE').value, status: $('#bdSt').value, contact_name: $('#bdContact').value.trim() || null, phone: $('#bdPhone').value.trim() || null,
+        email: $('#bdEmail').value.trim() || null, address: $('#bdAddr').value.trim() || null, owner_email: $('#bdOwner').value || null, next_touch: $('#bdNext').value || null, notes: $('#bdNotes').value.trim() || null };
+      if (!row.name) return flash('Enter the business name.', false);
+      const r = id ? await db.from('referral_partners').update(row).eq('id', id) : await db.from('referral_partners').insert(Object.assign({ company_id: co.id, created_by: me }, row)).select('id').single();
+      if (r.error) return flash(r.error.message, false); flash(row.name + (id ? ' saved.' : ' added.'), true); await loadBizDev(); openPartner(id || r.data.id); };
+    if ($('#bdDel')) $('#bdDel').onclick = async () => { if (!confirm('Delete ' + x.name + ' and its touch history? Leads stay, without the partner.')) return;
+      const { error } = await db.from('referral_partners').delete().eq('id', id); if (error) return flash(error.message, false); el.classList.add('hide'); loadBizDev(); };
+    if ($('#tkAdd')) $('#tkAdd').onclick = async () => {
+      const { error } = await db.from('referral_touches').insert({ partner_id: id, kind: $('#tkKind').value, happened_on: $('#tkDate').value || today(), notes: $('#tkNotes').value.trim() || null, by_email: me });
+      if (error) return flash(error.message, false);
+      const upd = {}; if ($('#tkNext').value) upd.next_touch = $('#tkNext').value; if (x.status === 'prospect') upd.status = 'contacted';
+      if (Object.keys(upd).length) await db.from('referral_partners').update(upd).eq('id', id);
+      flash('Touch logged.', true); await loadBizDev(); openPartner(id); };
+    el.querySelectorAll('tr[data-lead]').forEach(tr => tr.onclick = () => openLead(tr.dataset.lead));
+  }
+  $('#bdRows').addEventListener('click', e => { const tr = e.target.closest('tr[data-id]'); if (tr) openPartner(tr.dataset.id); });
+  ['#bdQ','#bdStatus','#bdCat','#bdDue'].forEach(sel => $(sel).addEventListener('input', renderBizDev));
+  $('#bdAdd').onclick = () => openPartner(null);
   function renderTeam(){
     $('#teamRows').innerHTML = members.map(m => '<tr data-email="'+esc(m.email)+'"><td>'+esc(m.name)+'</td><td>'+esc(m.email)+'</td><td>'+esc(({owner:'Owner',admin:'Admin',member:'Member'})[m.role]||m.role)+'</td><td><input type="checkbox" data-a="notify"'+(m.notify_leads!==false?' checked':'')+((isOwner||m.email===me)?'':' disabled')+'></td><td>'
       + (isOwner && m.email!==me && (m.role !== 'owner' || myRole === 'owner') ? '<button class="link" data-a="inv">'+(m.invited_at?'Resend invite':'Send invite')+'</button><button class="link red" data-a="del">Remove</button>' : '')
