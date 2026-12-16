@@ -31,6 +31,9 @@ button.link{background:none;border:0;color:var(--aqua-d);cursor:pointer;font-wei
 .stat{background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px 14px}
 .stat b{display:block;font-size:22px;color:var(--navy)}.stat span{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.04em}
 .board{display:flex;gap:10px;overflow-x:auto;padding-bottom:10px;align-items:flex-start}
+.board.phases{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));overflow:visible}.board.phases .col{min-width:0;width:auto}
+@media (max-width:900px){.board.phases{grid-template-columns:1fr}}
+button.link.on{font-weight:800;text-decoration:underline}
 .col{background:#e9eff6;border-radius:10px;min-width:220px;width:220px;flex:0 0 auto;padding:8px}
 .col h3{font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--navy);margin:4px 4px 8px;display:flex;justify-content:space-between}
 .col.drop{outline:2px dashed var(--aqua)}
@@ -384,6 +387,10 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
       + '<div class="m" style="display:flex;justify-content:space-between;gap:6px"><span>'+(f[0] && l.stage !== 'review_requested' ? 'Next: '+esc(f[0]) : 'Job complete')+'</span>'
       + '<span style="white-space:nowrap;font-weight:700;color:'+(stuck && l.stage !== 'review_requested' ? '#d00519' : '#5b6b82')+'">'+dTxt+' in stage</span></div>';
   }
+  // Phases: the 12 stages grouped into 5 columns so the whole pipeline fits on one screen
+  const PHASES = [['Leads', ['new','contacted','inspection_scheduled','estimate_sent']], ['Mitigation', ['won','drying','dry','in_progress']],
+    ['Repairs', ['repairs','completed']], ['Billing', ['invoiced','paid']], ['Closed', ['review_requested','lost']]];
+  let boardMode = (() => { try { return localStorage.getItem('fafBoard') || 'phases'; } catch(_){ return 'phases'; } })();
   function renderBoard(){
     const list = filtered($('#q').value);
     const open = list.filter(l => !['lost','review_requested'].includes(l.stage)), stuck = open.filter(l => daysIn(l) > (FLOW[l.stage]||['',9999])[1]);
@@ -394,6 +401,16 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
       const now = {}, hist = {}; (data.now||[]).forEach(r => now[r.stage] = r); (data.history||[]).forEach(r => hist[r.stage] = r);
       el.innerHTML = '<table class="mini" style="margin-top:6px"><thead><tr><th>Stage</th><th>Jobs now</th><th>Avg days there now</th><th>Avg days to move on (last 6 months)</th><th>Target</th></tr></thead><tbody>'
         + STAGES.filter(s => s[0] !== 'lost').map(([k,n]) => '<tr><td>'+n+'</td><td>'+((now[k]||{}).jobs||0)+'</td><td>'+((now[k]||{}).avg_days ?? '')+'</td><td>'+((hist[k]||{}).avg_days ?? '')+'</td><td>'+(FLOW[k][1] >= 9999 ? '' : FLOW[k][1] < 1 ? '1 hour' : FLOW[k][1] + ' days')+'</td></tr>').join('') + '</tbody></table>'; };
+    $('#flowSum').insertAdjacentHTML('beforeend', '<div style="margin-top:6px"><button class="link'+(boardMode==='phases'?' on':'')+'" id="bmP">Phases (fits one screen)</button> &middot; <button class="link'+(boardMode==='stages'?' on':'')+'" id="bmS">All 12 stages</button></div>');
+    $('#bmP').onclick = () => { boardMode = 'phases'; try { localStorage.setItem('fafBoard', 'phases'); } catch(_){} renderBoard(); };
+    $('#bmS').onclick = () => { boardMode = 'stages'; try { localStorage.setItem('fafBoard', 'stages'); } catch(_){} renderBoard(); };
+    $('#board').classList.toggle('phases', boardMode === 'phases');
+    if (boardMode === 'phases'){
+      $('#board').innerHTML = PHASES.map(([n, ks]) => { const c = list.filter(l => ks.includes(l.stage)).sort((a,b) => ks.indexOf(a.stage) - ks.indexOf(b.stage));
+        return '<div class="col" data-stage="'+ks[0]+'"><h3>'+n+'<span>'+c.length+'</span></h3><div class="small muted" style="margin:-4px 4px 8px">'+ks.filter(k=>k!=='in_progress').map(stageName).join(' &rarr; ')+'</div>'
+          + c.map(l => card(l).replace('<b>', '<span class="tag" style="float:right">'+esc(stageName(l.stage))+'</span><b>')).join('')+'</div>'; }).join('');
+      return;
+    }
     $('#board').innerHTML = STAGES.map(([k,n]) => { const c = list.filter(l=>l.stage===k);
       return '<div class="col" data-stage="'+k+'"><h3>'+n+'<span>'+c.length+'</span></h3>'+c.map(card).join('')+'</div>'; }).join('');
   }
