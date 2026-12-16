@@ -1353,7 +1353,6 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
   };
 
   // ---- Customers: one row per customer, imported from QuickBooks, HubSpot, JobSight or any CSV ----
-  let custs = [];
   // Pager: "Show 100 / 250 / 500 / 1,000 per page" with Prev and Next, remembered per list
   const pages = {};
   function pager(key, total, onChange){
@@ -1445,14 +1444,17 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
       delete r._verts; delete r._ctype; delete r._mobile; });
     return out;
   }
+  // Customers load one page at a time from the database; totals come from customer_summary (Script 46)
+  let custPage = [], custSum = null, cuSeq = 0;
   async function loadCustomers(){
-    $('#cuRows').innerHTML = '<tr><td colspan="8" class="muted">Loading customers...</td></tr>';
-    const { data, error } = await fetchAll(() => db.from('customers').select('*').eq('company_id', co.id).order('name').order('id'), 1000,
-      n => { $('#cuRows').innerHTML = '<tr><td colspan="8" class="muted">Loading customers... ' + n.toLocaleString() + ' so far</td></tr>'; });
-    if (error){ $('#cuRows').innerHTML = '<tr><td colspan="8" style="color:#d00519">Customers did not load: ' + esc(error.message || String(error)) + '</td></tr>'; return; }
-    custs = data || [];
-    const verts = [...new Set(custs.map(c => c.vertical).filter(Boolean))].sort();
+    const r = await db.rpc('customer_summary', { cid: co.id });
+    if (r.error){ $('#cuRows').innerHTML = '<tr><td colspan="8" style="color:#d00519">Customer totals need Script 46 in Supabase: ' + esc(r.error.message) + '</td></tr>'; custSum = null; }
+    else custSum = r.data;
+    const verts = (custSum && custSum.verticals) || [];
     const cur = $('#cuVert').value; $('#cuVert').innerHTML = '<option value="">All verticals</option>' + verts.map(v => '<option'+(v===cur?' selected':'')+'>'+esc(v)+'</option>').join('');
+    if (custSum){ const t = custSum.total, comm = custSum.commercial;
+      $('#cuStats').innerHTML = [['Customers', t.toLocaleString()], ['Residential', (t - comm).toLocaleString()], ['Commercial', comm.toLocaleString()], ['Repeat customers', custSum.repeat.toLocaleString()],
+        ['Sales on record', money(custSum.sales) || '$0']].map(([k,x]) => '<div class="stat"><b>'+x+'</b><span>'+k+'</span></div>').join(''); }
     renderCustomers();
   }
   // Jobs per customer, matched by email, phone or link. Lookups are built once per leads list so 30,000+ customers stay fast.
@@ -1467,21 +1469,28 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
     (jobIdx.c[c.id] || []).forEach(l => out.add(l));
     return [...out];
   }
-  function renderCustomers(){
-    const q = $('#cuQ').value.trim().toLowerCase(), t = $('#cuType').value, v = $('#cuVert').value;
-    const list = custs.filter(c => (!t || c.type === t) && (!v || c.vertical === v) && (!q || [c.name, c.company_name, c.email, c.phone, c.address, c.city].join(' ').toLowerCase().includes(q)));
-    const repeat = custs.filter(c => custJobs(c).length > 1).length, comm = custs.filter(c => c.type === 'commercial').length;
-    $('#cuStats').innerHTML = [['Customers', custs.length], ['Residential', custs.length - comm], ['Commercial', comm], ['Repeat customers', repeat],
-      ['Sales on record', money(custs.reduce((a,c) => a + Number(c.total_sales||0), 0)) || '$0']].map(([k,x]) => '<div class="stat"><b>'+x+'</b><span>'+k+'</span></div>').join('');
-    const [cf, ct] = pager('cu', list.length, renderCustomers);
-    $('#cuRows').innerHTML = list.slice(cf, ct).map(c => { const j = custJobs(c).length;
+  async function renderCustomers(){
+    const q = $('#cuQ').value.trim().replace(/[,()%*"\\]/g, ' ').trim(), t = $('#cuType').value, v = $('#cuVert').value, seq = ++cuSeq;
+    const st = pages.cu || (pages.cu = { page: 1, size: (() => { try { return Number(localStorage.getItem('faf_pp_cu')) || 100; } catch(e){ return 100; } })() });
+    let qry = db.from('customers').select('*', { count: 'exact' }).eq('company_id', co.id);
+    if (t) qry = qry.eq('type', t);
+    if (v) qry = qry.eq('vertical', v);
+    if (q) qry = qry.or(['name','company_name','email','phone','address','city'].map(f => f + '.ilike."*' + q + '*"').join(','));
+    const from = (st.page - 1) * st.size;
+    if (!custPage.length) $('#cuRows').innerHTML = '<tr><td colspan="8" class="muted">Loading customers...</td></tr>';
+    const { data, error, count } = await qry.order('name').order('id').range(from, from + st.size - 1);
+    if (seq !== cuSeq) return;   // a newer search or page already started
+    if (error){ $('#cuRows').innerHTML = '<tr><td colspan="8" style="color:#d00519">Customers did not load: ' + esc(error.message) + '</td></tr>'; return; }
+    custPage = data || [];
+    pager('cu', count || 0, renderCustomers);
+    $('#cuRows').innerHTML = custPage.map(c => { const j = custJobs(c).length;
       return '<tr data-id="'+c.id+'" style="cursor:pointer"><td><b>'+esc(c.name)+'</b>'+(c.company_name && c.company_name !== c.name ? '<div class="small muted">'+esc(c.company_name)+'</div>' : '')+'</td>'
         + '<td class="small">'+(c.type === 'commercial' ? 'Commercial' : 'Residential')+'</td><td class="small">'+esc(c.vertical||'')+'</td>'
         + '<td class="small">'+esc(c.phone||'')+(c.email?'<br>'+esc(c.email):'')+'</td><td class="small">'+esc([c.address, c.city].filter(Boolean).join(', '))+'</td>'
         + '<td>'+(j ? '<b>'+j+'</b>'+(j > 1 ? ' <span class="tag">repeat</span>' : '') : '')+'</td><td>'+(Number(c.total_sales) ? money(c.total_sales) : '')+'</td><td class="small muted">'+esc(c.source)+'</td></tr>'; }).join('')
-      || '<tr><td colspan="8" class="muted">No customers yet. Tap "Import customers" to bring them in from QuickBooks, HubSpot or JobSight.</td></tr>';
+      || '<tr><td colspan="8" class="muted">'+(q || t || v ? 'No customers match.' : 'No customers yet. Tap "Import customers" to bring them in from QuickBooks, HubSpot or JobSight.')+'</td></tr>';
   }
-  ['#cuQ','#cuType','#cuVert'].forEach(sel => $(sel).addEventListener('input', () => { resetPage('cu'); renderCustomers(); }));
+  let cuTimer; ['#cuQ','#cuType','#cuVert'].forEach(sel => $(sel).addEventListener('input', () => { clearTimeout(cuTimer); cuTimer = setTimeout(() => { resetPage('cu'); renderCustomers(); }, sel === '#cuQ' ? 300 : 0); }));
   $('#cuImpBtn').onclick = () => $('#cuImport').classList.toggle('hide');
   $('#cuFile').onchange = async () => {
     const f = $('#cuFile').files[0]; if (!f) return;
@@ -1489,7 +1498,9 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
     // merge duplicates inside the file, then skip ones already in the portal (same email, phone or name)
     const key = c => (c.email && 'e:' + c.email) || (normPhone(c.phone).length >= 10 && 'p:' + normPhone(c.phone)) || 'n:' + c.name.toLowerCase();
     const seen = new Map(); rows.forEach(c => { const k = key(c); if (seen.has(k)){ const o = seen.get(k); o.total_sales = (Number(o.total_sales)||0) + (Number(c.total_sales)||0) || null; ['email','phone','address','city','state','zip'].forEach(f2 => o[f2] = o[f2] || c[f2]); } else seen.set(k, c); });
-    const have = new Set(custs.map(key)), fresh = [...seen.values()].filter(c => !have.has(key(c))), dupes = seen.size - fresh.length;
+    $('#cuPrev').innerHTML = '<p class="muted">Checking for customers already in the portal...</p>';
+    const ex = await fetchAll(() => db.from('customers').select('name,email,phone').eq('company_id', co.id).order('id'));
+    const have = new Set((ex.data || []).map(key)), fresh = [...seen.values()].filter(c => !have.has(key(c))), dupes = seen.size - fresh.length;
     const comm = fresh.filter(c => c.type === 'commercial').length;
     $('#cuPrev').innerHTML = '<p>Found <b>'+rows.length+'</b> rows: <b>'+fresh.length+'</b> new customers ('+(fresh.length - comm)+' residential, '+comm+' commercial)'+(dupes ? ', '+dupes+' already in the portal (skipped)' : '')+'.</p>'
       + (fresh.length ? '<table class="mini"><tbody>'+fresh.slice(0, 8).map(c => '<tr><td>'+esc(c.name)+'</td><td>'+(c.type==='commercial'?'Commercial':'Residential')+'</td><td>'+esc(c.vertical)+'</td><td>'+esc(c.phone||'')+' '+esc(c.email||'')+'</td></tr>').join('')+'</tbody></table>'
@@ -1510,9 +1521,9 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
     };
   };
   async function openCustomer(id){
-    const c = id ? custs.find(x => x.id === id) : { name: '', type: 'residential', vertical: 'Residential homeowner', source: 'manual' };
+    const c = id ? (custPage.find(x => x.id === id) || (await db.from('customers').select('*').eq('id', id).maybeSingle()).data) : { name: '', type: 'residential', vertical: 'Residential homeowner', source: 'manual' };
     const el = $('#cuDetail'); el.classList.remove('hide');
-    const verts = [...new Set(['Residential homeowner'].concat(BD_CATS, custs.map(x => x.vertical).filter(Boolean)))], jobs = id ? custJobs(c) : [];
+    const verts = [...new Set(['Residential homeowner'].concat(BD_CATS, ((custSum && custSum.verticals) || [])))], jobs = id ? custJobs(c) : [];
     el.innerHTML = '<div class="bar"><strong>'+(id ? esc(c.name) : 'New customer')+'</strong><span style="margin-left:auto"></span><button class="link" id="cuClose">Close</button></div>'
       + '<div class="form3"><input id="cuName" placeholder="Name *" value="'+esc(c.name)+'"><input id="cuCo" placeholder="Company (commercial)" value="'+esc(c.company_name)+'">'
       + '<select id="cuT"><option value="residential"'+(c.type==='residential'?' selected':'')+'>Residential</option><option value="commercial"'+(c.type==='commercial'?' selected':'')+'>Commercial</option></select>'
