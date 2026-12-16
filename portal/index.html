@@ -775,16 +775,20 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
     el.innerHTML = '<strong>Send job package</strong><div class="muted small">Loading...</div>';
     const [{ data: ests }, { data: docs }, { data: ph }] = await Promise.all([
       db.from('estimates').select('id,estimate_no,title,status,total,signed_at').eq('lead_id', l.id).neq('status', 'void').order('created_at'),
-      db.from('job_documents').select('id,title,kind,status,signed_at,created_at').eq('lead_id', l.id).neq('status', 'void').order('created_at'),
+      db.from('job_documents').select('id,title,kind,status,signed_at,created_at,estimate_id').eq('lead_id', l.id).neq('status', 'void').order('created_at'),
       db.from('job_photos').select('*').eq('lead_id', l.id).order('room').order('created_at')]);
     let urls = {};
     if (ph && ph.length){ const { data: sg } = await db.storage.from('job-photos').createSignedUrls(ph.map(r=>r.path), 3600); (sg||[]).forEach(x => urls[x.path] = x.signedUrl); }
     const pre = d => d.status === 'signed' || d.kind === 'drying_report';
+    // Estimates checked for you: signed ones, ones approved through a signed contract or change order, and the newest estimate
+    const approved = new Set((docs||[]).filter(d => d.status === 'signed' && d.estimate_id).map(d => d.estimate_id));
+    const newestEst = (ests||[]).length ? (ests||[])[(ests||[]).length - 1].id : null;
+    const preE = e => e.status === 'signed' || approved.has(e.id) || e.id === newestEst;
     const rooms = {}; (ph||[]).forEach(r => (rooms[r.room||'General'] = rooms[r.room||'General'] || []).push(r));
     const to = [l.email, l.adjuster_email].filter(Boolean).join(', ');
     el.innerHTML = '<div class="bar"><strong>Send job package</strong><span style="margin-left:auto"></span><button class="link" id="pkgClose">Close</button></div>'
-      + ((ests||[]).length ? '<div class="small" style="font-weight:700;color:var(--navy)">Estimates</div>' + (ests||[]).map(e => '<label style="display:flex;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)"><input type="checkbox" class="pkE" value="'+e.id+'"'+(e.status==='signed'?' checked':'')+' style="width:20px;height:20px">'
-          + '<span>Estimate '+esc(e.estimate_no||'')+' '+esc(e.title||'')+' <span class="small muted">$'+Number(e.total||0).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})+' &middot; '+(e.status==='signed'?'signed '+new Date(e.signed_at).toLocaleDateString():e.status)+'</span></span></label>').join('') + '<div style="height:10px"></div>' : '')
+      + ((ests||[]).length ? '<div class="small" style="font-weight:700;color:var(--navy)">Estimates</div>' + (ests||[]).map(e => '<label style="display:flex;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)"><input type="checkbox" class="pkE" value="'+e.id+'"'+(preE(e)?' checked':'')+' style="width:20px;height:20px">'
+          + '<span>Estimate '+esc(e.estimate_no||'')+' '+esc(e.title||'')+' <span class="small muted">$'+Number(e.total||0).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})+' &middot; '+(e.status==='signed'?'signed '+new Date(e.signed_at).toLocaleDateString():approved.has(e.id)?'approved by signed change order or contract':e.status)+(e.id===newestEst?' &middot; latest':'')+'</span></span></label>').join('') + '<div style="height:10px"></div>' : '')
       + '<div class="small" style="font-weight:700;color:var(--navy)">Documents <button class="link" id="pkgAllD">Select all</button></div>'
       + ((docs||[]).length ? (docs||[]).map(d => '<label style="display:flex;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)"><input type="checkbox" class="pkD" value="'+d.id+'"'+(pre(d)?' checked':'')+' style="width:20px;height:20px">'
           + '<span>'+esc(d.title)+' <span class="small muted">'+(d.status==='signed' ? 'signed '+new Date(d.signed_at).toLocaleDateString() : d.status)+'</span></span></label>').join('') : '<p class="small muted">No documents on this job yet.</p>')
