@@ -2,6 +2,7 @@
 // action "send":   a logged-in company user emails an estimate's signing link to the customer.
 // action "signed": the public signing page calls this after a signature; emails the company and a copy to the customer.
 // action "send_doc" / "doc_signed": the same two steps for job documents (work authorizations, change orders, releases).
+// action "send_package" / "package_view": a job package of documents and photos emailed as one view-only link.
 // action "send_agreement" / "agreement_signed": the Territory and Services Agreement between FixAFlood and a partner company.
 // Secrets (Supabase > Edge Functions > Secrets): RESEND_API_KEY (required), FROM_EMAIL, SITE_URL (optional).
 import { createClient } from "npm:@supabase/supabase-js@2";
@@ -275,6 +276,54 @@ Deno.serve(async (req) => {
       if (a.signer_email && okEmail(a.signer_email)) await mail(a.signer_email, `Your signed copy: FixAFlood ${a.title}`, shell(faf, `<p>Thank you, ${esc(a.signer_name)}. We received your signature on the <b>${esc(a.title)}</b> for <b>${esc(co?.name)}</b>.</p>
         <p>We will be in touch shortly to finish setup. You can view or print your signed copy anytime:</p>${button(link, "View signed agreement")}`), "FixAFlood Partners", fafEmail);
       return out({ ok: true });
+    }
+
+    if (b.action === "send_package") {
+      // A company user emails a package of documents and photos from one job
+      const auth = req.headers.get("Authorization") || "";
+      if (!auth.startsWith("Bearer ")) return out({ error: "Please sign in again." }, 401);
+      const userDb = createClient(URL_, ANON, { global: { headers: { Authorization: auth } }, auth: { persistSession: false } });
+      const { data: u } = await userDb.auth.getUser(auth.slice(7));
+      if (!u?.user) return out({ error: "Please sign in again." }, 401);
+      const { data: lead } = await userDb.from("leads").select("id,company_id,first_name,address,claim_number").eq("id", b.lead_id).maybeSingle();
+      if (!lead) return out({ error: "Job not found, or you do not have access to it." }, 404);
+      const docIds: string[] = Array.isArray(b.document_ids) ? b.document_ids.slice(0, 60) : [];
+      const photoIds: string[] = Array.isArray(b.photo_ids) ? b.photo_ids.slice(0, 400) : [];
+      if (!docIds.length && !photoIds.length) return out({ error: "Pick at least one document or photo." }, 400);
+      const { data: docs } = docIds.length ? await userDb.from("job_documents").select("id,title").eq("lead_id", lead.id).in("id", docIds) : { data: [] as any[] };
+      const { data: photos } = photoIds.length ? await userDb.from("job_photos").select("id").eq("lead_id", lead.id).in("id", photoIds) : { data: [] as any[] };
+      const to = String(b.to || "").split(",").map((x) => x.trim().toLowerCase()).filter(Boolean).join(",");
+      if (!to || !to.split(",").every(okEmail)) return out({ error: "Please enter a valid email. Separate several with commas." }, 400);
+      const title = String(b.title || "Job documents").trim().slice(0, 120) || "Job documents";
+      const note = String(b.message || "").trim().slice(0, 3000);
+      const { data: pk, error: pe } = await admin.from("job_packages").insert({ lead_id: lead.id, title, message: note || null,
+        document_ids: (docs || []).map((d: any) => d.id), photo_ids: (photos || []).map((p: any) => p.id), sent_to: to, created_by: u.user.email }).select("token").single();
+      if (pe) return out({ error: "Could not create the package: " + pe.message }, 500);
+      const { data: co } = await admin.from("companies").select("*").eq("id", lead.company_id).single();
+      const link = `${SITE}/p/?t=${pk.token}`;
+      const list = (docs || []).map((d: any) => `<li>${esc(d.title)}</li>`).join("") + ((photos || []).length ? `<li>${(photos || []).length} photo${(photos || []).length === 1 ? "" : "s"}</li>` : "");
+      const html = shell(co, `<p>Hello,</p><p>${esc(co.name)} shared <b>${esc(title)}</b>${lead.address ? " for " + esc(lead.address) : ""}${lead.claim_number ? " (claim " + esc(lead.claim_number) + ")" : ""}.</p>
+        ${note ? `<p style="white-space:pre-wrap;background:#f4f6f9;padding:12px;border-radius:8px">${esc(note)}</p>` : ""}
+        <p>Included:</p><ul>${list}</ul>${button(link, "View documents and photos")}
+        <p style="font-size:13px;color:#6b7385">Each document can be printed or saved as a PDF from that page. The link works for 180 days. Questions? Reply to this email${co.phone ? " or call " + esc(co.phone) : ""}.</p>`);
+      await mail(to, `${title}: ${lead.address || co.name}`, html, co.name, co.email || undefined);
+      await admin.from("lead_activities").insert({ lead_id: lead.id, kind: "system", body: `${title} sent to ${to}: ${(docs || []).length} documents, ${(photos || []).length} photos`, author_email: u.user.email });
+      return out({ ok: true, to, link });
+    }
+
+    if (b.action === "package_view") {
+      // Public: the package page loads its documents and fresh photo links by the link code
+      if (!/^[0-9a-f-]{36}$/i.test(String(b.t || ""))) return out({ error: "This link is not valid." }, 400);
+      const { data: pk, error } = await admin.rpc("package_for_view", { t: b.t });
+      if (error) return out({ error: "Could not load this package." }, 500);
+      if (pk?.error) return out({ error: pk.error }, 404);
+      const paths = (pk.photos || []).map((p: any) => p.path);
+      if (paths.length) {
+        const { data: signed } = await admin.storage.from("job-photos").createSignedUrls(paths, 60 * 60 * 24);
+        const byPath: Record<string, string> = {}; (signed || []).forEach((x: any) => { if (x.signedUrl) byPath[x.path] = x.signedUrl; });
+        pk.photos = pk.photos.map((p: any) => ({ room: p.room, caption: p.caption, created_at: p.created_at, url: byPath[p.path] || null })).filter((p: any) => p.url);
+      }
+      return out({ ok: true, ...pk });
     }
 
     if (b.action === "invite_owner") {

@@ -383,13 +383,14 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
       + '<div class="card" id="intakeCard"></div>'
       + '<div class="card" id="insCard"></div>'
       + '<div class="card" id="docCard"></div>'
+      + '<div class="card" id="pkgCard"></div>'
       + '<div class="card" id="estCard"></div>'
       + '<div class="card" id="jobCard"></div>';
     $('#drawer').classList.add('open'); document.documentElement.classList.add('drawer-open');
     $('#dClose').onclick = closeDrawer;
     renderInsurance(l); renderIntake(l);
-    if (hasSuite){ renderJob(l); renderEstimates(l); renderDocs(l); }
-    else ['docCard','estCard','jobCard'].forEach((id, i) => { const el = $('#'+id); if (!el) return;
+    if (hasSuite){ renderJob(l); renderEstimates(l); renderDocs(l); renderPackage(l); }
+    else ['docCard','estCard','jobCard','pkgCard'].forEach((id, i) => { const el = $('#'+id); if (!el) return;
       el.innerHTML = i ? '' : '<strong>Estimates, e-signature documents and the job file</strong><p class="small muted" style="margin:6px 0 0">These come with the Pro Portal suite: estimates customers sign online, work authorizations and change orders for e-signature, the job file with photos, moisture and drying logs, and automatic review requests. Ask FixAFlood to turn it on: (855) 349-2356 or partners@fixaflood.com.</p>';
       if (i) el.classList.add('hide'); });
     $('#dStage').onchange = () => $('#dLostWrap').classList.toggle('hide', $('#dStage').value!=='lost');
@@ -758,6 +759,56 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
   }
 
   // ================= Documents on a lead =================
+  // ---- Job package: check off finished documents and photos, email them together as one view-only link ----
+  async function renderPackage(l, open){
+    const el = $('#pkgCard'); if (!el) return;
+    if (!open){ el.innerHTML = '<div class="bar" style="margin:0"><strong>Send job package</strong><span class="small muted">Documents and photos in one email to the customer, adjuster or anyone</span><span style="margin-left:auto"></span><button class="act" id="pkgOpen">Choose what to send</button></div>';
+      $('#pkgOpen').onclick = () => renderPackage(l, true); return; }
+    el.innerHTML = '<strong>Send job package</strong><div class="muted small">Loading...</div>';
+    const [{ data: docs }, { data: ph }] = await Promise.all([
+      db.from('job_documents').select('id,title,kind,status,signed_at,created_at').eq('lead_id', l.id).neq('status', 'void').order('created_at'),
+      db.from('job_photos').select('*').eq('lead_id', l.id).order('room').order('created_at')]);
+    let urls = {};
+    if (ph && ph.length){ const { data: sg } = await db.storage.from('job-photos').createSignedUrls(ph.map(r=>r.path), 3600); (sg||[]).forEach(x => urls[x.path] = x.signedUrl); }
+    const pre = d => d.status === 'signed' || d.kind === 'drying_report';
+    const rooms = {}; (ph||[]).forEach(r => (rooms[r.room||'General'] = rooms[r.room||'General'] || []).push(r));
+    const to = [l.email, l.adjuster_email].filter(Boolean).join(', ');
+    el.innerHTML = '<div class="bar"><strong>Send job package</strong><span style="margin-left:auto"></span><button class="link" id="pkgClose">Close</button></div>'
+      + '<div class="small" style="font-weight:700;color:var(--navy)">Documents <button class="link" id="pkgAllD">Select all</button></div>'
+      + ((docs||[]).length ? (docs||[]).map(d => '<label style="display:flex;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)"><input type="checkbox" class="pkD" value="'+d.id+'"'+(pre(d)?' checked':'')+' style="width:20px;height:20px">'
+          + '<span>'+esc(d.title)+' <span class="small muted">'+(d.status==='signed' ? 'signed '+new Date(d.signed_at).toLocaleDateString() : d.status)+'</span></span></label>').join('') : '<p class="small muted">No documents on this job yet.</p>')
+      + '<div class="small" style="font-weight:700;color:var(--navy);margin-top:12px">Photos <button class="link" id="pkgAllP">Select all</button><button class="link" id="pkgNoP">None</button> <span class="muted" id="pkgPc"></span></div>'
+      + (Object.keys(rooms).length ? Object.entries(rooms).map(([room, list]) => '<div class="small" style="margin:8px 0 4px">'+esc(room)+' <button class="link" data-room="'+esc(room)+'">Select room</button></div><div class="ph">'
+          + list.map(r => '<label style="position:relative;display:block;cursor:pointer"><img src="'+esc(urls[r.path]||'')+'" loading="lazy" alt="" style="width:100%;height:84px;object-fit:cover;border-radius:7px;display:block"><input type="checkbox" class="pkP" data-room="'+esc(room)+'" value="'+r.id+'" style="position:absolute;top:5px;left:5px;width:20px;height:20px"></label>').join('')+'</div>').join('')
+        : '<p class="small muted">No photos on this job yet.</p>')
+      + '<label class="small" style="display:block;margin-top:12px;font-weight:600">Send to (separate several with commas)<input id="pkTo" type="email" multiple value="'+esc(to)+'" placeholder="customer@email.com, adjuster@carrier.com" style="width:100%;margin-top:4px"></label>'
+      + '<label class="small" style="display:block;margin-top:8px;font-weight:600">Subject<input id="pkTitle" value="'+esc('Job documents and photos' + (l.address ? ' - ' + l.address : ''))+'" style="width:100%;margin-top:4px"></label>'
+      + '<label class="small" style="display:block;margin-top:8px;font-weight:600">Message (optional)<textarea id="pkMsg" rows="3" style="width:100%;margin-top:4px" placeholder="Attached are the signed work authorization, drying report and photos for this claim."></textarea></label>'
+      + '<div class="bar" style="margin-top:10px"><button class="act" id="pkSend">Send package</button><span class="small muted">They get one link to view, print or save everything as a PDF. Documents in a package can\'t be signed from it.</span></div>';
+    const count = () => { const n = el.querySelectorAll('.pkP:checked').length; $('#pkgPc').textContent = n ? n + ' selected' : ''; };
+    el.querySelectorAll('.pkP').forEach(x => x.onchange = count);
+    $('#pkgClose').onclick = () => renderPackage(l, false);
+    $('#pkgAllD').onclick = () => el.querySelectorAll('.pkD').forEach(x => x.checked = true);
+    $('#pkgAllP').onclick = () => { el.querySelectorAll('.pkP').forEach(x => x.checked = true); count(); };
+    $('#pkgNoP').onclick = () => { el.querySelectorAll('.pkP').forEach(x => x.checked = false); count(); };
+    el.querySelectorAll('button[data-room]').forEach(b => b.onclick = () => { el.querySelectorAll('.pkP').forEach(x => { if (x.dataset.room === b.dataset.room) x.checked = true; }); count(); });
+    $('#pkSend').onclick = async () => {
+      const document_ids = [...el.querySelectorAll('.pkD:checked')].map(x=>x.value), photo_ids = [...el.querySelectorAll('.pkP:checked')].map(x=>x.value);
+      const to = $('#pkTo').value.trim();
+      if (!document_ids.length && !photo_ids.length) return flash('Check at least one document or photo.', false);
+      if (!to.split(',').map(x=>x.trim()).filter(Boolean).length || !to.split(',').map(x=>x.trim()).filter(Boolean).every(x => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x))) return flash('Enter a valid email. Separate several with commas.', false);
+      const b = $('#pkSend'); b.disabled = true; b.textContent = 'Sending...';
+      try {
+        const call = () => db.functions.invoke('send-estimate', { body: { action: 'send_package', lead_id: l.id, document_ids, photo_ids, to, title: $('#pkTitle').value, message: $('#pkMsg').value } });
+        let { data, error } = await call();
+        if (error && error.context && error.context.status === 401){ await db.auth.refreshSession(); ({ data, error } = await call()); }
+        let err = (data && data.error) || null;
+        if (error && !err){ try { err = (await error.context.json()).error; } catch(_){ err = error.message; } }
+        if (err) return flash(err, false);
+        flash('Package sent to ' + to + ': ' + document_ids.length + ' documents, ' + photo_ids.length + ' photos.', true); renderPackage(l, false);
+      } finally { b.disabled = false; b.textContent = 'Send package'; }
+    };
+  }
   async function renderDocs(l){
     const el = $('#docCard'); if (!el) return;
     const { data } = await db.from('job_documents').select('id,title,status,sent_at,signed_at,signer_name,updated_at').eq('lead_id', l.id).order('created_at', { ascending:false });

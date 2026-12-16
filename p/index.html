@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Job documents and photos</title>
+<link rel="icon" href="/assets/favicon.ico" sizes="any">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{--navy:#00264d;--aqua-d:#0e8fae;--ink:#14213d;--muted:#5b6b82;--line:#dfe6ee;--soft:#f3f7fb}
+*{box-sizing:border-box}
+body{margin:0;font-family:Inter,system-ui,sans-serif;color:var(--ink);background:var(--soft);font-size:15px;line-height:1.5}
+main{max-width:900px;margin:0 auto;padding:16px}
+.card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:20px;margin-bottom:14px}
+h1{font-size:21px;color:var(--navy);margin:0 0 4px}h2{font-size:16px;color:var(--navy);margin:0}
+.muted{color:var(--muted)}.small{font-size:13px}
+.co{display:flex;gap:14px;align-items:center;flex-wrap:wrap}.co img{max-height:56px;max-width:220px}
+.toc a{display:block;padding:8px 0;border-bottom:1px solid var(--line);color:var(--navy);text-decoration:none;font-weight:600}
+.btn{display:inline-block;background:var(--navy);color:#fff;border:0;border-radius:10px;padding:10px 16px;font-size:14px;font-weight:700;cursor:pointer;text-decoration:none}
+.btn.alt{background:#fff;color:var(--navy);border:1px solid var(--navy)}
+.doc-h{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+.ph{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.ph figure{margin:0}.ph img{width:100%;height:130px;object-fit:cover;border-radius:8px;display:block;cursor:zoom-in;background:#eef2f6}
+.ph figcaption{font-size:12px;color:var(--muted);margin-top:3px}
+.room{font-weight:700;color:var(--navy);margin:14px 0 6px}
+.lightbox{position:fixed;inset:0;background:rgba(0,0,0,.88);display:flex;align-items:center;justify-content:center;z-index:40;cursor:zoom-out}.lightbox img{max-width:96vw;max-height:94vh}
+.msgbox{white-space:pre-wrap;background:var(--soft);border-radius:8px;padding:12px;margin-top:10px}
+@media print{body{background:#fff}.noprint{display:none!important}.card{border:0;padding:0}.docwrap{page-break-before:always}.ph img{height:160px}}
+@media (max-width:760px){main{padding:10px}.card{padding:12px}}
+</style>
+</head>
+<body>
+<main id="app"><div class="card muted">Loading...</div></main>
+<script src="/assets/config.js"></script>
+<script src="/assets/db.js"></script>
+<script src="/assets/docs.js?v=8"></script>
+<script>
+(async function(){
+  const $ = s => document.querySelector(s), app = $('#app');
+  const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const t = new URLSearchParams(location.search).get('t');
+  if (!t || !/^[0-9a-f-]{36}$/i.test(t)){ app.innerHTML = '<div class="card">This link is missing or incomplete. Please use the full link you were sent.</div>'; return; }
+  let db; try { db = await window.fafDb(); } catch(e){ app.innerHTML = '<div class="card">Sorry, this page could not load. Please try again.</div>'; return; }
+  const { data, error } = await db.functions.invoke('send-estimate', { body: { action: 'package_view', t } });
+  let err = (data && data.error) || null;
+  if (error && !err){ try { err = (await error.context.json()).error; } catch(_){ err = 'Sorry, this page could not load.'; } }
+  if (err){ app.innerHTML = '<div class="card">'+esc(err)+'</div>'; return; }
+  const c = data.company || {}, j = data.job || {}, docs = data.documents || [], photos = data.photos || [];
+  document.title = data.title + ' | ' + (c.name || '');
+  const D = window.FAFDocs;
+  const rooms = {}; photos.forEach(p => (rooms[p.room || 'General'] = rooms[p.room || 'General'] || []).push(p));
+  app.innerHTML = '<div class="card"><div class="co">'+(c.logo_url ? '<img src="'+esc(c.logo_url)+'" alt="'+esc(c.name)+'">' : '')+'<div><h1>'+esc(data.title)+'</h1>'
+      + '<div class="muted small">'+esc(c.name||'')+(c.phone?' &middot; '+esc(c.phone):'')+(c.email?' &middot; '+esc(c.email):'')+'</div></div></div>'
+      + '<div class="small" style="margin-top:10px">'+[j.customer && 'Customer: <b>'+esc(j.customer)+'</b>', j.address && 'Property: <b>'+esc(j.address)+'</b>', j.claim_number && 'Claim: <b>'+esc(j.claim_number)+'</b>', j.insurance_company && 'Insurance: <b>'+esc(j.insurance_company)+'</b>', j.date_of_loss && 'Date of loss: <b>'+esc(D.fdate(j.date_of_loss))+'</b>'].filter(Boolean).join(' &middot; ')+'</div>'
+      + (data.message ? '<div class="msgbox">'+esc(data.message)+'</div>' : '')
+      + '<div class="toc noprint" style="margin-top:12px">'+docs.map((d,i)=>'<a href="#doc'+i+'">'+esc(d.document.title)+(d.document.status==='signed'?' <span class="muted small">(signed)</span>':'')+'</a>').join('')
+      + (photos.length ? '<a href="#photos">Photos ('+photos.length+')</a>' : '')+'</div>'
+      + '<p class="noprint" style="margin:12px 0 0"><button class="btn alt" onclick="window.print()">Print or save everything as PDF</button></p></div>'
+    + docs.map((d,i) => '<div class="card docwrap" id="doc'+i+'"><div class="doc-h noprint"><h2>'+esc(d.document.title)+'</h2><button class="btn alt" data-print="'+i+'">Print this document</button></div>'
+      + '<div class="paper">'+D.render(d, { mode: 'final' })+'</div></div>').join('')
+    + (photos.length ? '<div class="card docwrap" id="photos"><h2>Photos</h2>' + Object.entries(rooms).map(([room, list]) => '<div class="room">'+esc(room)+' <span class="muted small">('+list.length+')</span></div><div class="ph">'
+      + list.map(p => '<figure><img src="'+esc(p.url)+'" data-full="'+esc(p.url)+'" loading="lazy" alt="'+esc(p.caption||room)+'"><figcaption>'+esc(p.caption || D.fdate(p.created_at))+'</figcaption></figure>').join('')+'</div>').join('') + '</div>' : '');
+  app.querySelectorAll('img[data-full]').forEach(img => img.onclick = () => { const lb = document.createElement('div'); lb.className = 'lightbox'; lb.innerHTML = '<img src="'+img.dataset.full+'">'; lb.onclick = () => lb.remove(); document.body.appendChild(lb); });
+  app.querySelectorAll('[data-print]').forEach(b => b.onclick = () => {
+    const keep = $('#doc'+b.dataset.print); const all = [...app.children]; all.forEach(x => { if (x !== keep) x.classList.add('noprint'); });
+    window.print(); setTimeout(() => all.forEach(x => { if (x !== keep) x.classList.remove('noprint'); }), 500); });
+})();
+</script>
+</body>
+</html>
