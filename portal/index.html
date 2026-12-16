@@ -185,7 +185,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
 
 <script src="/assets/config.js"></script>
 <script src="/assets/db.js"></script>
-<script src="/assets/docs.js?v=8"></script>
+<script src="/assets/docs.js?v=9"></script>
 <script>
 (async function(){
   const $ = s => document.querySelector(s);
@@ -696,10 +696,18 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
   // ================= Estimates on a lead =================
   async function renderEstimates(l){
     const el = $('#estCard'); if (!el) return;
-    const { data } = await db.from('estimates').select('id,estimate_no,title,status,total,gross_margin,updated_at').eq('lead_id', l.id).order('created_at', { ascending:false });
+    const { data } = await db.from('estimates').select('id,estimate_no,title,status,total,gross_margin,updated_at,created_at,signed_at').eq('lead_id', l.id).order('created_at', { ascending:false });
+    // Change orders: the newest signed estimate is the contract; any later estimate that differs from it can become a change order
+    // An estimate counts as the contract when it was signed itself, or linked to a signed work authorization, repair contract or change order
+    const { data: sd } = await db.from('job_documents').select('estimate_id,kind,signed_at').eq('lead_id', l.id).eq('status', 'signed').not('estimate_id', 'is', null);
+    const contractEst = new Set((sd||[]).filter(d => ['eswa_residential','eswa_commercial','eswa_tpa','repair_contract','change_order'].includes(d.kind)).map(d => d.estimate_id));
+    const base = (data||[]).find(e => e.status === 'signed' || contractEst.has(e.id));
+    const coFor = e => base && e.id !== base.id && e.status !== 'void' && e.status !== 'signed' && !contractEst.has(e.id) && new Date(e.created_at) > new Date(base.created_at) && Number(e.total||0) !== Number(base.total||0);
     el.innerHTML = '<div class="bar" style="margin-bottom:6px"><strong>Estimates</strong><span style="margin-left:auto"></span><a class="act" style="text-decoration:none" href="/portal/estimate/?lead='+l.id+'">+ New estimate</a></div>'
       + ((data||[]).map(e => '<div style="display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid var(--line)"><a href="/portal/estimate/?id='+e.id+'"><b>'+esc(e.estimate_no)+'</b> '+esc(e.title||'')+'</a>'
-        + '<span class="small">'+esc(e.status)+' &middot; '+money(e.total)+(e.gross_margin!=null?' &middot; '+Math.round(e.gross_margin*100)+'% GM':'')+'</span></div>').join('') || '<p class="muted small" style="margin:0">No estimates yet.</p>');
+        + '<span class="small">'+esc(e.status)+' &middot; '+money(e.total)+(e.gross_margin!=null?' &middot; '+Math.round(e.gross_margin*100)+'% GM':'')+'</span></div>'
+        + (coFor(e) ? '<div class="small" style="background:#fff8e6;border-radius:8px;padding:8px 10px;margin:6px 0"><b>'+(Number(e.total) > Number(base.total) ? 'Over' : 'Under')+' the signed estimate '+esc(base.estimate_no)+' by '+money(Math.abs(Number(e.total||0)-Number(base.total||0)))+'.</b> A change order is needed before this work. '
+          + '<a class="act" style="text-decoration:none;padding:5px 10px;margin-left:6px" href="/portal/document/?lead='+l.id+'&co='+e.id+'&base='+base.id+'">Create change order</a></div>' : '')).join('') || '<p class="muted small" style="margin:0">No estimates yet.</p>');
   }
 
 

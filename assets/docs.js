@@ -52,6 +52,18 @@
       (ctx.atmosphere||[]).map(r=>[r.location||'', r.temp_f, r.rh, (r.gpp ?? ''), fdate(r.taken_at)]));
     if (key === 'equipment_list') return t(['Equipment','Qty','Room','Placed','Removed'],
       (ctx.equipment||[]).map(r=>[r.equipment, r.quantity, r.room||'', fdate(r.placed_on), fdate(r.removed_on)]));
+    if (key === 'change_order_items'){
+      const ch = ctx.change;
+      if (!ch) return '<p class="fd-muted">Link the original and revised estimates to list the changes here.</p>';
+      const n = v => v == null ? '' : (Math.round(Number(v)*100)/100).toString(), sgn = v => (Number(v) >= 0 ? '+' : '-') + money(Math.abs(Number(v)));
+      const rows = (ch.lines||[]).map(r => '<tr><td>'+esc(r.change === 'added' ? 'Added' : r.change === 'removed' ? 'Removed' : 'Changed')+'</td><td>'+esc(r.description)+(r.section?'<div class="fd-muted" style="font-size:11px">'+esc(r.section)+'</div>':'')+'</td>'
+        + '<td>'+(r.base_qty != null ? n(r.base_qty)+' '+esc(r.unit||'')+' @ '+money(r.base_price) : '')+'</td><td>'+(r.new_qty != null ? n(r.new_qty)+' '+esc(r.unit||'')+' @ '+money(r.new_price) : '')+'</td><td style="text-align:right;white-space:nowrap">'+sgn(r.diff)+'</td></tr>').join('');
+      return '<table class="fd-t"><thead><tr><th>Change</th><th>Item</th><th>Original (est. '+esc(ch.base_no||'')+')</th><th>Revised (est. '+esc(ch.new_no||'')+')</th><th style="text-align:right">Amount</th></tr></thead><tbody>'
+        + (rows || '<tr><td colspan="5" class="fd-muted">No line items changed</td></tr>')
+        + '<tr><td colspan="4"><b>Original contract total</b></td><td style="text-align:right">'+money(ch.base_total)+'</td></tr>'
+        + '<tr><td colspan="4"><b>Revised contract total</b> (includes overhead, profit and tax)</td><td style="text-align:right"><b>'+money(ch.new_total)+'</b></td></tr>'
+        + '<tr><td colspan="4"><b>Net change</b></td><td style="text-align:right"><b>'+sgn(ch.difference)+'</b></td></tr></tbody></table>';
+    }
     if (key === 'moisture_charts') return moistureCharts(ctx);
     if (key === 'atmosphere_chart') return atmosphereChart(ctx);
     if (key === 'drying_summary') return dryingSummary(ctx);

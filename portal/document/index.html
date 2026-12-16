@@ -84,7 +84,7 @@ h1{color:var(--navy);font-size:20px;margin:0}
 </main>
 <script src="/assets/config.js"></script>
 <script src="/assets/db.js"></script>
-<script src="/assets/docs.js?v=8"></script>
+<script src="/assets/docs.js?v=9"></script>
 <script>
 (async function(){
   const $ = s => document.querySelector(s);
@@ -105,6 +105,27 @@ h1{color:var(--navy);font-size:20px;margin:0}
     const lr = await db.from('leads').select('*').eq('id', leadId).single(); if (lr.error) return flash(lr.error.message, false);
     const lead = lr.data;
     const rec = x => (lead.property_type === 'commercial' && x.kind === 'eswa_commercial') || (lead.property_type === 'residential' && x.kind === 'eswa_residential') || (!!lead.tpa && x.kind === 'eswa_tpa') ? 1 : 0;
+    // Change order from two estimates: ?lead=&co=<revised estimate>&base=<signed estimate>
+    if (q.get('co') && q.get('base')){
+      const tp = ((await db.from('doc_templates').select('id,name,kind,company_signs,body').eq('company_id', lead.company_id).eq('kind', 'change_order').eq('archived', false).order('sort').limit(1)).data || [])[0];
+      if (!tp) return flash('Add the Change Order form first: Forms tab, "Add missing starter forms".', false);
+      const { data: ch, error: ce } = await db.rpc('estimate_diff', { base: q.get('base'), newe: q.get('co') });
+      if (ce || !ch) return flash((ce && ce.message) || 'Could not compare those estimates.', false);
+      const n = (await db.from('job_documents').select('id', { count: 'exact', head: true }).eq('lead_id', leadId).eq('kind', 'change_order')).count || 0;
+      const m = v => '$' + Math.abs(Number(v)||0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      const desc = (ch.lines||[]).map(r => (r.change === 'added' ? 'Add: ' : r.change === 'removed' ? 'Remove: ' : 'Change: ') + r.description
+        + (r.change === 'changed' ? ' (' + r.base_qty + ' to ' + r.new_qty + ' ' + (r.unit||'') + ')' : '') + ' ' + (Number(r.diff) >= 0 ? '+' : '-') + m(r.diff)).join('\n');
+      const diff = Number(ch.difference)||0;
+      const values = { change_order_number: String(n + 1), original_agreement_date: String(ch.base_signed_at || ch.base_created_at || '').slice(0,10),
+        description_of_changes: 'Revised scope per estimate ' + ch.new_no + ' compared with signed estimate ' + ch.base_no + ':\n' + (desc || 'Pricing changes only.'),
+        documents_incorporated: 'Estimate ' + ch.base_no + ' (original, signed) and estimate ' + ch.new_no + ' (revised).',
+        increase_amount: diff > 0 ? Math.round(diff*100)/100 : '', decrease_amount: diff < 0 ? Math.round(-diff*100)/100 : '', total_revised_contract_price: Math.round(Number(ch.new_total||0)*100)/100 };
+      let body = tp.body; if (!/\{\{change_order_items\}\}/.test(body)) body = body.replace('[[long:Description of changes*]]', '[[long:Description of changes*]]\n{{change_order_items}}');
+      const ins = await db.from('job_documents').insert({ lead_id: leadId, template_id: tp.id, kind: 'change_order', title: tp.name + ' ' + (n + 1), body, company_signs: tp.company_signs,
+        estimate_id: q.get('co'), base_estimate_id: q.get('base'), doc_values: values, created_by: me }).select('id').single();
+      if (ins.error) return flash(ins.error.message, false);
+      location.replace('/portal/document/?id=' + ins.data.id); return;
+    }
     const showPick = async () => {
       const t = (await db.from('doc_templates').select('id,name,kind,company_signs,body').eq('company_id', lead.company_id).eq('archived', false).order('sort').order('name')).data || [];
       const ests = (await db.from('estimates').select('id,estimate_no,title,total,status').eq('lead_id', leadId).neq('status','void').order('created_at',{ascending:false})).data || [];
