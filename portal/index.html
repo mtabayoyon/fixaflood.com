@@ -183,7 +183,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
     <div class="card"><strong>People who can use this portal</strong>
       <table style="margin-top:10px"><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>New-lead emails</th><th></th></tr></thead><tbody id="teamRows"></tbody></table>
       <div class="bar owner-only" style="margin-top:12px"><input id="tmName" placeholder="Name"><input id="tmEmail" type="email" placeholder="Email" style="min-width:220px">
-        <select id="tmRole"><option value="member">member</option><option value="owner">owner</option></select><button class="act" id="addTm">Add</button></div>
+        <select id="tmRole"><option value="member">Member</option><option value="admin">Admin</option><option value="owner">Owner</option></select><button class="act" id="addTm">Add</button></div>
       <p class="muted small">Owners can add and remove people. Members can work leads. Everyone signs in at fixaflood.com/portal with their email.</p></div>
   </section>
 </main>
@@ -211,7 +211,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
   const stageName = k => (STAGES.find(s=>s[0]===k)||[k,k])[1];
   const ago = d => { const m = (Date.now()-new Date(d))/60000; return m<60 ? Math.max(1,Math.round(m))+'m ago' : m<1440 ? Math.round(m/60)+'h ago' : Math.round(m/1440)+'d ago'; };
   const today = () => new Date().toISOString().slice(0,10);
-  let hasSuite = true, db, me, companies = [], co = null, isOwner = false, leads = [], members = [], openId = null, started = false;
+  let hasSuite = true, db, me, companies = [], co = null, isOwner = false, myRole = 'member', leads = [], members = [], openId = null, started = false;
   function flash(text, ok){ const el=$('#msg'); el.textContent=text; el.className='msg '+(ok?'ok':'err'); if(ok) setTimeout(()=>el.className='msg',3500); }
 
   try { db = await window.fafDb(); } catch(e){ document.body.innerHTML = '<p style="padding:20px">'+esc(e.message)+'</p>'; return; }
@@ -294,6 +294,8 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
     leads = l.data || []; members = m.data || [];
     const { data: own } = await db.rpc('is_company_owner', { cid: co.id }); const { data: st } = await db.rpc('is_staff');
     isOwner = !!own || !!st;
+    try { const { data: rl } = await db.rpc('my_company_role', { cid: co.id }); myRole = st ? 'owner' : (rl || (own ? 'owner' : 'member')); } catch(_){ myRole = isOwner ? 'owner' : 'member'; }
+    const ownOpt = document.querySelector('#tmRole option[value="owner"]'); if (ownOpt) ownOpt.disabled = myRole !== 'owner';
     // New companies only get the profile until FixAFlood verifies them (staff always see everything)
     const cr = await db.from('companies').select('verified,onboarding_status,portal_suite').eq('id', co.id).single();
     hasSuite = !!st || !!(cr.data && cr.data.portal_suite);
@@ -1208,8 +1210,8 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
   };
 
   function renderTeam(){
-    $('#teamRows').innerHTML = members.map(m => '<tr data-email="'+esc(m.email)+'"><td>'+esc(m.name)+'</td><td>'+esc(m.email)+'</td><td>'+esc(m.role)+'</td><td><input type="checkbox" data-a="notify"'+(m.notify_leads!==false?' checked':'')+((isOwner||m.email===me)?'':' disabled')+'></td><td>'
-      + (isOwner && m.email!==me ? '<button class="link" data-a="inv">'+(m.invited_at?'Resend invite':'Send invite')+'</button><button class="link red" data-a="del">Remove</button>' : '')
+    $('#teamRows').innerHTML = members.map(m => '<tr data-email="'+esc(m.email)+'"><td>'+esc(m.name)+'</td><td>'+esc(m.email)+'</td><td>'+esc(({owner:'Owner',admin:'Admin',member:'Member'})[m.role]||m.role)+'</td><td><input type="checkbox" data-a="notify"'+(m.notify_leads!==false?' checked':'')+((isOwner||m.email===me)?'':' disabled')+'></td><td>'
+      + (isOwner && m.email!==me && (m.role !== 'owner' || myRole === 'owner') ? '<button class="link" data-a="inv">'+(m.invited_at?'Resend invite':'Send invite')+'</button><button class="link red" data-a="del">Remove</button>' : '')
       + (m.invited_at ? '<div class="small muted">Invited '+new Date(m.invited_at).toLocaleDateString()+'</div>' : '') + '</td></tr>').join('') || '<tr><td colspan="5" class="muted">No one added yet.</td></tr>';
   }
   $('#teamRows').addEventListener('change', async e => { if (e.target.dataset.a!=='notify') return; const email = e.target.closest('tr').dataset.email;

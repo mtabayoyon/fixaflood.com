@@ -889,14 +889,23 @@ tr.dirty td{background:#fff8e6}
     team = data || [];
     $('#teamRows').innerHTML = team.map(m => '<tr data-email="'+esc(m.email)+'"><td>'+esc(m.name)+'</td><td>'+esc(m.email)+'</td>'
       + '<td><select data-f="role">'+[['owner','Super admin'],['admin','Admin'],['manager','Manager']].map(([r,n])=>'<option value="'+r+'"'+(r===m.role?' selected':'')+'>'+n+'</option>').join('')+'</select></td>'
-      + '<td class="small">'+(m.added_at||'').slice(0,10)+'</td><td><button class="link red" data-a="del">Remove</button></td></tr>').join('');
+      + '<td class="small">'+(m.added_at||'').slice(0,10)+(m.invited_at?'<br><span class="muted">Invited '+new Date(m.invited_at).toLocaleDateString()+'</span>':'')+'</td>'
+      + '<td><button class="link" data-a="inv">'+(m.invited_at?'Resend invite':'Send invite')+'</button><button class="link red" data-a="del">Remove</button></td></tr>').join('');
   }
   $('#teamRows').addEventListener('change', async e => {
     if (e.target.dataset.f !== 'role') return; const email = e.target.closest('tr').dataset.email;
     const { error } = await db.from('admins').update({ role: e.target.value }).eq('email', email);
     flash($('#msg'), error ? error.message : email + ' is now ' + e.target.value + '.', !error); loadTeam();
   });
+  async function inviteStaff(email){
+    await db.auth.refreshSession();
+    const { data, error } = await db.functions.invoke('send-estimate', { body: { action: 'invite_staff', email } });
+    let err = (data && data.error) || null; if (error && !err){ try { err = (await error.context.json()).error; } catch(_){ err = error.message; } }
+    if (err) return flash($('#msg'), 'Invite not sent: ' + err, false);
+    flash($('#msg'), 'Invite emailed to ' + email + '. They set a password from the email and sign in at fixaflood.com/admin.', true); loadTeam();
+  }
   $('#teamRows').addEventListener('click', async e => {
+    if (e.target.dataset.a === 'inv') return inviteStaff(e.target.closest('tr').dataset.email);
     if (e.target.dataset.a !== 'del') return; const email = e.target.closest('tr').dataset.email;
     if (!confirm('Remove ' + email + ' from the team? They will lose dashboard access.')) return;
     const { error } = await db.from('admins').delete().eq('email', email);
@@ -906,7 +915,7 @@ tr.dirty td{background:#fff8e6}
     const email = $('#ntEmail').value.trim().toLowerCase(); if (!email.includes('@')) return flash($('#msg'), 'Enter an email.', false);
     const { error } = await db.from('admins').insert({ email, name: $('#ntName').value.trim() || null, role: $('#ntRole').value });
     if (error) return flash($('#msg'), error.message, false);
-    ['#ntEmail','#ntName'].forEach(sel=>$(sel).value=''); flash($('#msg'), email + ' added. They can sign in at fixaflood.com/admin.', true); loadTeam();
+    ['#ntEmail','#ntName'].forEach(sel=>$(sel).value=''); flash($('#msg'), email + ' added. Sending their invite...', true); inviteStaff(email);
   };
 
   start();

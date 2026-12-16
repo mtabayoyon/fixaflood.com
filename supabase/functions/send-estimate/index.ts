@@ -2,6 +2,7 @@
 // action "send":   a logged-in company user emails an estimate's signing link to the customer.
 // action "signed": the public signing page calls this after a signature; emails the company and a copy to the customer.
 // action "send_doc" / "doc_signed": the same two steps for job documents (work authorizations, change orders, releases).
+// action "invite_staff": a FixAFlood super admin or admin invites a staff member to the Admin dashboard.
 // action "invite_member": a company owner invites a team member (login plus "set your password" email).
 // action "send_invoice": email an invoice link to the customer (or several people).
 // action "send_package" / "package_view": a job package of documents and photos emailed as one view-only link.
@@ -360,6 +361,39 @@ Deno.serve(async (req) => {
       return out({ ok: true, ...pk });
     }
 
+    if (b.action === "invite_staff") {
+      // FixAFlood super admins and admins invite a staff member to the Admin dashboard
+      const auth = req.headers.get("Authorization") || "";
+      if (!auth.startsWith("Bearer ")) return out({ error: "Please sign in again." }, 401);
+      const userDb = createClient(URL_, ANON, { global: { headers: { Authorization: auth } }, auth: { persistSession: false } });
+      const { data: u } = await userDb.auth.getUser(auth.slice(7));
+      if (!u?.user) return out({ error: "Please sign in again." }, 401);
+      const { data: me } = await admin.from("admins").select("role").eq("email", String(u.user.email || "").toLowerCase()).maybeSingle();
+      if (!me || !["owner", "admin"].includes(me.role)) return out({ error: "Only super admins and admins can send staff invites." }, 403);
+      const email = String(b.email || "").trim().toLowerCase();
+      if (!okEmail(email)) return out({ error: "Please enter a valid email." }, 400);
+      const { data: st } = await admin.from("admins").select("email,name,role").eq("email", email).maybeSingle();
+      if (!st) return out({ error: "Add them to the team first." }, 400);
+      let link = "", isNew = true;
+      const inv = await admin.auth.admin.generateLink({ type: "invite", email, options: { redirectTo: SITE + "/admin/" } });
+      if (inv.error) {
+        isNew = false;
+        const rec = await admin.auth.admin.generateLink({ type: "recovery", email, options: { redirectTo: SITE + "/admin/" } });
+        if (rec.error) return out({ error: "Could not create the login: " + rec.error.message }, 500);
+        link = rec.data.properties.action_link;
+      } else link = inv.data.properties.action_link;
+      const roleName = st.role === "owner" ? "Super admin" : st.role === "admin" ? "Admin" : "Manager";
+      const first = String(st.name || "").split(" ")[0] || "there";
+      const html = shell({ name: "FixAFlood", phone: "(855) 349-2356", email: "partners@fixaflood.com", website: "fixaflood.com" },
+        `<p>Hi ${esc(first)},</p><p>${esc(u.user.email)} added you to the FixAFlood team as <b>${roleName}</b>.</p>
+        <p>The FixAFlood Admin dashboard is where we manage territories, partner companies, onboarding, agreements, leads and pricing.</p>
+        ${button(link, isNew ? "Set your password and sign in" : "Sign in")}
+        <p style="font-size:13px;color:#6b7385">This link works once. After that, sign in anytime at fixaflood.com/admin with ${esc(email)} and your password.</p>`);
+      await mail(email, "You're invited to the FixAFlood Admin dashboard", html, "FixAFlood", "partners@fixaflood.com");
+      await admin.from("admins").update({ invited_at: new Date().toISOString() }).eq("email", email);
+      return out({ ok: true, to: email, isNew });
+    }
+
     if (b.action === "invite_member") {
       // A company owner (or FixAFlood staff) invites a team member: creates their login and emails a "set your password" link
       const auth = req.headers.get("Authorization") || "";
@@ -383,7 +417,7 @@ Deno.serve(async (req) => {
         link = rec.data.properties.action_link;
       } else link = inv.data.properties.action_link;
       const first = String(m.name || "").split(" ")[0] || "there";
-      const html = shell(co, `<p>Hi ${esc(first)},</p><p>${esc(u.user.email)} added you to the <b>${esc(co.name)}</b> team on the FixAFlood Pro Portal${m.role === "owner" ? " as an owner" : ""}.</p>
+      const html = shell(co, `<p>Hi ${esc(first)},</p><p>${esc(u.user.email)} added you to the <b>${esc(co.name)}</b> team on the FixAFlood Pro Portal${m.role === "owner" ? " as an owner" : m.role === "admin" ? " as an admin" : ""}.</p>
         <p>The portal is where the team sees new leads, the job file with photos and drying logs, estimates and signed documents.</p>
         ${button(link, isNew ? "Set your password and sign in" : "Sign in")}
         <p style="font-size:13px;color:#6b7385">This link works once. After that, sign in anytime at fixaflood.com/portal with ${esc(email)} and your password, or use "Email me a sign-in link".</p>`);
