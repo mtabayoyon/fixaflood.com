@@ -234,6 +234,7 @@
 
 /* Directory: Verified badges, exclusive partner, competitor lockout, Lock-in buttons */
 (function () {
+  if (window.FAF_MOLD) return;   // mold inspector pages use /assets/mold.js and the Supabase "directory" function
   var base = (window.FAF_CONFIG || {}).LEAD_URL;
   function esc(s) { return String(s || "").replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
   var buyBtns = document.querySelectorAll("a[data-buy]");
