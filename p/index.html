@@ -34,7 +34,7 @@ h1{font-size:21px;color:var(--navy);margin:0 0 4px}h2{font-size:16px;color:var(-
 <main id="app"><div class="card muted">Loading...</div></main>
 <script src="/assets/config.js"></script>
 <script src="/assets/db.js"></script>
-<script src="/assets/docs.js?v=9"></script>
+<script src="/assets/docs.js?v=10"></script>
 <script>
 (async function(){
   const $ = s => document.querySelector(s), app = $('#app');
@@ -46,7 +46,7 @@ h1{font-size:21px;color:var(--navy);margin:0 0 4px}h2{font-size:16px;color:var(-
   let err = (data && data.error) || null;
   if (error && !err){ try { err = (await error.context.json()).error; } catch(_){ err = 'Sorry, this page could not load.'; } }
   if (err){ app.innerHTML = '<div class="card">'+esc(err)+'</div>'; return; }
-  const c = data.company || {}, j = data.job || {}, docs = data.documents || [], photos = data.photos || [], ests = data.estimates || [];
+  const c = data.company || {}, j = data.job || {}, docs = data.documents || [], photos = data.photos || [], ests = data.estimates || [], invs = data.invoices || [];
   const money = n => '$' + Number(n||0).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
   function estHtml(x){ const e = x.estimate || {}, sec = {}; (x.lines||[]).forEach(r => (sec[r.section||'Items'] = sec[r.section||'Items'] || []).push(r));
     return '<div class="small muted">Estimate '+esc(e.estimate_no||'')+' &middot; '+esc(D.fdate(e.created_at))+(x.customer&&x.customer.address?' &middot; '+esc(x.customer.address):'')+'</div>'
@@ -64,17 +64,18 @@ h1{font-size:21px;color:var(--navy);margin:0 0 4px}h2{font-size:16px;color:var(-
       + '<div class="muted small">'+esc(c.name||'')+(c.phone?' &middot; '+esc(c.phone):'')+(c.email?' &middot; '+esc(c.email):'')+'</div></div></div>'
       + '<div class="small" style="margin-top:10px">'+[j.customer && 'Customer: <b>'+esc(j.customer)+'</b>', j.address && 'Property: <b>'+esc(j.address)+'</b>', j.claim_number && 'Claim: <b>'+esc(j.claim_number)+'</b>', j.insurance_company && 'Insurance: <b>'+esc(j.insurance_company)+'</b>', j.date_of_loss && 'Date of loss: <b>'+esc(D.fdate(j.date_of_loss))+'</b>'].filter(Boolean).join(' &middot; ')+'</div>'
       + (data.message ? '<div class="msgbox">'+esc(data.message)+'</div>' : '')
-      + '<div class="toc noprint" style="margin-top:12px">'+ests.map((x,i)=>'<a href="#est'+i+'">Estimate '+esc((x.estimate||{}).estimate_no||'')+' '+esc((x.estimate||{}).title||'')+((x.estimate||{}).status==='signed'?' <span class="muted small">(signed)</span>':'')+'</a>').join('')+docs.map((d,i)=>'<a href="#doc'+i+'">'+esc(d.document.title)+(d.document.status==='signed'?' <span class="muted small">(signed)</span>':'')+'</a>').join('')
+      + '<div class="toc noprint" style="margin-top:12px">'+invs.map((x,i)=>'<a href="#inv'+i+'">Invoice '+esc((x.invoice||{}).invoice_no||'')+'</a>').join('')+ests.map((x,i)=>'<a href="#est'+i+'">Estimate '+esc((x.estimate||{}).estimate_no||'')+' '+esc((x.estimate||{}).title||'')+((x.estimate||{}).status==='signed'?' <span class="muted small">(signed)</span>':'')+'</a>').join('')+docs.map((d,i)=>'<a href="#doc'+i+'">'+esc(d.document.title)+(d.document.status==='signed'?' <span class="muted small">(signed)</span>':'')+'</a>').join('')
       + (photos.length ? '<a href="#photos">Photos ('+photos.length+')</a>' : '')+'</div>'
       + '<p class="noprint" style="margin:12px 0 0"><button class="btn alt" onclick="window.print()">Print or save everything as PDF</button></p></div>'
+    + invs.map((x,i) => '<div class="card docwrap" id="inv'+i+'"><div class="doc-h noprint"><h2>Invoice '+esc((x.invoice||{}).invoice_no||'')+'</h2><button class="btn alt" data-printi="'+i+'">Print this invoice</button></div>'+D.renderInvoice(x)+'</div>').join('')
     + ests.map((x,i) => '<div class="card docwrap" id="est'+i+'"><div class="doc-h"><h2>Estimate '+esc((x.estimate||{}).estimate_no||'')+' '+esc((x.estimate||{}).title||'')+'</h2><button class="btn alt noprint" data-printe="'+i+'">Print this estimate</button></div>'+estHtml(x)+'</div>').join('')
     + docs.map((d,i) => '<div class="card docwrap" id="doc'+i+'"><div class="doc-h noprint"><h2>'+esc(d.document.title)+'</h2><button class="btn alt" data-print="'+i+'">Print this document</button></div>'
       + '<div class="paper">'+D.render(d, { mode: 'final' })+'</div></div>').join('')
     + (photos.length ? '<div class="card docwrap" id="photos"><h2>Photos</h2>' + Object.entries(rooms).map(([room, list]) => '<div class="room">'+esc(room)+' <span class="muted small">('+list.length+')</span></div><div class="ph">'
       + list.map(p => '<figure><img src="'+esc(p.url)+'" data-full="'+esc(p.url)+'" loading="lazy" alt="'+esc(p.caption||room)+'"><figcaption>'+esc(p.caption || D.fdate(p.created_at))+'</figcaption></figure>').join('')+'</div>').join('') + '</div>' : '');
   app.querySelectorAll('img[data-full]').forEach(img => img.onclick = () => { const lb = document.createElement('div'); lb.className = 'lightbox'; lb.innerHTML = '<img src="'+img.dataset.full+'">'; lb.onclick = () => lb.remove(); document.body.appendChild(lb); });
-  app.querySelectorAll('[data-print],[data-printe]').forEach(b => b.onclick = () => {
-    const keep = b.dataset.printe != null ? $('#est'+b.dataset.printe) : $('#doc'+b.dataset.print); const all = [...app.children]; all.forEach(x => { if (x !== keep) x.classList.add('noprint'); });
+  app.querySelectorAll('[data-print],[data-printe],[data-printi]').forEach(b => b.onclick = () => {
+    const keep = b.dataset.printi != null ? $('#inv'+b.dataset.printi) : b.dataset.printe != null ? $('#est'+b.dataset.printe) : $('#doc'+b.dataset.print); const all = [...app.children]; all.forEach(x => { if (x !== keep) x.classList.add('noprint'); });
     window.print(); setTimeout(() => all.forEach(x => { if (x !== keep) x.classList.remove('noprint'); }), 500); });
 })();
 </script>

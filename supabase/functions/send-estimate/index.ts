@@ -2,6 +2,7 @@
 // action "send":   a logged-in company user emails an estimate's signing link to the customer.
 // action "signed": the public signing page calls this after a signature; emails the company and a copy to the customer.
 // action "send_doc" / "doc_signed": the same two steps for job documents (work authorizations, change orders, releases).
+// action "send_invoice": email an invoice link to the customer (or several people).
 // action "send_package" / "package_view": a job package of documents and photos emailed as one view-only link.
 // action "send_agreement" / "agreement_signed": the Territory and Services Agreement between FixAFlood and a partner company.
 // Secrets (Supabase > Edge Functions > Secrets): RESEND_API_KEY (required), FROM_EMAIL, SITE_URL (optional).
@@ -278,6 +279,33 @@ Deno.serve(async (req) => {
       return out({ ok: true });
     }
 
+    if (b.action === "send_invoice") {
+      const auth = req.headers.get("Authorization") || "";
+      if (!auth.startsWith("Bearer ")) return out({ error: "Please sign in again." }, 401);
+      const userDb = createClient(URL_, ANON, { global: { headers: { Authorization: auth } }, auth: { persistSession: false } });
+      const { data: u } = await userDb.auth.getUser(auth.slice(7));
+      if (!u?.user) return out({ error: "Please sign in again." }, 401);
+      const { data: inv } = await userDb.from("invoices").select("*").eq("id", b.invoice_id).maybeSingle();
+      if (!inv) return out({ error: "Invoice not found, or you do not have access to it." }, 404);
+      if (inv.status === "void") return out({ error: "This invoice is void." }, 400);
+      const to = String(b.to || "").split(",").map((x) => x.trim().toLowerCase()).filter(Boolean).join(",");
+      if (!to || !to.split(",").every(okEmail)) return out({ error: "Please enter a valid email. Separate several with commas." }, 400);
+      const { data: co } = await admin.from("companies").select("*").eq("id", inv.company_id).single();
+      const { data: lead } = await admin.from("leads").select("first_name,address,claim_number").eq("id", inv.lead_id).maybeSingle();
+      const link = `${SITE}/invoice/?t=${inv.public_token}`;
+      const bal = Number(inv.total || 0) - Number(inv.amount_paid || 0);
+      const note = String(b.message || "").trim().slice(0, 2000);
+      const html = shell(co, `<p>Hi ${esc((lead?.first_name || "").trim() || "there")},</p><p>Here is invoice <b>${esc(inv.invoice_no)}</b> from ${esc(co.name)}${lead?.address ? " for " + esc(lead.address) : ""}${lead?.claim_number ? " (claim " + esc(lead.claim_number) + ")" : ""}.</p>
+        <p style="font-size:18px"><b>Balance due: ${money(Math.max(0, bal))}</b>${inv.due_on ? " by " + esc(new Date(inv.due_on + "T12:00:00").toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })) : ""}</p>
+        ${note ? `<p style="white-space:pre-wrap;background:#f4f6f9;padding:12px;border-radius:8px">${esc(note)}</p>` : ""}
+        ${button(link, "View invoice")}${inv.payment_instructions ? `<p style="white-space:pre-wrap"><b>How to pay:</b> ${esc(inv.payment_instructions)}</p>` : ""}
+        <p style="font-size:13px;color:#6b7385">Questions? Reply to this email${co.phone ? " or call " + esc(co.phone) : ""}.</p>`);
+      await mail(to, `Invoice ${inv.invoice_no} from ${co.name}`, html, co.name, co.email || undefined);
+      await admin.from("invoices").update({ status: inv.status === "draft" ? "sent" : inv.status, sent_at: new Date().toISOString(), sent_to: to, send_count: (inv.send_count || 0) + 1 }).eq("id", inv.id);
+      await admin.from("lead_activities").insert({ lead_id: inv.lead_id, kind: "system", body: `Invoice ${inv.invoice_no} (${money(inv.total)}) emailed to ${to}`, author_email: u.user.email });
+      return out({ ok: true, to });
+    }
+
     if (b.action === "send_package") {
       // A company user emails a package of documents and photos from one job
       const auth = req.headers.get("Authorization") || "";
@@ -290,7 +318,9 @@ Deno.serve(async (req) => {
       const docIds: string[] = Array.isArray(b.document_ids) ? b.document_ids.slice(0, 60) : [];
       const photoIds: string[] = Array.isArray(b.photo_ids) ? b.photo_ids.slice(0, 400) : [];
       const estIds: string[] = Array.isArray(b.estimate_ids) ? b.estimate_ids.slice(0, 30) : [];
-      if (!docIds.length && !photoIds.length && !estIds.length) return out({ error: "Pick at least one estimate, document or photo." }, 400);
+      const invIds: string[] = Array.isArray(b.invoice_ids) ? b.invoice_ids.slice(0, 30) : [];
+      if (!docIds.length && !photoIds.length && !estIds.length && !invIds.length) return out({ error: "Pick at least one invoice, estimate, document or photo." }, 400);
+      const { data: invs } = invIds.length ? await userDb.from("invoices").select("id,invoice_no,total,amount_paid,status").eq("lead_id", lead.id).neq("status", "void").in("id", invIds) : { data: [] as any[] };
       const { data: ests } = estIds.length ? await userDb.from("estimates").select("id,title,estimate_no").eq("lead_id", lead.id).neq("status", "void").in("id", estIds) : { data: [] as any[] };
       const { data: docs } = docIds.length ? await userDb.from("job_documents").select("id,title").eq("lead_id", lead.id).in("id", docIds) : { data: [] as any[] };
       const { data: photos } = photoIds.length ? await userDb.from("job_photos").select("id").eq("lead_id", lead.id).in("id", photoIds) : { data: [] as any[] };
@@ -299,17 +329,18 @@ Deno.serve(async (req) => {
       const title = String(b.title || "Job documents").trim().slice(0, 120) || "Job documents";
       const note = String(b.message || "").trim().slice(0, 3000);
       const { data: pk, error: pe } = await admin.from("job_packages").insert({ lead_id: lead.id, title, message: note || null,
-        document_ids: (docs || []).map((d: any) => d.id), estimate_ids: (ests || []).map((e: any) => e.id), photo_ids: (photos || []).map((p: any) => p.id), sent_to: to, created_by: u.user.email }).select("token").single();
+        document_ids: (docs || []).map((d: any) => d.id), estimate_ids: (ests || []).map((e: any) => e.id), invoice_ids: (invs || []).map((x: any) => x.id), photo_ids: (photos || []).map((p: any) => p.id), sent_to: to, created_by: u.user.email }).select("token").single();
       if (pe) return out({ error: "Could not create the package: " + pe.message }, 500);
       const { data: co } = await admin.from("companies").select("*").eq("id", lead.company_id).single();
       const link = `${SITE}/p/?t=${pk.token}`;
-      const list = (ests || []).map((e: any) => `<li>Estimate ${esc(e.estimate_no || "")} ${esc(e.title || "")}</li>`).join("") + (docs || []).map((d: any) => `<li>${esc(d.title)}</li>`).join("") + ((photos || []).length ? `<li>${(photos || []).length} photo${(photos || []).length === 1 ? "" : "s"}</li>` : "");
+      if ((invs || []).some((x: any) => x.status === "draft")) await admin.from("invoices").update({ status: "sent", sent_at: new Date().toISOString(), sent_to: to }).in("id", (invs || []).filter((x: any) => x.status === "draft").map((x: any) => x.id));
+      const list = (invs || []).map((x: any) => `<li>Invoice ${esc(x.invoice_no)}: balance due ${money(Math.max(0, Number(x.total || 0) - Number(x.amount_paid || 0)))}</li>`).join("") + (ests || []).map((e: any) => `<li>Estimate ${esc(e.estimate_no || "")} ${esc(e.title || "")}</li>`).join("") + (docs || []).map((d: any) => `<li>${esc(d.title)}</li>`).join("") + ((photos || []).length ? `<li>${(photos || []).length} photo${(photos || []).length === 1 ? "" : "s"}</li>` : "");
       const html = shell(co, `<p>Hello,</p><p>${esc(co.name)} shared <b>${esc(title)}</b>${lead.address ? " for " + esc(lead.address) : ""}${lead.claim_number ? " (claim " + esc(lead.claim_number) + ")" : ""}.</p>
         ${note ? `<p style="white-space:pre-wrap;background:#f4f6f9;padding:12px;border-radius:8px">${esc(note)}</p>` : ""}
         <p>Included:</p><ul>${list}</ul>${button(link, "View documents and photos")}
         <p style="font-size:13px;color:#6b7385">Each document can be printed or saved as a PDF from that page. The link works for 180 days. Questions? Reply to this email${co.phone ? " or call " + esc(co.phone) : ""}.</p>`);
       await mail(to, `${title}: ${lead.address || co.name}`, html, co.name, co.email || undefined);
-      await admin.from("lead_activities").insert({ lead_id: lead.id, kind: "system", body: `${title} sent to ${to}: ${(ests || []).length} estimates, ${(docs || []).length} documents, ${(photos || []).length} photos`, author_email: u.user.email });
+      await admin.from("lead_activities").insert({ lead_id: lead.id, kind: "system", body: `${title} sent to ${to}: ${(invs || []).length} invoices, ${(ests || []).length} estimates, ${(docs || []).length} documents, ${(photos || []).length} photos`, author_email: u.user.email });
       return out({ ok: true, to, link });
     }
 

@@ -142,6 +142,36 @@
       + '<tr><th>Status</th><td><b>'+(pts.length && dryN === pts.length ? 'All monitored materials at dry standard' : 'Drying in progress')+'</b></td></tr></tbody></table>';
   }
 
+
+  // ---- Invoice (shared by the portal, the invoice page and job packages) ----
+  function renderInvoice(x){
+    const i = x.invoice || {}, c = x.company || {}, cu = x.customer || {}, sec = {};
+    (x.lines||[]).forEach(r => (sec[r.section || 'Items'] = sec[r.section || 'Items'] || []).push(r));
+    const bal = Number(i.total||0) - Number(i.amount_paid||0);
+    const head = '<div class="fd-head">'+(c.logo_url ? '<img src="'+esc(c.logo_url)+'" alt="'+esc(c.name)+'">' : '<b class="fd-co">'+esc(c.name)+'</b>')
+      + '<div class="fd-addr">'+esc(c.name||'')+'<br>'+esc([c.address_line,[c.city,c.state].filter(Boolean).join(', '),c.zip].filter(Boolean).join(', '))+'<br>'+esc([c.phone,c.email].filter(Boolean).join(' · '))+(c.license_info?'<br>'+esc(c.license_info):'')+'</div></div>';
+    const meta = '<div style="display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:10px"><div><h1 class="fd-h1" style="margin:0">Invoice '+esc(i.invoice_no||'')+'</h1>'
+      + '<div class="fd-small">Issued '+fdate(i.issued_on)+(i.due_on?' &middot; Due '+fdate(i.due_on):'')+(i.estimate_no?' &middot; Per estimate '+esc(i.estimate_no):'')+'</div></div>'
+      + '<div style="text-align:right"><div class="fd-k">Balance due</div><div style="font-size:24px;font-weight:800;color:'+(bal <= 0 ? '#15803d' : '#00264d')+'">'+money(Math.max(0, bal))+'</div>'+(bal <= 0 && Number(i.total) > 0 ? '<div style="color:#15803d;font-weight:700">PAID</div>' : '')+'</div></div>'
+      + '<table class="fd-t"><tbody><tr><th>Bill to</th><td>'+esc(cu.name||'')+(cu.email?'<br>'+esc(cu.email):'')+(cu.phone?'<br>'+esc(cu.phone):'')+'</td><th>Property</th><td>'+esc([cu.address, cu.zip].filter(Boolean).join(' '))
+      + (cu.claim_number?'<br>Claim '+esc(cu.claim_number):'')+(cu.insurance_company?'<br>'+esc(cu.insurance_company):'')+(cu.date_of_loss?'<br>Date of loss '+fdate(cu.date_of_loss):'')+'</td></tr></tbody></table>';
+    const lines = '<table class="fd-t"><thead><tr><th>Description</th><th>Qty</th><th>Unit</th><th style="text-align:right">Price</th><th style="text-align:right">Amount</th></tr></thead><tbody>'
+      + Object.entries(sec).map(([s2, rs]) => '<tr><td colspan="5" style="background:#eef3f8;font-weight:700">'+esc(s2)+'</td></tr>' + rs.map(r => '<tr><td>'+esc(r.description)+'</td><td>'+(Math.round(Number(r.qty)*100)/100)+'</td><td>'+esc(r.unit||'')+'</td><td style="text-align:right">'+money(r.unit_price)+'</td><td style="text-align:right">'+money(Number(r.qty)*Number(r.unit_price))+'</td></tr>').join('')).join('')
+      + '</tbody></table>';
+    const row = (k, v, b) => '<div style="display:flex;justify-content:space-between;padding:3px 0'+(b?';font-weight:800;font-size:16px;border-top:2px solid #14213d;margin-top:4px;padding-top:6px':'')+'"><span>'+k+'</span><span>'+v+'</span></div>';
+    const pays = (x.payments||[]);
+    const tot = '<div style="max-width:340px;margin:10px 0 0 auto">' + row('Subtotal', money(i.subtotal))
+      + (Number(i.op_amount) ? row('Overhead and profit ('+i.op_pct+'%)', money(i.op_amount)) : '') + (Number(i.tax_amount) ? row('Tax ('+i.tax_pct+'%)', money(i.tax_amount)) : '')
+      + row('Invoice total', money(i.total), true)
+      + pays.map(p => row('Payment '+fdate(p.paid_on)+(p.method?' ('+esc(p.method)+')':''), '-'+money(p.amount))).join('')
+      + (pays.length ? row('Balance due', money(Math.max(0, bal)), true) : '') + '</div>';
+    return '<div class="fd">'+head+meta+lines+tot
+      + (i.payment_instructions ? '<h2 class="fd-h2">How to pay</h2><p style="white-space:pre-wrap">'+esc(i.payment_instructions)+'</p>' : '')
+      + (i.terms ? '<h2 class="fd-h2">Terms</h2><p style="white-space:pre-wrap">'+esc(i.terms)+'</p>' : '')
+      + (i.notes ? '<p style="white-space:pre-wrap">'+esc(i.notes)+'</p>' : '')
+      + '<p class="fd-small" style="margin-top:16px">Thank you for choosing '+esc(c.name||'us')+'. Questions about this invoice? '+esc([c.phone, c.email].filter(Boolean).join(' or '))+'</p></div>';
+  }
+
   // Review sites from the company's document settings (shown to every customer the same way)
   function reviewLinks(ctx){
     const st = (ctx.company && ctx.company.settings) || {}, ok = u => /^https?:\/\//i.test(String(u||'').trim());
@@ -307,5 +337,5 @@
     + '@media print{.fd-in{border:none;border-bottom:1px solid #14213d;background:none}}';
   if (!document.getElementById('fd-css')){ const s = document.createElement('style'); s.id = 'fd-css'; s.textContent = css; document.head.appendChild(s); }
 
-  window.FAFDocs = { reviewLinks, render, fields, collect, missing, mergeMap, slug, LEAD_KEYS, fdate, money };
+  window.FAFDocs = { reviewLinks, render, renderInvoice, fields, collect, missing, mergeMap, slug, LEAD_KEYS, fdate, money };
 })();

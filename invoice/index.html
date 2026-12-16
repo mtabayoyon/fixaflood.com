@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Invoice</title>
+<link rel="icon" href="/assets/favicon.ico" sizes="any">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{--navy:#00264d;--line:#dfe6ee;--soft:#f3f7fb}
+*{box-sizing:border-box}
+body{margin:0;font-family:Inter,system-ui,sans-serif;color:#14213d;background:var(--soft);font-size:15px;line-height:1.5}
+main{max-width:860px;margin:0 auto;padding:16px}
+.card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:24px;margin-bottom:14px}
+.btn{display:inline-block;background:#fff;color:var(--navy);border:1px solid var(--navy);border-radius:10px;padding:10px 16px;font-size:14px;font-weight:700;cursor:pointer}
+@media print{body{background:#fff}.noprint{display:none!important}.card{border:0;padding:0}}
+@media (max-width:760px){main{padding:10px}.card{padding:14px}.fd-head{flex-direction:column}.fd-addr{text-align:left}}
+</style>
+</head>
+<body>
+<main id="app"><div class="card">Loading your invoice...</div></main>
+<script src="/assets/config.js"></script>
+<script src="/assets/db.js"></script>
+<script src="/assets/docs.js?v=10"></script>
+<script>
+(async function(){
+  const app = document.getElementById('app');
+  const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const t = new URLSearchParams(location.search).get('t');
+  if (!t || !/^[0-9a-f-]{36}$/i.test(t)){ app.innerHTML = '<div class="card">This link is missing or incomplete. Please use the full link you were sent.</div>'; return; }
+  let db; try { db = await window.fafDb(); } catch(e){ app.innerHTML = '<div class="card">Sorry, the invoice could not load. Please try again.</div>'; return; }
+  const { data, error } = await db.rpc('invoice_for_view', { t });
+  if (error || !data || data.error){ app.innerHTML = '<div class="card">'+esc((data && data.error) || 'Sorry, the invoice could not load.')+'</div>'; return; }
+  document.title = 'Invoice ' + (data.invoice.invoice_no || '') + ' | ' + (data.company.name || '');
+  app.innerHTML = '<div class="card">'+window.FAFDocs.renderInvoice(data)+'</div><p class="noprint"><button class="btn" onclick="window.print()">Print or save as PDF</button></p>';
+})();
+</script>
+</body>
+</html>

@@ -185,7 +185,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
 
 <script src="/assets/config.js"></script>
 <script src="/assets/db.js"></script>
-<script src="/assets/docs.js?v=9"></script>
+<script src="/assets/docs.js?v=10"></script>
 <script>
 (async function(){
   const $ = s => document.querySelector(s);
@@ -385,12 +385,13 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
       + '<div class="card" id="docCard"></div>'
       + '<div class="card" id="pkgCard"></div>'
       + '<div class="card" id="estCard"></div>'
+      + '<div class="card" id="invCard"></div>'
       + '<div class="card" id="jobCard"></div>';
     $('#drawer').classList.add('open'); document.documentElement.classList.add('drawer-open');
     $('#dClose').onclick = closeDrawer;
     renderInsurance(l); renderIntake(l);
-    if (hasSuite){ renderJob(l); renderEstimates(l); renderDocs(l); renderPackage(l); }
-    else ['docCard','estCard','jobCard','pkgCard'].forEach((id, i) => { const el = $('#'+id); if (!el) return;
+    if (hasSuite){ renderJob(l); renderEstimates(l); renderInvoices(l); renderDocs(l); renderPackage(l); }
+    else ['docCard','estCard','jobCard','pkgCard','invCard'].forEach((id, i) => { const el = $('#'+id); if (!el) return;
       el.innerHTML = i ? '' : '<strong>Estimates, e-signature documents and the job file</strong><p class="small muted" style="margin:6px 0 0">These come with the Pro Portal suite: estimates customers sign online, work authorizations and change orders for e-signature, the job file with photos, moisture and drying logs, and automatic review requests. Ask FixAFlood to turn it on: (855) 349-2356 or partners@fixaflood.com.</p>';
       if (i) el.classList.add('hide'); });
     $('#dStage').onchange = () => $('#dLostWrap').classList.toggle('hide', $('#dStage').value!=='lost');
@@ -694,6 +695,51 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
   }
 
   // ================= Estimates on a lead =================
+  // ---- Invoices: built from the latest executed estimate, payments recorded here ----
+  async function renderInvoices(l){
+    const el = $('#invCard'); if (!el) return;
+    const { data, error } = await db.from('invoices').select('*').eq('lead_id', l.id).order('created_at', { ascending: false });
+    if (error){ el.innerHTML = '<strong>Invoices</strong><p class="small muted">Invoices need Script 36 in Supabase.</p>'; return; }
+    const badge = st => '<span class="tag" style="'+(st==='paid'?'background:#e6f6ea;color:#15803d':st==='partial'?'background:#fff3e0;color:#b45309':st==='void'?'background:#fdecec;color:#d00519':'')+'">'+esc(st)+'</span>';
+    el.innerHTML = '<div class="bar" style="margin-bottom:6px"><strong>Invoices</strong><span style="margin-left:auto"></span><button class="act" id="invNew">+ Invoice from latest executed estimate</button></div>'
+      + ((data||[]).map(i => { const bal = Number(i.total||0) - Number(i.amount_paid||0);
+        return '<div style="padding:8px 0;border-bottom:1px solid var(--line)"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><span><b>'+esc(i.invoice_no)+'</b> '+badge(i.status)+'</span>'
+          + '<span class="small">Total '+money(i.total)+' &middot; paid '+money(i.amount_paid)+' &middot; <b>balance '+money(Math.max(0,bal))+'</b>'+(i.due_on?' &middot; due '+new Date(i.due_on+'T12:00:00').toLocaleDateString():'')+'</span></div>'
+          + (i.status !== 'void' ? '<div class="bar" style="margin:4px 0 0"><button class="link" data-iv="'+i.id+'">View</button><button class="link" data-is="'+i.id+'">'+(i.sent_at?'Resend':'Send')+'</button><button class="link" data-ip="'+i.id+'">Record payment</button><button class="link" data-ie="'+i.id+'">Edit due date and notes</button><button class="link red" data-ix="'+i.id+'">Void</button></div>' : '')
+          + '</div>'; }).join('') || '<p class="muted small" style="margin:0">No invoices yet. Invoices copy the line items and totals from the latest executed estimate (signed, or approved through a signed work authorization, repair contract or change order).</p>')
+      + '<div id="invView" class="hide" style="margin-top:10px;border:1px solid var(--line);border-radius:10px;padding:12px;background:#fff"></div>';
+    $('#invNew').onclick = async () => {
+      const { data: r, error: e } = await db.rpc('create_invoice', { lid: l.id });
+      if (e) return flash(e.message, false); if (r && r.error) return flash(r.error, false);
+      flash('Invoice created from estimate ' + r.estimate_no + ' (' + money(r.total) + ').', true); renderInvoices(l); };
+    const find = id => (data||[]).find(x => x.id === id);
+    el.querySelectorAll('[data-iv]').forEach(b => b.onclick = async () => { const { data: x, error: e } = await db.rpc('invoice_for_staff', { iid: b.dataset.iv });
+      if (e || (x && x.error)) return flash((x && x.error) || e.message, false);
+      const v = $('#invView'); v.innerHTML = '<div class="bar"><span style="margin-left:auto"></span><button class="link" id="invClose">Close</button></div>' + window.FAFDocs.renderInvoice(x); v.classList.remove('hide');
+      $('#invClose').onclick = () => v.classList.add('hide'); v.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+    el.querySelectorAll('[data-is]').forEach(b => b.onclick = async () => { const i = find(b.dataset.is);
+      const to = prompt('Email the invoice to (separate several with commas):', i.sent_to || [l.email, l.adjuster_email].filter(Boolean).join(', ')); if (!to) return;
+      const call = () => db.functions.invoke('send-estimate', { body: { action: 'send_invoice', invoice_id: i.id, to } });
+      let { data: r, error: e } = await call();
+      if (e && e.context && e.context.status === 401){ await db.auth.refreshSession(); ({ data: r, error: e } = await call()); }
+      let err = (r && r.error) || null; if (e && !err){ try { err = (await e.context.json()).error; } catch(_){ err = e.message; } }
+      if (err) return flash(err, false); flash('Invoice ' + i.invoice_no + ' emailed to ' + to + '.', true); renderInvoices(l); });
+    el.querySelectorAll('[data-ip]').forEach(b => b.onclick = async () => { const i = find(b.dataset.ip), bal = Number(i.total||0) - Number(i.amount_paid||0);
+      const amt = prompt('Payment amount received', bal > 0 ? bal.toFixed(2) : ''); if (amt === null || !Number(amt)) return;
+      const method = prompt('How was it paid? (check, card, ACH, insurance, cash)', 'check'); if (method === null) return;
+      const ref = prompt('Check number or reference (optional)', ''); if (ref === null) return;
+      const when = prompt('Date received (YYYY-MM-DD)', new Date().toISOString().slice(0,10)); if (when === null) return;
+      const { error: e } = await db.from('invoice_payments').insert({ invoice_id: i.id, amount: Number(amt), method: method.trim() || null, reference: ref.trim() || null, paid_on: when || undefined, recorded_by: me });
+      if (e) return flash(e.message, false); flash('Payment of ' + money(amt) + ' recorded.', true); renderInvoices(l); });
+    el.querySelectorAll('[data-ie]').forEach(b => b.onclick = async () => { const i = find(b.dataset.ie);
+      const due = prompt('Due date (YYYY-MM-DD)', i.due_on || ''); if (due === null) return;
+      const notes = prompt('Note on the invoice (optional)', i.notes || ''); if (notes === null) return;
+      const pay = prompt('How to pay (payment instructions shown on the invoice)', i.payment_instructions || ''); if (pay === null) return;
+      const { error: e } = await db.from('invoices').update({ due_on: due || null, notes: notes.trim() || null, payment_instructions: pay.trim() || null }).eq('id', i.id);
+      if (e) return flash(e.message, false); renderInvoices(l); });
+    el.querySelectorAll('[data-ix]').forEach(b => b.onclick = async () => { if (!confirm('Void this invoice? Its link stops working.')) return;
+      const { error: e } = await db.from('invoices').update({ status: 'void' }).eq('id', b.dataset.ix); if (e) return flash(e.message, false); renderInvoices(l); });
+  }
   async function renderEstimates(l){
     const el = $('#estCard'); if (!el) return;
     const { data } = await db.from('estimates').select('id,estimate_no,title,status,total,gross_margin,updated_at,created_at,signed_at').eq('lead_id', l.id).order('created_at', { ascending:false });
@@ -773,7 +819,8 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
     if (!open){ el.innerHTML = '<div class="bar" style="margin:0"><strong>Send job package</strong><span class="small muted">Documents and photos in one email to the customer, adjuster or anyone</span><span style="margin-left:auto"></span><button class="act" id="pkgOpen">Choose what to send</button></div>';
       $('#pkgOpen').onclick = () => renderPackage(l, true); return; }
     el.innerHTML = '<strong>Send job package</strong><div class="muted small">Loading...</div>';
-    const [{ data: ests }, { data: docs }, { data: ph }] = await Promise.all([
+    const [{ data: invs }, { data: ests }, { data: docs }, { data: ph }] = await Promise.all([
+      db.from('invoices').select('id,invoice_no,status,total,amount_paid,created_at').eq('lead_id', l.id).neq('status', 'void').order('created_at'),
       db.from('estimates').select('id,estimate_no,title,status,total,signed_at').eq('lead_id', l.id).neq('status', 'void').order('created_at'),
       db.from('job_documents').select('id,title,kind,status,signed_at,created_at,estimate_id').eq('lead_id', l.id).neq('status', 'void').order('created_at'),
       db.from('job_photos').select('*').eq('lead_id', l.id).order('room').order('created_at')]);
@@ -787,6 +834,8 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
     const rooms = {}; (ph||[]).forEach(r => (rooms[r.room||'General'] = rooms[r.room||'General'] || []).push(r));
     const to = [l.email, l.adjuster_email].filter(Boolean).join(', ');
     el.innerHTML = '<div class="bar"><strong>Send job package</strong><span style="margin-left:auto"></span><button class="link" id="pkgClose">Close</button></div>'
+      + ((invs||[]).length ? '<div class="small" style="font-weight:700;color:var(--navy)">Invoices</div>' + (invs||[]).map((x,xi) => '<label style="display:flex;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)"><input type="checkbox" class="pkI" value="'+x.id+'"'+(xi===(invs||[]).length-1?' checked':'')+' style="width:20px;height:20px">'
+          + '<span>Invoice '+esc(x.invoice_no)+' <span class="small muted">'+money(x.total)+' &middot; balance '+money(Math.max(0, Number(x.total||0)-Number(x.amount_paid||0)))+' &middot; '+esc(x.status)+'</span></span></label>').join('') + '<div style="height:10px"></div>' : '')
       + ((ests||[]).length ? '<div class="small" style="font-weight:700;color:var(--navy)">Estimates</div>' + (ests||[]).map(e => '<label style="display:flex;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)"><input type="checkbox" class="pkE" value="'+e.id+'"'+(preE(e)?' checked':'')+' style="width:20px;height:20px">'
           + '<span>Estimate '+esc(e.estimate_no||'')+' '+esc(e.title||'')+' <span class="small muted">$'+Number(e.total||0).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})+' &middot; '+(e.status==='signed'?'signed '+new Date(e.signed_at).toLocaleDateString():approved.has(e.id)?'approved by signed change order or contract':e.status)+(e.id===newestEst?' &middot; latest':'')+'</span></span></label>').join('') + '<div style="height:10px"></div>' : '')
       + '<div class="small" style="font-weight:700;color:var(--navy)">Documents <button class="link" id="pkgAllD">Select all</button></div>'
@@ -803,24 +852,24 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
     const count = () => { const n = el.querySelectorAll('.pkP:checked').length; $('#pkgPc').textContent = n ? n + ' selected' : ''; };
     el.querySelectorAll('.pkP').forEach(x => x.onchange = count);
     $('#pkgClose').onclick = () => renderPackage(l, false);
-    $('#pkgAllD').onclick = () => el.querySelectorAll('.pkD,.pkE').forEach(x => x.checked = true);
+    $('#pkgAllD').onclick = () => el.querySelectorAll('.pkD,.pkE,.pkI').forEach(x => x.checked = true);
     $('#pkgAllP').onclick = () => { el.querySelectorAll('.pkP').forEach(x => x.checked = true); count(); };
     $('#pkgNoP').onclick = () => { el.querySelectorAll('.pkP').forEach(x => x.checked = false); count(); };
     el.querySelectorAll('button[data-room]').forEach(b => b.onclick = () => { el.querySelectorAll('.pkP').forEach(x => { if (x.dataset.room === b.dataset.room) x.checked = true; }); count(); });
     $('#pkSend').onclick = async () => {
-      const estimate_ids = [...el.querySelectorAll('.pkE:checked')].map(x=>x.value), document_ids = [...el.querySelectorAll('.pkD:checked')].map(x=>x.value), photo_ids = [...el.querySelectorAll('.pkP:checked')].map(x=>x.value);
+      const invoice_ids = [...el.querySelectorAll('.pkI:checked')].map(x=>x.value), estimate_ids = [...el.querySelectorAll('.pkE:checked')].map(x=>x.value), document_ids = [...el.querySelectorAll('.pkD:checked')].map(x=>x.value), photo_ids = [...el.querySelectorAll('.pkP:checked')].map(x=>x.value);
       const to = $('#pkTo').value.trim();
-      if (!estimate_ids.length && !document_ids.length && !photo_ids.length) return flash('Check at least one estimate, document or photo.', false);
+      if (!invoice_ids.length && !estimate_ids.length && !document_ids.length && !photo_ids.length) return flash('Check at least one invoice, estimate, document or photo.', false);
       if (!to.split(',').map(x=>x.trim()).filter(Boolean).length || !to.split(',').map(x=>x.trim()).filter(Boolean).every(x => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x))) return flash('Enter a valid email. Separate several with commas.', false);
       const b = $('#pkSend'); b.disabled = true; b.textContent = 'Sending...';
       try {
-        const call = () => db.functions.invoke('send-estimate', { body: { action: 'send_package', lead_id: l.id, estimate_ids, document_ids, photo_ids, to, title: $('#pkTitle').value, message: $('#pkMsg').value } });
+        const call = () => db.functions.invoke('send-estimate', { body: { action: 'send_package', lead_id: l.id, invoice_ids, estimate_ids, document_ids, photo_ids, to, title: $('#pkTitle').value, message: $('#pkMsg').value } });
         let { data, error } = await call();
         if (error && error.context && error.context.status === 401){ await db.auth.refreshSession(); ({ data, error } = await call()); }
         let err = (data && data.error) || null;
         if (error && !err){ try { err = (await error.context.json()).error; } catch(_){ err = error.message; } }
         if (err) return flash(err, false);
-        flash('Package sent to ' + to + ': ' + (estimate_ids.length ? estimate_ids.length + ' estimates, ' : '') + document_ids.length + ' documents, ' + photo_ids.length + ' photos.', true); renderPackage(l, false);
+        flash('Package sent to ' + to + ': ' + (invoice_ids.length ? invoice_ids.length + ' invoices, ' : '') + (estimate_ids.length ? estimate_ids.length + ' estimates, ' : '') + document_ids.length + ' documents, ' + photo_ids.length + ' photos.', true); renderPackage(l, false);
       } finally { b.disabled = false; b.textContent = 'Send package'; }
     };
   }
