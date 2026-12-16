@@ -77,7 +77,7 @@ tr.dirty td{background:#fff8e6}
   <div id="pwMsg" class="msg"></div>
 </div>
 
-<div id="denyView" class="card login hide"><h1>No admin access</h1><p class="muted">This account isn't on the FixAFlood team. Ask an owner to add your email on the Team tab.</p></div>
+<div id="denyView" class="card login hide"><h1>No admin access</h1><p class="muted">This account isn't on the FixAFlood team. Ask an owner to add your email on the Team tab.</p><p>Restoration company team member? <a href="/portal/">Go to the Pro Portal</a></p></div>
 
 <main id="app" class="hide">
   <div id="msg" class="msg"></div>
@@ -290,7 +290,10 @@ tr.dirty td{background:#fff8e6}
     if (started) return; started = true; $('#loginView').classList.add('hide');
     $('#who').textContent = session.user.email; $('#logout').classList.remove('hide'); $('#setPwBtn').classList.remove('hide');
     const { data: r } = await db.rpc('staff_role');
-    if (!r){ $('#denyView').classList.remove('hide'); return; }
+    if (!r){
+      // Company team members who land here (for example from an invite link) belong in the Pro Portal
+      try { const { data: cids } = await db.rpc('my_company_ids'); if (cids && (Array.isArray(cids) ? cids.length : true)) { location.replace('/portal/' + location.hash); return; } } catch(_){}
+      $('#denyView').classList.remove('hide'); return; }
     role = r; canEditPricing = role === 'owner' || role === 'admin';
     $('#who').textContent = session.user.email + ' (' + role + ')';
     if (role !== 'owner') document.querySelectorAll('.owner-only').forEach(el => el.classList.add('hide'));
