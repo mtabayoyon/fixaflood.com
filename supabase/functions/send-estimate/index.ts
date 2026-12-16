@@ -250,7 +250,7 @@ Deno.serve(async (req) => {
       const { data: co } = await admin.from("companies").select("name").eq("id", a.company_id).single();
       const link = `${SITE}/sign/?a=${a.public_token}`;
       const note = String(b.message || "").trim().slice(0, 2000);
-      const faf = { name: "FixAFlood", phone: "(855) 349-2356", email: "partners@fixaflood.com", website: "fixaflood.com" };
+      const faf = { name: "FixAFlood", logo_url: "https://fixaflood.com/assets/fixaflood-logo@2x.png", phone: "(855) 349-2356", email: "partners@fixaflood.com", website: "fixaflood.com" };
       const html = shell(faf, `<p>Hello,</p><p>Here is the FixAFlood <b>${esc(a.title)}</b> for <b>${esc(co?.name)}</b>, with your territories, services and monthly fees.</p>
         ${note ? `<p style="white-space:pre-wrap;background:#f4f6f9;padding:12px;border-radius:8px">${esc(note)}</p>` : ""}
         <p>Please read it and sign online. It takes a few minutes from a phone or computer.</p>${button(link, "Review and sign the agreement")}
@@ -270,7 +270,7 @@ Deno.serve(async (req) => {
       const { data: co } = await admin.from("companies").select("name").eq("id", a.company_id).single();
       const { data: tp } = await admin.from("agreement_templates").select("settings").eq("key", "territory_services").maybeSingle();
       const fafEmail = String(tp?.settings?.faf_email || "partners@fixaflood.com");
-      const faf = { name: "FixAFlood", phone: "(855) 349-2356", email: fafEmail, website: "fixaflood.com" };
+      const faf = { name: "FixAFlood", logo_url: "https://fixaflood.com/assets/fixaflood-logo@2x.png", phone: "(855) 349-2356", email: fafEmail, website: "fixaflood.com" };
       const when = new Date(a.signed_at).toLocaleString("en-US", { timeZone: "America/Los_Angeles" });
       const link = `${SITE}/sign/?a=${a.public_token}`;
       const notify = [fafEmail, a.created_by].filter((x, i, arr) => x && okEmail(x) && arr.indexOf(x) === i).join(",");
@@ -384,7 +384,7 @@ Deno.serve(async (req) => {
       } else link = inv.data.properties.action_link;
       const roleName = st.role === "owner" ? "Super admin" : st.role === "admin" ? "Admin" : "Manager";
       const first = String(st.name || "").split(" ")[0] || "there";
-      const html = shell({ name: "FixAFlood", phone: "(855) 349-2356", email: "partners@fixaflood.com", website: "fixaflood.com" },
+      const html = shell({ name: "FixAFlood", logo_url: "https://fixaflood.com/assets/fixaflood-logo@2x.png", phone: "(855) 349-2356", email: "partners@fixaflood.com", website: "fixaflood.com" },
         `<p>Hi ${esc(first)},</p><p>${esc(u.user.email)} added you to the FixAFlood team as <b>${roleName}</b>.</p>
         <p>The FixAFlood Admin dashboard is where we manage territories, partner companies, onboarding, agreements, leads and pricing.</p>
         ${button(link, isNew ? "Set your password and sign in" : "Sign in")}
@@ -446,7 +446,7 @@ Deno.serve(async (req) => {
         link = rec.data.properties.action_link;
       } else link = inv.data.properties.action_link;
       const first = String(own?.name || "").split(" ")[0] || "there";
-      const html = shell({ name: "FixAFlood", phone: "(855) 349-2356", email: "partners@fixaflood.com", website: "fixaflood.com" },
+      const html = shell({ name: "FixAFlood", logo_url: "https://fixaflood.com/assets/fixaflood-logo@2x.png", phone: "(855) 349-2356", email: "partners@fixaflood.com", website: "fixaflood.com" },
         `<p>Hi ${esc(first)},</p><p>Your FixAFlood Pro Portal for <b>${esc(co.name)}</b> is ready${co.verified ? ", and your listing is now <b>Verified</b>" : ""}.</p>
         <p>The portal is where you get leads, write estimates, send work authorizations for e-signature, keep the job file and collect reviews.</p>
         ${button(link, "Set your password and sign in")}

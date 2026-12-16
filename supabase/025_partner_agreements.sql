@@ -144,7 +144,7 @@ begin
   if a.status = 'declined' then return json_build_object('error', 'This agreement was declined. Contact FixAFlood for a new one.'); end if;
   begin hdr := current_setting('request.headers', true)::json; exception when others then hdr := null; end;
   update partner_agreements set snapshot = agreement_context(a)::jsonb, status = 'signed', signed_at = now(), signer_name = trim(signer),
-    signer_title = nullif(trim(coalesce(signer_title,'')), ''), signer_email = nullif(lower(trim(coalesce(signer_email,''))), ''), signature_png = sig,
+    signer_title = nullif(trim(coalesce(sign_agreement.signer_title,'')), ''), signer_email = nullif(lower(trim(coalesce(sign_agreement.signer_email,''))), ''), signature_png = sig,
     ip = split_part(coalesce(hdr ->> 'x-forwarded-for', ''), ',', 1), user_agent = left(coalesce(hdr ->> 'user-agent', ''), 300)
   where id = a.id;
   return json_build_object('ok', true);
@@ -198,7 +198,7 @@ end $$;
 
 -- 5. The standard template (DRAFT: attorney review before use)
 insert into agreement_templates (key, name, settings, body) values ('territory_services', 'Territory and Services Agreement',
-  jsonb_build_object('faf_name', 'FixAFlood', 'faf_legal_name', 'Allied Restoration Network', 'faf_address', '', 'faf_email', 'partners@fixaflood.com',
+  jsonb_build_object('faf_name', 'FixAFlood', 'faf_logo_url', 'https://fixaflood.com/assets/fixaflood-logo@2x.png', 'faf_legal_name', 'Allied Restoration Network', 'faf_address', '', 'faf_email', 'partners@fixaflood.com',
     'faf_phone', '(855) 349-2356', 'governing_state', 'California', 'venue', 'Sonoma County, California', 'response_minutes', '15', 'min_gl_insurance', '$1,000,000'),
 $body$# Territory and Services Agreement
 Agreement no. {{agreement_no}}
