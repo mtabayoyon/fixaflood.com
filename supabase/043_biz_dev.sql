@@ -1,12 +1,13 @@
--- FixAFlood: Biz Dev for every company in the Pro Portal. Referral partners (plumbers, property managers, insurance agents,
--- HOAs, realtors and others), every visit, call and lunch-and-learn with them, follow-up dates, and the jobs each one sends.
+-- FixAFlood: Biz Dev for every company in the Pro Portal. Accounts by customer vertical (property management, HOAs, multi-family,
+-- commercial and facilities, hospitality, healthcare, schools, government, agents and others), every visit, call and
+-- lunch-and-learn, follow-up dates, and the jobs and revenue each account brings in.
 -- Run in Supabase > SQL Editor. Safe to re-run.
 
 create table if not exists referral_partners (
   id uuid primary key default gen_random_uuid(),
   company_id uuid not null references companies(id) on delete cascade,
   name text not null,                       -- business name
-  category text not null default 'Other',   -- Plumber, Property manager, Insurance agent, HOA / community manager, Realtor, Adjuster, Contractor, Other
+  category text not null default 'Other',   -- the customer vertical: Property management, HOA / community management, Multi-family, Commercial / facilities, ...
   contact_name text, phone text, email text, address text,
   status text not null default 'prospect' check (status in ('prospect','contacted','meeting','active','inactive')),
   owner_email text,                         -- team member who owns the relationship
