@@ -47,9 +47,9 @@
     const t = (head, rows) => '<table class="fd-t"><thead><tr>'+head.map(h=>'<th>'+esc(h)+'</th>').join('')+'</tr></thead><tbody>'
       + (rows.length ? rows.map(r=>'<tr>'+r.map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>').join('') : '<tr><td colspan="'+head.length+'" class="fd-muted">None recorded</td></tr>') + '</tbody></table>';
     if (key === 'moisture_readings') return t(['Room','Location','Material','Reading','Dry standard','Taken'],
-      (ctx.moisture||[]).map(r=>[r.room||'', r.location||'', r.material||'', r.reading, r.dry_standard ?? '', fdate(r.taken_at)]));
+      (ctx.moisture||[]).map(r=>[r.room||'', r.location||'', r.material||'', r.reading + (r.is_default ? ' (default)' : ''), r.dry_standard ?? '', fdate(r.taken_at)]));
     if (key === 'atmospheric_readings') return t(['Location','Temp °F','RH %','GPP','Taken'],
-      (ctx.atmosphere||[]).map(r=>[r.location||'', r.temp_f, r.rh, r.gpp ?? '', fdate(r.taken_at)]));
+      (ctx.atmosphere||[]).map(r=>[r.location||'', r.temp_f, r.rh, (r.gpp ?? '') + (r.is_default ? ' (default)' : ''), fdate(r.taken_at)]));
     if (key === 'equipment_list') return t(['Equipment','Qty','Room','Placed','Removed'],
       (ctx.equipment||[]).map(r=>[r.equipment, r.quantity, r.room||'', fdate(r.placed_on), fdate(r.removed_on)]));
     if (key === 'review_links'){
