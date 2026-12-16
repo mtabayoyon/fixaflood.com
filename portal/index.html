@@ -1351,6 +1351,12 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
 
   // ---- Customers: one row per customer, imported from QuickBooks, HubSpot, JobSight or any CSV ----
   let custs = [];
+  // Supabase returns at most 1,000 rows per request, so large lists load in pages
+  async function fetchAll(make, page = 1000){
+    let all = [], from = 0;
+    for (;;){ const { data, error } = await make().range(from, from + page - 1); if (error) return { data: all, error }; all = all.concat(data || []); if (!data || data.length < page) break; from += page; }
+    return { data: all, error: null };
+  }
   const normPhone = v => String(v||'').replace(/\D/g,'').replace(/^1(?=\d{10}$)/,'');
   const COMM_RX = /\b(llc|inc|corp|co\.|company|management|mgmt|properties|property|realty|hoa|association|assn|church|school|district|university|college|hotel|inn|resort|apartments|apts|partners|group|holdings|capital|engineers|center|centre|clinic|hospital|medical|dental|restaurant|cafe|bank|trust|foundation|county|city of|state of|army|corps|federal|tribe|rancheria|club)\b/i;
   const VERT_RULES = [[/hoa|homeowners|association|community|condo/i,'HOA / community management'],[/management|mgmt|property|properties|realty|apartments|apts|living/i,'Property management'],
@@ -1380,8 +1386,8 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
       xmas: exact('christmas party'), owner: exact('owner','contact owner'), lastAct: exact('last lead','last activity','last activity date'), hsid: exact('hubspot id','record id'), addr: col('billing address','address','street address','street','billing street','bill to address'),
       city: col('city','billing city'), state: col('state','billing state','state/region'), zip: col('zip','postal code','billing zip','zip code'), total: col('total','sales','total sales','amount','lifetime value','balance'), id: col('id','record id','customer id') };
     const out = [];
-    rows.slice(h + 1).forEach(r => { const g = i => i >= 0 ? String(r[i]||'').trim() : '';
-      let name = g(ix.name) || [g(ix.first), g(ix.last)].filter(Boolean).join(' ') || g(ix.company);
+    rows.slice(h + 1).forEach(r => { const g = i => i >= 0 ? String(r[i]||'').replace(/[\u200a-\u200f\u202a-\u202e\u2060\ufeff]/g, '').trim() : '';
+      let name = g(ix.name) || [g(ix.first), g(ix.last)].filter(Boolean).join(' ') || g(ix.company) || g(ix.email) || g(ix.phone);
       if (/^(total|customer contact list|allied restoration)/i.test(name)) return;
       if (!name || /^total\b|^total for/i.test(name)) return;
       let addr = g(ix.addr);
@@ -1396,20 +1402,20 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
         address: addr || null, city: g(ix.city) || null, state: g(ix.state) || null, zip: g(ix.zip) || null, type, vertical: guessVertical(company || name, type),
         total_sales: totalRaw && !isNaN(Number(totalRaw)) ? Number(totalRaw) : null, external_id: g(ix.hsid) || g(ix.id) || null, source: src,
         notes: [g(ix.title) && 'Title: ' + g(ix.title), g(ix.status) && 'Status: ' + g(ix.status), g(ix.past) && 'Past jobs: ' + g(ix.past),
-          /^(t|true|yes|y|1|x)$/i.test(g(ix.xmas)) && 'Christmas Party list', g(ix.owner) && 'Owner: ' + g(ix.owner), g(ix.verts).includes(';') && 'Verticals: ' + g(ix.verts)].filter(Boolean).join(' · ') || null,
+          /^(t|true|yes|y|1|x|invited|going|attended)$/i.test(g(ix.xmas)) && ('Christmas Party: ' + g(ix.xmas)), g(ix.owner) && 'Owner: ' + g(ix.owner), g(ix.verts).includes(';') && 'Verticals: ' + g(ix.verts)].filter(Boolean).join(' · ') || null,
         last_activity: /^\d{4}-\d{2}-\d{2}$/.test(g(ix.lastAct)) ? g(ix.lastAct) : null, _verts: g(ix.verts), _ctype: g(ix.ctype), _mobile: g(ix.mobile) });
     });
     // Sources that already carry verticals (AlliedHub) keep their own labels; a company on the contact makes it commercial
     out.forEach(r => { const v = (r._verts || '').split(';').map(x => x.trim()).filter(Boolean);
       if (!r.phone && r._mobile) r.phone = r._mobile;
       if (r.company_name && !/^(home|homeowner|residential)/i.test(r._ctype || '')) r.type = 'commercial';
-      if (v.length) r.vertical = v[0]; else if (r._ctype && r.type === 'commercial') r.vertical = r._ctype; else r.vertical = guessVertical(r.company_name || r.name, r.type);
+      if (v.length) r.vertical = v[0]; else if (r.source === 'alliedhub') r.vertical = 'Unsorted'; else if (r._ctype && r.type === 'commercial') r.vertical = r._ctype; else r.vertical = guessVertical(r.company_name || r.name, r.type);
       if (r.type === 'commercial' && !r.company_name) r.company_name = r.name;
       delete r._verts; delete r._ctype; delete r._mobile; });
     return out;
   }
   async function loadCustomers(){
-    const { data, error } = await db.from('customers').select('*').eq('company_id', co.id).order('name').limit(5000);
+    const { data, error } = await fetchAll(() => db.from('customers').select('*').eq('company_id', co.id).order('name'));
     if (error) return flash('Customers need Script 44 in Supabase.', false);
     custs = data || [];
     const verts = [...new Set(custs.map(c => c.vertical).filter(Boolean))].sort();
@@ -1449,10 +1455,10 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
       let accts = {};
       if ($('#cuAcct').checked){
         const names = [...new Set(fresh.filter(c => c.type === 'commercial').map(c => c.company_name || c.name))];
-        const { data: ex } = await db.from('referral_partners').select('id,name').eq('company_id', co.id); (ex||[]).forEach(a => accts[a.name.toLowerCase()] = a.id);
+        const { data: ex } = await fetchAll(() => db.from('referral_partners').select('id,name').eq('company_id', co.id)); (ex||[]).forEach(a => accts[a.name.toLowerCase()] = a.id);
         const add = names.filter(n => !accts[n.toLowerCase()]).map(n => { const c = fresh.find(x => (x.company_name || x.name) === n);
-          return { company_id: co.id, name: n, category: c.vertical, status: 'active', contact_name: c.company_name && c.name !== n ? c.name : null, phone: c.phone, email: c.email, address: [c.address, c.city].filter(Boolean).join(', ') || null, notes: 'Imported customer (' + c.source + ')', created_by: me }; });
-        for (let i = 0; i < add.length; i += 200){ const { data: ins, error } = await db.from('referral_partners').insert(add.slice(i, i + 200)).select('id,name'); if (error){ b.disabled = false; return flash(error.message, false); } (ins||[]).forEach(a => accts[a.name.toLowerCase()] = a.id); }
+          return { company_id: co.id, name: n, category: c.vertical, status: c.vertical === 'Unsorted' ? 'prospect' : 'active', contact_name: c.company_name && c.name !== n ? c.name : null, phone: c.phone, email: c.email, address: [c.address, c.city].filter(Boolean).join(', ') || null, notes: 'Imported customer (' + c.source + ')', created_by: me }; });
+        for (let i = 0; i < add.length; i += 200){ const { data: ins, error } = await db.from('referral_partners').insert(add.slice(i, i + 200)).select('id,name'); if (error){ b.disabled = false; b.textContent = 'Try again'; return flash(error.message, false); } (ins||[]).forEach(a => accts[a.name.toLowerCase()] = a.id); b.textContent = 'Accounts ' + Math.min(i + 200, add.length) + ' of ' + add.length + '...'; }
       }
       const recs = fresh.map(c => Object.assign({ company_id: co.id, created_by: me, account_id: c.type === 'commercial' ? (accts[(c.company_name || c.name).toLowerCase()] || null) : null }, c));
       for (let i = 0; i < recs.length; i += 300){ const { error } = await db.from('customers').insert(recs.slice(i, i + 300)); if (error){ b.disabled = false; b.textContent = 'Try again'; return flash(error.message, false); } b.textContent = 'Imported ' + Math.min(i + 300, recs.length) + ' of ' + recs.length + '...'; }
@@ -1492,7 +1498,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
   let bdPartners = [], bdStats = {};
   async function loadBizDev(){
     const bdCatsNow = () => [...new Set(BD_CATS.concat(bdPartners.map(p => p.category).filter(Boolean)))];
-    const [p, st] = await Promise.all([db.from('referral_partners').select('*').eq('company_id', co.id).order('name'), db.rpc('referral_partner_stats', { cid: co.id })]);
+    const [p, st] = await Promise.all([fetchAll(() => db.from('referral_partners').select('*').eq('company_id', co.id).order('name')), fetchAll(() => db.rpc('referral_partner_stats', { cid: co.id }))]);
     if (p.error) return flash('Biz Dev needs Script 43 in Supabase.', false);
     bdPartners = p.data || []; bdStats = {}; (st.data || []).forEach(r => bdStats[r.partner_id] = r);
     const curCat = $('#bdCat').value; $('#bdCat').innerHTML = '<option value="">All verticals</option>' + bdCatsNow().map(c => '<option'+(c===curCat?' selected':'')+'>'+esc(c)+'</option>').join('');
@@ -1507,10 +1513,12 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
     const q = $('#bdQ').value.trim().toLowerCase(), st = $('#bdStatus').value, cat = $('#bdCat').value, dueOnly = $('#bdDue').checked, t = today();
     const list = bdPartners.filter(x => (!q || [x.name, x.contact_name, x.phone, x.email].join(' ').toLowerCase().includes(q)) && (!st || x.status === st) && (!cat || x.category === cat)
       && (!dueOnly || (x.next_touch && x.next_touch <= t && x.status !== 'inactive')));
-    $('#bdRows').innerHTML = list.map(x => { const r = bdStats[x.id] || {}, overdue = x.next_touch && x.next_touch <= t && x.status !== 'inactive';
+    const shown = list.slice(0, 600);
+    $('#bdRows').innerHTML = shown.map(x => { const r = bdStats[x.id] || {}, overdue = x.next_touch && x.next_touch <= t && x.status !== 'inactive';
       return '<tr data-id="'+x.id+'" style="cursor:pointer"><td><b>'+esc(x.name)+'</b>'+(x.contact_name?'<div class="small muted">'+esc(x.contact_name)+(x.phone?' &middot; '+esc(x.phone):'')+'</div>':'')+'</td><td class="small">'+esc(x.category)+'</td>'
         + '<td><span class="tag">'+esc(BD_ST[x.status]||x.status)+'</span></td><td class="small" style="'+(overdue?'color:#d00519;font-weight:700':'')+'">'+(x.next_touch||'')+(overdue?' (due)':'')+'</td>'
         + '<td class="small">'+(r.last_touch||'')+'</td><td>'+(r.leads_sent||0)+(r.jobs_won?' <span class="small muted">('+r.jobs_won+' won)</span>':'')+'</td><td>'+(Number(r.revenue)?money(r.revenue):'')+'</td></tr>'; }).join('')
+      + (list.length > 600 ? '<tr><td colspan="7" class="muted small">Showing 600 of '+list.length+'. Search or filter to narrow it down.</td></tr>' : '')
       || '<tr><td colspan="7" class="muted">No accounts yet. Tap "+ Add account" to start.</td></tr>';
   }
   async function openPartner(id){
