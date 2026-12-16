@@ -93,6 +93,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
   .fd-sigs{flex-direction:column}
 }
 @media (max-width:420px){.form3{grid-template-columns:1fr}}
+.pager{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;padding:12px 4px 0}.pager select{padding:4px 6px}.pager button[disabled]{opacity:.4;cursor:default}
 </style>
 </head>
 <body>
@@ -219,6 +220,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
         <div id="cuPrev" class="small"></div>
       </div>
       <div class="scroll"><table><thead><tr><th>Customer</th><th>Type</th><th>Vertical</th><th>Contact</th><th>Address</th><th>Jobs</th><th>Sales</th><th>Source</th></tr></thead><tbody id="cuRows"></tbody></table></div>
+      <div class="pager" id="cuPager"></div>
       <p class="small muted">Repeat customers are matched to leads by email or phone, so their jobs show here. Tap a customer to edit them or open their jobs.</p>
     </div>
     <div class="card hide" id="cuDetail"></div>
@@ -233,6 +235,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
         <label class="small"><input type="checkbox" id="bdDue"> Follow-ups due</label>
         <span style="margin-left:auto"></span><button class="act" id="bdAdd">+ Add account</button></div>
       <div class="scroll"><table><thead><tr><th>Account</th><th>Vertical</th><th>Status</th><th>Next follow-up</th><th>Last touch</th><th>Jobs</th><th>Revenue</th></tr></thead><tbody id="bdRows"></tbody></table></div>
+      <div class="pager" id="bdPager"></div>
       <p class="small muted">Business development by customer vertical: property management, HOAs, multi-family, commercial and facilities, hospitality, healthcare, schools, government and the people who send you work. Log every visit, call and lunch-and-learn, set the next follow-up, and pick the account under "Account" on each lead to see the jobs and revenue each account brings in.</p>
     </div>
     <div class="card hide" id="bdDetail"></div>
@@ -1351,6 +1354,24 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
 
   // ---- Customers: one row per customer, imported from QuickBooks, HubSpot, JobSight or any CSV ----
   let custs = [];
+  // Pager: "Show 100 / 250 / 500 / 1,000 per page" with Prev and Next, remembered per list
+  const pages = {};
+  function pager(key, total, onChange){
+    const st = pages[key] || (pages[key] = { page: 1, size: (() => { try { return Number(localStorage.getItem('faf_pp_' + key)) || 100; } catch(e){ return 100; } })() });
+    const last = Math.max(1, Math.ceil(total / st.size)); if (st.page > last) st.page = last;
+    const from = (st.page - 1) * st.size, to = Math.min(total, from + st.size);
+    const el = $('#' + key + 'Pager');
+    el.innerHTML = total ? '<label class="small">Show <select data-pp>' + [100,250,500,1000].map(n => '<option value="'+n+'"'+(n===st.size?' selected':'')+'>'+n+'</option>').join('') + '</select> per page</label>'
+      + '<span class="small muted">' + (from + 1).toLocaleString() + '&ndash;' + to.toLocaleString() + ' of ' + total.toLocaleString() + '</span>'
+      + '<span><button class="act alt" data-pg="first"'+(st.page<=1?' disabled':'')+'>&laquo;</button> <button class="act alt" data-pg="prev"'+(st.page<=1?' disabled':'')+'>&lsaquo; Prev</button> '
+      + '<span class="small">Page ' + st.page + ' of ' + last.toLocaleString() + '</span> '
+      + '<button class="act alt" data-pg="next"'+(st.page>=last?' disabled':'')+'>Next &rsaquo;</button> <button class="act alt" data-pg="last"'+(st.page>=last?' disabled':'')+'>&raquo;</button></span>' : '';
+    el.onchange = e => { if (e.target.matches('[data-pp]')){ st.size = Number(e.target.value); st.page = 1; try { localStorage.setItem('faf_pp_' + key, st.size); } catch(err){} onChange(); } };
+    el.onclick = e => { const b = e.target.closest('[data-pg]'); if (!b) return; const g = b.dataset.pg;
+      st.page = g === 'first' ? 1 : g === 'last' ? last : st.page + (g === 'next' ? 1 : -1); onChange(); el.scrollIntoView({ block: 'end' }); };
+    return [from, to];
+  }
+  const resetPage = key => { if (pages[key]) pages[key].page = 1; };
   // Supabase returns at most 1,000 rows per request, so large lists load in pages
   async function fetchAll(make, page = 1000){
     let all = [], from = 0;
@@ -1429,15 +1450,15 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
     const repeat = custs.filter(c => custJobs(c).length > 1).length, comm = custs.filter(c => c.type === 'commercial').length;
     $('#cuStats').innerHTML = [['Customers', custs.length], ['Residential', custs.length - comm], ['Commercial', comm], ['Repeat customers', repeat],
       ['Sales on record', money(custs.reduce((a,c) => a + Number(c.total_sales||0), 0)) || '$0']].map(([k,x]) => '<div class="stat"><b>'+x+'</b><span>'+k+'</span></div>').join('');
-    $('#cuRows').innerHTML = list.slice(0, 600).map(c => { const j = custJobs(c).length;
+    const [cf, ct] = pager('cu', list.length, renderCustomers);
+    $('#cuRows').innerHTML = list.slice(cf, ct).map(c => { const j = custJobs(c).length;
       return '<tr data-id="'+c.id+'" style="cursor:pointer"><td><b>'+esc(c.name)+'</b>'+(c.company_name && c.company_name !== c.name ? '<div class="small muted">'+esc(c.company_name)+'</div>' : '')+'</td>'
         + '<td class="small">'+(c.type === 'commercial' ? 'Commercial' : 'Residential')+'</td><td class="small">'+esc(c.vertical||'')+'</td>'
         + '<td class="small">'+esc(c.phone||'')+(c.email?'<br>'+esc(c.email):'')+'</td><td class="small">'+esc([c.address, c.city].filter(Boolean).join(', '))+'</td>'
         + '<td>'+(j ? '<b>'+j+'</b>'+(j > 1 ? ' <span class="tag">repeat</span>' : '') : '')+'</td><td>'+(Number(c.total_sales) ? money(c.total_sales) : '')+'</td><td class="small muted">'+esc(c.source)+'</td></tr>'; }).join('')
-      + (list.length > 600 ? '<tr><td colspan="8" class="muted small">Showing 600 of '+list.length+'. Search to narrow it down.</td></tr>' : '')
       || '<tr><td colspan="8" class="muted">No customers yet. Tap "Import customers" to bring them in from QuickBooks, HubSpot or JobSight.</td></tr>';
   }
-  ['#cuQ','#cuType','#cuVert'].forEach(sel => $(sel).addEventListener('input', renderCustomers));
+  ['#cuQ','#cuType','#cuVert'].forEach(sel => $(sel).addEventListener('input', () => { resetPage('cu'); renderCustomers(); }));
   $('#cuImpBtn').onclick = () => $('#cuImport').classList.toggle('hide');
   $('#cuFile').onchange = async () => {
     const f = $('#cuFile').files[0]; if (!f) return;
@@ -1513,12 +1534,11 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
     const q = $('#bdQ').value.trim().toLowerCase(), st = $('#bdStatus').value, cat = $('#bdCat').value, dueOnly = $('#bdDue').checked, t = today();
     const list = bdPartners.filter(x => (!q || [x.name, x.contact_name, x.phone, x.email].join(' ').toLowerCase().includes(q)) && (!st || x.status === st) && (!cat || x.category === cat)
       && (!dueOnly || (x.next_touch && x.next_touch <= t && x.status !== 'inactive')));
-    const shown = list.slice(0, 600);
+    const [bf, bt] = pager('bd', list.length, renderBizDev), shown = list.slice(bf, bt);
     $('#bdRows').innerHTML = shown.map(x => { const r = bdStats[x.id] || {}, overdue = x.next_touch && x.next_touch <= t && x.status !== 'inactive';
       return '<tr data-id="'+x.id+'" style="cursor:pointer"><td><b>'+esc(x.name)+'</b>'+(x.contact_name?'<div class="small muted">'+esc(x.contact_name)+(x.phone?' &middot; '+esc(x.phone):'')+'</div>':'')+'</td><td class="small">'+esc(x.category)+'</td>'
         + '<td><span class="tag">'+esc(BD_ST[x.status]||x.status)+'</span></td><td class="small" style="'+(overdue?'color:#d00519;font-weight:700':'')+'">'+(x.next_touch||'')+(overdue?' (due)':'')+'</td>'
         + '<td class="small">'+(r.last_touch||'')+'</td><td>'+(r.leads_sent||0)+(r.jobs_won?' <span class="small muted">('+r.jobs_won+' won)</span>':'')+'</td><td>'+(Number(r.revenue)?money(r.revenue):'')+'</td></tr>'; }).join('')
-      + (list.length > 600 ? '<tr><td colspan="7" class="muted small">Showing 600 of '+list.length+'. Search or filter to narrow it down.</td></tr>' : '')
       || '<tr><td colspan="7" class="muted">No accounts yet. Tap "+ Add account" to start.</td></tr>';
   }
   async function openPartner(id){
@@ -1557,7 +1577,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
     el.querySelectorAll('tr[data-lead]').forEach(tr => tr.onclick = () => openLead(tr.dataset.lead));
   }
   $('#bdRows').addEventListener('click', e => { const tr = e.target.closest('tr[data-id]'); if (tr) openPartner(tr.dataset.id); });
-  ['#bdQ','#bdStatus','#bdCat','#bdDue'].forEach(sel => $(sel).addEventListener('input', renderBizDev));
+  ['#bdQ','#bdStatus','#bdCat','#bdDue'].forEach(sel => $(sel).addEventListener('input', () => { resetPage('bd'); renderBizDev(); }));
   $('#bdAdd').onclick = () => openPartner(null);
   function renderTeam(){
     $('#teamRows').innerHTML = members.map(m => '<tr data-email="'+esc(m.email)+'"><td>'+esc(m.name)+'</td><td>'+esc(m.email)+'</td><td>'+esc(({owner:'Owner',admin:'Admin',member:'Member'})[m.role]||m.role)+'</td><td><input type="checkbox" data-a="notify"'+(m.notify_leads!==false?' checked':'')+((isOwner||m.email===me)?'':' disabled')+'></td><td>'
