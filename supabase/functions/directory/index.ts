@@ -10,6 +10,8 @@
 // action "accept":   a company accepts an offered request from its email link (token); first one wins.
 //   When an unsold city has no verified claim, the top 3 listed companies with an email (mold_contacts) get a teaser
 //   with no homeowner details, inviting them to claim their free listing. At most one teaser per company every 3 days.
+// action "plan_checkout": Pro Portal plan signup from /pricing/ (Stripe subscription). "plan_confirm": welcome page check.
+// action "message":  near-me Email button; relays a homeowner's message to a listed company (address never shown) and logs a lead.
 // action "unsubscribe": a listed company stops teaser emails from its email link (token).
 // action "water_lead": water damage leads from the website assistant (replaces the Apps Script lead catcher). Photos go to
 //   the job-photos bucket; screened like mold; routed to the ZIP owner, the nearest owned city within 60 km, or offered to
@@ -112,6 +114,47 @@ async function makeCheckout(sb: any, slug: string, listing: string): Promise<any
   return { url: s.url };
 }
 
+// ===== Pro Portal plans (pricing page) =====
+// Self-serve: /pricing/signup/ -> action "plan_checkout" (Stripe subscription) -> paid -> portalConfirm() sets the plan
+// on the company (creates it if new) through activate_portal_plan() (Script 58), emails the buyer and partners@.
+const PLANS: Record<string, { name: string; m: number; inc: number; extra: number; suite: boolean }> = {
+  starter: { name: "Starter", m: 49, inc: 2, extra: 29, suite: false },
+  pro: { name: "Pro", m: 149, inc: 3, extra: 29, suite: true },
+  business: { name: "Business", m: 299, inc: 10, extra: 19, suite: true },
+};
+async function portalConfirm(sessionId: string) {
+  if (!/^cs_/.test(sessionId || "")) return { ok: false };
+  const s = await stripe("GET", "checkout/sessions/" + encodeURIComponent(sessionId));
+  const plan = s.metadata?.portal_plan || "";
+  if (!PLANS[plan]) return { ok: false };
+  if (s.status !== "complete") return { ok: false, status: s.status };
+  const sb = db();
+  const code = s.metadata?.signup || "";
+  const { data: f } = code ? await sb.from("form_submissions").select("*").eq("code", code).maybeSingle() : { data: null };
+  const P = PLANS[plan], users = Number(s.metadata?.users) || P.inc, billing = s.metadata?.billing === "yearly" ? "yearly" : "monthly";
+  if (f) {   // claim it first so the webhook and the welcome page can't both activate it
+    const { data: won } = await sb.from("form_submissions").update({ status: "Paid" }).eq("id", f.id).neq("status", "Paid").select("id");
+    if (!won || !won.length) return { ok: true, plan: P.name, company: f.company };
+  }
+  const c = s.customer_details || {};
+  const email = (f?.email || c.email || "").toLowerCase();
+  const { data: cid, error } = await sb.rpc("activate_portal_plan", {
+    p_email: email, p_company: f?.company || "", p_name: f?.name || c.name || "", p_phone: f?.phone || c.phone || "", p_city: f?.city || "", p_state: f?.state || "",
+    p_website: f?.website || "", p_plan: plan, p_users: users, p_billing: billing, p_subscription: s.subscription || "", p_customer: s.customer || "",
+  });
+  if (error) console.log("PLAN ACTIVATE FAILED: " + error.message);
+  if (f && cid) await sb.from("form_submissions").update({ company_id: cid }).eq("id", f.id);
+  const total = billing === "yearly" ? (P.m * 10 + Math.max(0, users - P.inc) * P.extra * 10) + "/year" : (P.m + Math.max(0, users - P.inc) * P.extra) + "/month";
+  await mail(PARTNERS, "PRO PORTAL SIGNUP: " + P.name + " - " + (f?.company || email),
+    box(`<h2 style="margin:0 0 10px">New Pro Portal ${esc(P.name)} customer</h2>` + table({ Company: f?.company, Name: f?.name || c.name, Email: email, Phone: f?.phone || c.phone, City: [f?.city, f?.state].filter(Boolean).join(", "), Plan: P.name, Users: users, Billing: billing, Total: "$" + total, "Stripe subscription": s.subscription, Signup: code }) +
+      (error ? `<p style="color:#b42318"><b>Couldn't switch the plan on automatically:</b> ${esc(error.message)}. Set it in the admin dashboard.</p>` : `<p>The plan is on${PLANS[plan].suite ? " and the portal suite is unlocked" : ""}. Book their onboarding call.</p>`)));
+  if (email && okEmail(email)) await mail(email, "Welcome to FixAFlood Pro Portal " + P.name,
+    box(`<h2 style="margin:0 0 10px">You're in, ${esc((f?.name || c.name || "").split(" ")[0] || "welcome")}</h2><p>Your Pro Portal ${esc(P.name)} plan is active for ${esc(f?.company || "your company")}: ${users} user${users === 1 ? "" : "s"}, billed ${billing} ($${total}).</p>` +
+      `<p style="margin:22px 0"><a href="${SITE}/portal/" style="background:#d0021b;color:#fff;text-decoration:none;padding:12px 22px;border-radius:8px;font-weight:700;display:inline-block">Open your Pro Portal</a></p>` +
+      `<p>Sign in with this email address (${esc(email)}). From the Team tab you can add your users. We'll also reach out within one business day to help you set up.</p><p>Questions? Reply to this email.</p>`), PARTNERS);
+  return { ok: true, plan: P.name, company: f?.company || "" };
+}
+
 const US_STATES = "AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY".split(" ");
 const slugify = (x: string) => String(x).toLowerCase().replace(/['.]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 // Territory slug for a city; a city nobody has added yet becomes a new Available territory at $199/month
@@ -138,6 +181,11 @@ async function subscriptionEnded(subId: string) {
   const sub = await stripe("GET", "subscriptions/" + encodeURIComponent(subId));   // re-check with Stripe
   if (sub.status !== "canceled") return;
   const sb = db();
+  if (sub.metadata?.portal_plan) {
+    const { data: n } = await sb.rpc("end_portal_plan", { p_subscription: sub.id });
+    await mail(PARTNERS, "Pro Portal plan cancelled: " + sub.metadata.portal_plan, box(`<p>Subscription ${esc(sub.id)} (${esc(sub.metadata.portal_plan)}) ended. ${n ? "The company was moved back to Starter (if it owns a territory) or no plan." : "No company was linked to it."}</p>`));
+    return;
+  }
   const { data: ts } = await sb.from("territories").select("id,city,state,company_name").eq("stripe_subscription", sub.id);
   for (const t of ts || []) {
     await sb.from("territories").update({ status: "available", exclusive_company_id: null, notes: "Ended " + new Date().toDateString() + " (was " + (t.company_name || "") + ")" }).eq("id", t.id);
@@ -278,7 +326,7 @@ async function screen(sb: any, x: any): Promise<{ verdict: string; reason: strin
   if (x.ms && x.ms < 3000) flags.push("form filled in under 3 seconds (bot)");
   const since = new Date(Date.now() - 864e5).toISOString();
   const { count: samePhone } = await sb.from("leads").select("id", { count: "exact", head: true }).eq("phone", x.phone).gte("received_at", since).neq("id", x.leadId);
-  if ((samePhone || 0) > 0) flags.push("same phone sent a request in the last 24 hours");
+  if (!x.allowRepeat && (samePhone || 0) > 0) flags.push("same phone sent a request in the last 24 hours");
   if (x.ip) {
     const { count: sameIp } = await sb.from("leads").select("id", { count: "exact", head: true }).eq("client_ip", x.ip).gte("received_at", new Date(Date.now() - 36e5).toISOString());
     if ((sameIp || 0) > 3) flags.push("more than 3 requests from one connection in an hour");
@@ -471,7 +519,7 @@ async function topWater(slug: string) {
 // otherwise offered to verified claimed companies in the nearest city (first to accept wins); otherwise partners@ calls.
 async function routeWater(sb: any, l: any): Promise<string> {
   const z3 = String(l.zip || "").slice(0, 3);
-  let owner: any = null, t: any = null, place = l.zip ? "ZIP " + l.zip : "unknown area";
+  let owner: any = null, t: any = null, tKm = 0, place = l.zip ? "ZIP " + l.zip : "unknown area";
   const house = HOUSE_WATER.find((h) => h.zip3.includes(z3));
   const { data: owned } = await sb.from("territories").select("*").in("status", ["sold", "house"]).not("zip3", "is", null).not("slug", "like", "mold-%");
   const byZip = (owned || []).find((x: any) => String(x.zip3).split(/[^0-9]+/).includes(z3));
@@ -485,7 +533,7 @@ async function routeWater(sb: any, l: any): Promise<string> {
     if (zm) {
       const { data: nt } = await sb.from("territories").select("*").eq("slug", zm.territory_slug).maybeSingle();
       if (nt) {
-        t = nt;
+        t = nt; tKm = zm.km;
         if (!owner && zm.km <= NEAR_KM && (nt.status === "sold" || nt.status === "house") && (nt.exclusive_company_id || nt.lead_email))
           owner = { company_id: nt.exclusive_company_id, email: nt.lead_email || nt.contact_email, name: nt.company_name };
       }
@@ -522,19 +570,54 @@ async function routeWater(sb: any, l: any): Promise<string> {
       offered++;
     }
   }
-  const label = offered ? "Offered to claimed companies" : "UNSOLD TERRITORY";
+  // Nobody verified here yet: tease the top listed water companies (no customer details) to claim free or own the city
+  const teased: string[] = [];
+  if (t && !offered && tKm <= 100) {   // not for far-away ZIPs that only map to the nearest city
+    if (!ADDRESS) console.log("WATER TEASERS NOT SENT (BUSINESS_ADDRESS missing)");
+    else {
+      const { data: cs } = await sb.from("water_contacts").select("*").eq("territory_slug", t.slug).not("email", "is", null).is("unsubscribed_at", null).order("rank").limit(15);
+      const { data: claimed } = await sb.from("form_submissions").select("listing_id,email").eq("kind", "directory_claim").eq("territory_slug", t.slug);
+      const cl = new Set((claimed || []).map((r: any) => r.listing_id)), ce = new Set((claimed || []).map((r: any) => String(r.email || "").toLowerCase()));
+      const since = Date.now() - 3 * 864e5, seen = new Set<string>();
+      const price = Number(t.price_monthly) || 199, open = isOpen(t);
+      const tease = table({ Area: place, Damage: l.damage_type, "What happened": l.description });
+      for (const c of cs || []) {
+        if (teased.length >= 3) break;
+        const em = String(c.email).toLowerCase();
+        if (!okEmail(em) || seen.has(em) || cl.has(c.listing_id) || ce.has(em)) continue;
+        seen.add(em);
+        const { data: sameW } = await sb.from("water_contacts").select("unsubscribed_at,last_teaser_at").ilike("email", em);
+        const { data: sameM } = await sb.from("mold_contacts").select("unsubscribed_at").ilike("email", em);
+        if ((sameW || []).concat(sameM || []).some((r: any) => r.unsubscribed_at || (r.last_teaser_at && new Date(r.last_teaser_at).getTime() > since))) continue;
+        const unsub = `${SITE}/mold-inspectors/unsubscribe/?k=${c.token}`;
+        const subj = "A customer near " + t.city + " just asked for water damage help";
+        await mail(em, subj,
+          box(`<h2 style="margin:0 0 10px">A customer near ${esc(t.city)} needs water damage help</h2>${tease}` +
+            `<p>${esc(c.company)} is listed in the FixAFlood Water Damage Directory for ${esc(t.city)}, but the listing isn't claimed yet, so we can't send you this lead.</p>` +
+            `<p>Claim your listing for free and the next leads near ${esc(t.city)} are offered to you. The first company to accept gets the customer's name, phone and photos.</p>` +
+            `<p style="margin:24px 0"><a href="${SITE}/directory/claim/?l=${encodeURIComponent(c.listing_id)}" style="background:#d0021b;color:#fff;text-decoration:none;padding:12px 22px;border-radius:8px;font-weight:700;display:inline-block">Claim my free listing</a></p>` +
+            (open ? `<p style="font-size:13px;color:#6b7385">Want every lead in ${esc(t.city)} to come only to you? <a href="${SITE}/territories/">Become the exclusive ${esc(t.city)} partner</a> for $${price}/month, billed yearly.</p>` : "") +
+            `<hr style="border:0;border-top:1px solid #e3e9f0;margin:22px 0 12px"><p style="font-size:12px;color:#8a93a6">You're getting this because ${esc(c.company)} is listed on fixaflood.com for ${esc(t.city)}, ${esc(t.state)}. <a href="${unsub}" style="color:#8a93a6">Unsubscribe</a> and we won't email you about leads again.<br>FixAFlood, ${esc(ADDRESS)}</p>`),
+          PARTNERS, { "List-Unsubscribe": `<${unsub}>` });
+        await sb.from("water_contacts").update({ last_teaser_at: new Date().toISOString(), teasers_sent: (c.teasers_sent || 0) + 1, recruit_step: Math.max(1, c.recruit_step || 0), recruit_last_at: new Date().toISOString(), recruit_next_at: new Date(Date.now() + 3 * 864e5).toISOString() }).ilike("email", em);
+        await sb.from("recruit_touches").insert({ listing_id: c.listing_id, email: em, company: c.company, step: 1, kind: "water teaser", subject: subj });
+        teased.push(c.company + " (" + em + ")");
+      }
+    }
+  }
+  const label = offered ? "Offered to claimed companies" : teased.length ? "UNSOLD TERRITORY (teased " + teased.length + ")" : "UNSOLD TERRITORY";
   await sb.from("leads").update({ territory_id: t?.id || null, routed_to: label, routed_at: now }).eq("id", l.id);
   const links = await photoLinks(sb, l.id);
   await mail(LEADS, `FixAFlood lead: ${l.damage_type || "water damage"} | ${l.zip || ""} | ${offered ? "OFFERED to " + offered : "UNSOLD TERRITORY"}`,
     box(`<h2 style="margin:0 0 10px">Water damage lead: ${esc(place)}</h2>${waterTable(l, place)}${photoHtml(links)}` +
       (offered ? `<p>Offered to ${offered} verified compan${offered > 1 ? "ies" : "y"} in ${esc(t.city)}. If nobody accepts in ${ESCALATE_MIN} minutes you'll get an alert.</p>`
-        : `<p><b>Nobody owns or has claimed ${t ? esc(t.city) : "this area"} yet.</b> Call the customer, or one of the companies below.</p>` + (t ? await topWater(t.slug) : ""))), l.email || undefined);
+        : `<p><b>Nobody owns or has claimed ${t ? esc(t.city) : "this area"} yet.</b> Call the customer, or one of the companies below.</p>` + (t ? await topWater(t.slug) : "") + (teased.length ? "<p><b>Claim-or-buy email sent to:</b> " + teased.map(esc).join(", ") + "</p>" : ""))), l.email || undefined);
   if (LEADS !== PARTNERS && !offered) await mail(PARTNERS, `Unsold water lead: ${place}`, box(`<p>A customer in ${esc(place)} needs help and nobody owns or has claimed it. Sales opportunity.</p>` + (t ? await topWater(t.slug) : "")));
   return label + (offered ? ` (${offered})` : "");
 }
 
 // ===== Recruiter agent =====
-// Runs weekday mornings (pg_cron, Script 54). Follows up with listed mold companies that got a teaser (or an intro) and
+// Runs weekday mornings (pg_cron, Script 54). Covers mold_contacts and water_contacts (Script 56). Follows up with listed companies that got a teaser (or an intro) and
 // haven't claimed: a follow-up 3 days later and a last note 6 days after that, then it stops. Each note is written by
 // Claude around the company's city and how many requests came from there. Stops for anyone who claims or unsubscribes.
 // RECRUIT_DAILY_MAX (default 40) caps emails per day. RECRUIT_INTRO = "on" also sends a first intro email to listed
@@ -543,15 +626,18 @@ const RECRUIT_MAX = Number(Deno.env.get("RECRUIT_DAILY_MAX") || "40");
 const RECRUIT_INTRO = (Deno.env.get("RECRUIT_INTRO") || "").toLowerCase() === "on";
 
 async function writeNote(kind: string, x: any): Promise<{ subject: string; body: string }> {
+  const W = x.svc === "water";
+  const ask = W ? "water damage help" : "mold inspections", reqs = W ? "water damage leads" : "mold inspection requests";
+  const dir = W ? "Water Damage Directory" : "Mold Inspector Directory", who = W ? "customer" : "homeowner";
   const fallback = {
-    intro: { subject: `Homeowners in ${x.city} are asking for mold inspections`, body: `Hi ${x.company} team,\n\nHomeowners in ${x.city} use FixAFlood to request mold inspections, and ${x.company} is already listed in our Mold Inspector Directory for ${x.city}. The listing just isn't claimed yet.\n\nClaiming it is free. Once it's verified, new requests in ${x.city} are offered to you, and the first company to accept gets the homeowner's name and phone number.\n\nIf you'd rather get every request in ${x.city} yourself, you can own the city for $99 a month.` },
-    followup: { subject: `Following up: mold inspection requests in ${x.city}`, body: `Hi ${x.company} team,\n\nQuick follow-up on the ${x.city} mold inspection request we sent you${x.requests > 1 ? " (" + x.requests + " requests from " + x.city + " so far)" : ""}. Your listing on FixAFlood still isn't claimed, so we can't send requests your way yet.\n\nClaiming takes about two minutes and is free. Verified companies get the next requests offered to them first.` },
-    final: { subject: `Last note about your ${x.city} listing`, body: `Hi ${x.company} team,\n\nThis is my last note about your FixAFlood listing in ${x.city}. If inspection requests from ${x.city} homeowners would be useful, claim the free listing below and we'll start offering them to you. If not, no problem, we won't email you about it again.` },
+    intro: { subject: `${W ? "Property owners" : "Homeowners"} in ${x.city} are asking for ${ask}`, body: `Hi ${x.company} team,\n\n${W ? "Property owners" : "Homeowners"} in ${x.city} use FixAFlood to ask for ${ask}, and ${x.company} is already listed in our ${dir} for ${x.city}. The listing just isn't claimed yet.\n\nClaiming it is free. Once it's verified, new ${reqs} in ${x.city} are offered to you, and the first company to accept gets the ${who}'s name and phone number.\n\nIf you'd rather get every one in ${x.city} yourself, you can own the city for $${x.price} a month.` },
+    followup: { subject: `Following up: ${reqs} in ${x.city}`, body: `Hi ${x.company} team,\n\nQuick follow-up on the ${x.city} ${W ? "water damage lead" : "mold inspection request"} we sent you${x.requests > 1 ? " (" + x.requests + " from " + x.city + " so far)" : ""}. Your listing on FixAFlood still isn't claimed, so we can't send them your way yet.\n\nClaiming takes about two minutes and is free. Verified companies get the next ones offered to them first.` },
+    final: { subject: `Last note about your ${x.city} listing`, body: `Hi ${x.company} team,\n\nThis is my last note about your FixAFlood listing in ${x.city}. If ${reqs} from ${x.city} would be useful, claim the free listing below and we'll start offering them to you. If not, no problem, we won't email you about it again.` },
   }[kind]!;
   if (!ANTHROPIC) return fallback;
   try {
     const goal = kind === "intro" ? "a first, friendly introduction" : kind === "followup" ? "a short follow-up to the request email we sent a few days ago" : "a polite last note, saying we won't follow up again";
-    const prompt = `Write ${goal} from FixAFlood to a mold inspection company, to get them to claim their free listing in the FixAFlood Mold Inspector Directory.\n\nFacts you may use (use only these, invent nothing):\n- Company: ${x.company}\n- City: ${x.city}, ${x.state}\n- Their listing rank on the ${x.city} page: #${x.rank}\n- Mold inspection requests from ${x.city} homeowners in the last 60 days: ${x.requests}\n- Claiming is free. Verified companies get new requests in their city offered to them; the first to accept gets the homeowner's name and phone.\n- Optional upgrade: own the city for $99/month and get every request there.\n${x.exclusive ? "- Nobody owns " + x.city + " yet." : "- Someone already owns " + x.city + ", so do NOT mention owning the city."}\n\nRules: 60 to 110 words, plain and direct like a real person, no hype, no exclamation marks, no fake urgency, no "Re:" in the subject, don't claim we've talked before. Start the body with "Hi ${x.company} team,". Don't add a signature, link or unsubscribe line (they are added after). Reply with JSON only: {"subject": "...", "body": "..."}`;
+    const prompt = `Write ${goal} from FixAFlood to a ${W ? "water damage restoration company" : "mold inspection company"}, to get them to claim their free listing in the FixAFlood ${dir}.\n\nFacts you may use (use only these, invent nothing):\n- Company: ${x.company}\n- City: ${x.city}, ${x.state}\n- Their listing rank on the ${x.city} page: #${x.rank}\n- ${W ? "Water damage leads from " + x.city + " property owners" : "Mold inspection requests from " + x.city + " homeowners"} in the last 60 days: ${x.requests}\n- Claiming is free. Verified companies get new ${reqs} in their city offered to them; the first to accept gets the ${who}'s name and phone${W ? " and photos" : ""}.\n- Optional upgrade: own the city for $${x.price}/month and get every one there.\n${x.exclusive ? "- Nobody owns " + x.city + " yet." : "- Someone already owns " + x.city + ", so do NOT mention owning the city."}\n\nRules: 60 to 110 words, plain and direct like a real person, no hype, no exclamation marks, no fake urgency, no "Re:" in the subject, don't claim we've talked before. Start the body with "Hi ${x.company} team,". Don't add a signature, link or unsubscribe line (they are added after). Reply with JSON only: {"subject": "...", "body": "..."}`;
     const r = await fetch("https://api.anthropic.com/v1/messages", {
       method: "POST", headers: { "x-api-key": ANTHROPIC, "anthropic-version": "2023-06-01", "content-type": "application/json" },
       body: JSON.stringify({ model: AI_MODEL, max_tokens: 500, messages: [{ role: "user", content: prompt }] }),
@@ -570,51 +656,59 @@ async function recruit(sb: any) {
   const now = new Date().toISOString();
   const { data: claims } = await sb.from("form_submissions").select("listing_id,email").eq("kind", "directory_claim");
   const claimedL = new Set((claims || []).map((r: any) => r.listing_id).filter(Boolean)), claimedE = new Set((claims || []).map((r: any) => String(r.email || "").toLowerCase()).filter(Boolean));
-  // due follow-ups first, then (optionally) intros, lowest rank first
-  const { data: due } = await sb.from("mold_contacts").select("*").not("email", "is", null).is("unsubscribed_at", null).in("recruit_step", [1, 2]).lte("recruit_next_at", now).order("rank").limit(400);
-  let pool: any[] = due || [];
-  if (RECRUIT_INTRO) {
-    const { data: fresh } = await sb.from("mold_contacts").select("*").not("email", "is", null).is("unsubscribed_at", null).eq("recruit_step", 0).order("rank").limit(400);
-    pool = pool.concat(fresh || []);
-  }
   const seen = new Set<string>(), sent: string[] = [];
   const cache: Record<string, any> = {};
-  for (const c of pool) {
-    if (sent.length >= RECRUIT_MAX) break;
-    const em = String(c.email).toLowerCase();
-    if (seen.has(em) || !okEmail(em)) continue;
-    seen.add(em);
-    // stop for anyone who claimed (any listing) or unsubscribed under any listing
-    if (claimedL.has(c.listing_id) || claimedE.has(em)) { await sb.from("mold_contacts").update({ recruit_step: 9, recruit_next_at: null }).ilike("email", em); continue; }
-    const { data: same } = await sb.from("mold_contacts").select("unsubscribed_at,listing_id").ilike("email", em);
-    if ((same || []).some((r: any) => r.unsubscribed_at || claimedL.has(r.listing_id))) { await sb.from("mold_contacts").update({ recruit_step: 9, recruit_next_at: null }).ilike("email", em); continue; }
-    if (!cache[c.territory_slug]) {
-      const { data: t } = await sb.from("territories").select("id,city,state,status,pending_until").eq("slug", c.territory_slug).maybeSingle();
-      const { count } = t ? await sb.from("leads").select("id", { count: "exact", head: true }).eq("territory_id", t.id).eq("service", "mold").gte("received_at", new Date(Date.now() - 60 * 864e5).toISOString()) : { count: 0 };
-      cache[c.territory_slug] = { t, requests: count || 0 };
+  // mold first (older list), then water damage companies; one shared daily cap
+  for (const tbl of ["mold_contacts", "water_contacts"]) {
+    const W = tbl === "water_contacts";
+    // due follow-ups first, then (optionally) intros, lowest rank first
+    const { data: due } = await sb.from(tbl).select("*").not("email", "is", null).is("unsubscribed_at", null).in("recruit_step", [1, 2]).lte("recruit_next_at", now).order("rank").limit(400);
+    let pool: any[] = due || [];
+    if (RECRUIT_INTRO) {
+      const { data: fresh } = await sb.from(tbl).select("*").not("email", "is", null).is("unsubscribed_at", null).eq("recruit_step", 0).order("rank").limit(400);
+      pool = pool.concat(fresh || []);
     }
-    const { t, requests } = cache[c.territory_slug];
-    if (!t) continue;
-    const step = c.recruit_step || 0, kind = step === 0 ? "intro" : step === 1 ? "followup" : "final";
-    const note = await writeNote(kind, { company: c.company, city: t.city, state: t.state, rank: c.rank, requests, exclusive: isOpen(t) });
-    const unsub = `${SITE}/mold-inspectors/unsubscribe/?k=${c.token}`;
-    const html = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.55;color:#14213d;max-width:560px">` +
-      esc(note.body).split(/\n{2,}/).map((para) => `<p>${para.replace(/\n/g, "<br>")}</p>`).join("") +
-      `<p><a href="${SITE}/mold-inspectors/claim/?l=${encodeURIComponent(c.listing_id)}">Claim your free ${esc(t.city)} listing</a></p><p>FixAFlood Partners<br><a href="mailto:${PARTNERS}">${PARTNERS}</a></p>` +
-      `<p style="font-size:12px;color:#8a93a6;margin-top:26px">You're getting this because ${esc(c.company)} is listed on fixaflood.com for ${esc(t.city)}, ${esc(t.state)}. <a href="${unsub}" style="color:#8a93a6">Unsubscribe</a><br>FixAFlood, ${esc(ADDRESS)}</p></div>`;
-    await mail(em, note.subject, html, PARTNERS, { "List-Unsubscribe": `<${unsub}>` });
-    const next = step === 0 ? 3 : step === 1 ? 6 : 0;
-    await sb.from("mold_contacts").update({ recruit_step: step + 1, recruit_last_at: new Date().toISOString(), recruit_next_at: next ? new Date(Date.now() + next * 864e5).toISOString() : null }).ilike("email", em);
-    await sb.from("recruit_touches").insert({ listing_id: c.listing_id, email: em, company: c.company, step: step + 1, kind, subject: note.subject });
-    sent.push(`${c.company} (${t.city}) - ${kind}`);
+    for (const c of pool) {
+      if (sent.length >= RECRUIT_MAX) break;
+      const em = String(c.email).toLowerCase();
+      if (seen.has(em) || !okEmail(em)) continue;
+      seen.add(em);
+      // stop for anyone who claimed (any listing) or unsubscribed under any listing, in either list
+      const { data: sameM } = await sb.from("mold_contacts").select("unsubscribed_at,listing_id").ilike("email", em);
+      const { data: sameW } = await sb.from("water_contacts").select("unsubscribed_at,listing_id").ilike("email", em);
+      const same = (sameM || []).concat(sameW || []);
+      if (claimedL.has(c.listing_id) || claimedE.has(em) || same.some((r: any) => r.unsubscribed_at || claimedL.has(r.listing_id))) {
+        await sb.from(tbl).update({ recruit_step: 9, recruit_next_at: null }).ilike("email", em); continue;
+      }
+      if (!cache[c.territory_slug]) {
+        const { data: t } = await sb.from("territories").select("id,city,state,status,pending_until,price_monthly").eq("slug", c.territory_slug).maybeSingle();
+        const { count } = t ? await sb.from("leads").select("id", { count: "exact", head: true }).eq("territory_id", t.id).eq("service", W ? "water" : "mold").gte("received_at", new Date(Date.now() - 60 * 864e5).toISOString()) : { count: 0 };
+        cache[c.territory_slug] = { t, requests: count || 0 };
+      }
+      const { t, requests } = cache[c.territory_slug];
+      if (!t) continue;
+      const step = c.recruit_step || 0, kind = step === 0 ? "intro" : step === 1 ? "followup" : "final";
+      const note = await writeNote(kind, { svc: W ? "water" : "mold", company: c.company, city: t.city, state: t.state, rank: c.rank, requests, exclusive: isOpen(t), price: Number(t.price_monthly) || (W ? 199 : 99) });
+      const unsub = `${SITE}/mold-inspectors/unsubscribe/?k=${c.token}`;
+      const claimUrl = `${SITE}/${W ? "directory" : "mold-inspectors"}/claim/?l=${encodeURIComponent(c.listing_id)}`;
+      const html = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.55;color:#14213d;max-width:560px">` +
+        esc(note.body).split(/\n{2,}/).map((para) => `<p>${para.replace(/\n/g, "<br>")}</p>`).join("") +
+        `<p><a href="${claimUrl}">Claim your free ${esc(t.city)} listing</a></p><p>FixAFlood Partners<br><a href="mailto:${PARTNERS}">${PARTNERS}</a></p>` +
+        `<p style="font-size:12px;color:#8a93a6;margin-top:26px">You're getting this because ${esc(c.company)} is listed on fixaflood.com for ${esc(t.city)}, ${esc(t.state)}. <a href="${unsub}" style="color:#8a93a6">Unsubscribe</a><br>FixAFlood, ${esc(ADDRESS)}</p></div>`;
+      await mail(em, note.subject, html, PARTNERS, { "List-Unsubscribe": `<${unsub}>` });
+      const next = step === 0 ? 3 : step === 1 ? 6 : 0;
+      await sb.from(tbl).update({ recruit_step: step + 1, recruit_last_at: new Date().toISOString(), recruit_next_at: next ? new Date(Date.now() + next * 864e5).toISOString() : null }).ilike("email", em);
+      await sb.from("recruit_touches").insert({ listing_id: c.listing_id, email: em, company: c.company, step: step + 1, kind: (W ? "water " : "") + kind, subject: note.subject });
+      sent.push(`${c.company} (${t.city}) - ${W ? "water " : "mold "}${kind}`);
+    }
   }
   // digest: what went out, and who claimed this week
-  const { data: newClaims } = await sb.from("form_submissions").select("company,city,state,status").eq("kind", "directory_claim").like("territory_slug", "mold-%").gte("received_at", new Date(Date.now() - 7 * 864e5).toISOString());
+  const { data: newClaims } = await sb.from("form_submissions").select("company,city,state,status,territory_slug").eq("kind", "directory_claim").gte("received_at", new Date(Date.now() - 7 * 864e5).toISOString());
   if (sent.length || (newClaims || []).length)
-    await mail(PARTNERS, `Recruiter: ${sent.length} email${sent.length === 1 ? "" : "s"} today, ${(newClaims || []).length} mold claim${(newClaims || []).length === 1 ? "" : "s"} this week`,
+    await mail(PARTNERS, `Recruiter: ${sent.length} email${sent.length === 1 ? "" : "s"} today, ${(newClaims || []).length} claim${(newClaims || []).length === 1 ? "" : "s"} this week`,
       box(`<h2 style="margin:0 0 10px">Recruiter report</h2>` + (sent.length ? `<p><b>Sent today:</b></p><ul>${sent.map((x) => "<li>" + esc(x) + "</li>").join("")}</ul>` : "<p>No follow-ups were due today.</p>") +
-        ((newClaims || []).length ? `<p><b>Mold claims in the last 7 days:</b></p><ul>${(newClaims || []).map((x: any) => `<li>${esc(x.company)} (${esc(x.city || "")}${x.state ? ", " + esc(x.state) : ""}) - ${esc(x.status)}</li>`).join("")}</ul>` : "") +
-        `<p style="font-size:12px;color:#6b7385">Daily cap ${RECRUIT_MAX}. Intro emails to companies that never got a request are ${RECRUIT_INTRO ? "ON" : "OFF (set RECRUIT_INTRO to on to start them)"}.</p>`));
+        ((newClaims || []).length ? `<p><b>Claims in the last 7 days:</b></p><ul>${(newClaims || []).map((x: any) => `<li>${esc(x.company)} (${esc(x.city || "")}${x.state ? ", " + esc(x.state) : ""}) - ${String(x.territory_slug || "").startsWith("mold-") ? "mold" : "water"} - ${esc(x.status)}</li>`).join("")}</ul>` : "") +
+        `<p style="font-size:12px;color:#6b7385">Daily cap ${RECRUIT_MAX}, shared by mold and water. Intro emails to companies that never got a request are ${RECRUIT_INTRO ? "ON" : "OFF (set RECRUIT_INTRO to on to start them)"}.</p>`));
   return { ok: true, sent: sent.length };
 }
 
@@ -630,6 +724,7 @@ Deno.serve(async (req) => {
       const evt = JSON.parse(raw);
       const o = evt.data?.object;
       if (evt.type === "checkout.session.completed" && o?.id && o.metadata?.territory) await confirm(o.id);
+      if (evt.type === "checkout.session.completed" && o?.id && o.metadata?.portal_plan) await portalConfirm(o.id);
       if (evt.type === "customer.subscription.deleted" && o?.id) await subscriptionEnded(o.id);
       return out({ received: true });
     }
@@ -841,12 +936,101 @@ Deno.serve(async (req) => {
       return out({ ok: true, won: true, lead: { name: (l.first_name + " " + (l.last_name || "")).trim(), phone: l.phone, email: l.email, zip: l.zip, address: l.address, description: place } });
     }
 
+    if (b.action === "plan_checkout") {
+      if (clip(b.company_website)) return out({ ok: true });   // honeypot
+      const plan = clip(b.plan, 20), P = PLANS[plan];
+      if (!P) return out({ error: "Please pick a plan." }, 400);
+      const company = clip(b.company, 200), name = clip(b.name, 120), email = clip(b.email, 200).toLowerCase(), phone = clip(b.phone, 40);
+      if (!company || !name || !okEmail(email)) return out({ error: "Please fill in your company, name and a valid email." }, 400);
+      const users = Math.max(P.inc, Math.min(200, Math.round(Number(b.users) || P.inc))), billing = b.billing === "yearly" ? "yearly" : "monthly";
+      const code = "PLAN-" + Date.now().toString(36).toUpperCase();
+      await sb.from("form_submissions").insert({ code, kind: "portal_signup", status: "Awaiting payment", company, name, email, phone, website: clip(b.website, 300),
+        city: clip(b.city, 80), state: clip(b.st, 4).toUpperCase(), data: { plan, users: String(users), billing, page: clip(b.page_url, 500) } });
+      const yr = billing === "yearly", extra = users - P.inc;
+      const form: Record<string, string> = {
+        "mode": "subscription", "customer_email": email,
+        "line_items[0][quantity]": "1", "line_items[0][price_data][currency]": "usd",
+        "line_items[0][price_data][unit_amount]": String((yr ? P.m * 10 : P.m) * 100),
+        "line_items[0][price_data][recurring][interval]": yr ? "year" : "month",
+        "line_items[0][price_data][product_data][name]": "FixAFlood Pro Portal " + P.name,
+        "line_items[0][price_data][product_data][description]": P.inc + " users included" + (yr ? ", billed yearly (2 months free)" : ", billed monthly"),
+        "metadata[portal_plan]": plan, "metadata[users]": String(users), "metadata[billing]": billing, "metadata[signup]": code,
+        "subscription_data[metadata][portal_plan]": plan, "subscription_data[metadata][signup]": code,
+        "allow_promotion_codes": "true", "billing_address_collection": "required",
+        "success_url": SITE + "/pricing/welcome/?session_id={CHECKOUT_SESSION_ID}", "cancel_url": SITE + "/pricing/?canceled=" + plan,
+      };
+      if (extra > 0) Object.assign(form, {
+        "line_items[1][quantity]": String(extra), "line_items[1][price_data][currency]": "usd",
+        "line_items[1][price_data][unit_amount]": String((yr ? P.extra * 10 : P.extra) * 100),
+        "line_items[1][price_data][recurring][interval]": yr ? "year" : "month",
+        "line_items[1][price_data][product_data][name]": "Extra Pro Portal user",
+      });
+      const ss = await stripe("POST", "checkout/sessions", form);
+      return out({ url: ss.url });
+    }
+
+    if (b.action === "plan_confirm") return out(await portalConfirm(clip(b.session_id, 200)));
+
+    if (b.action === "message") {
+      // Near-me "Email" button: a homeowner writes to a listed company. The address is never shown on the site;
+      // we relay the message (reply-to = homeowner) and log it as a lead. Partners get it straight; unclaimed listings get a claim nudge.
+      if (clip(b.company_website)) return out({ ok: true });   // honeypot
+      const name = clip(b.name, 120), email = clip(b.email, 200), phone = clip(b.phone, 40), text = clip(b.message, 3000), zip = clip(b.zip, 10).replace(/[^0-9]/g, "").slice(0, 5);
+      const lid = clip(b.l, 160), tslug = clip(b.t, 80);
+      if (!name || !text) return out({ error: "Please add your name and a message." }, 400);
+      if (phone.replace(/\D/g, "").length < 10) return out({ error: "Please add your phone number so they can reach you." }, 400);
+      if (email && !okEmail(email)) return out({ error: "Please check your email address." }, 400);
+      const mold = lid.startsWith("mold-") || tslug.startsWith("mold-");
+      let to = "", company = "", token = "", claimable = false, unsub = false;
+      if (lid === "allied") { to = HOUSE_WATER[0].email; company = "Allied Restoration Company"; }
+      if (!to && tslug) {
+        const { data: t } = await sb.from("territories").select("status,company_name,contact_email").eq("slug", tslug).maybeSingle();
+        if (t && (t.status === "sold" || t.status === "house") && t.contact_email) { to = t.contact_email; company = t.company_name || ""; }
+      }
+      if (!to && lid) {
+        const { data: c } = await sb.from(mold ? "mold_contacts" : "water_contacts").select("company,email,token,unsubscribed_at").eq("listing_id", lid).maybeSingle();
+        if (c) { company = c.company; token = c.token; claimable = true; if (c.unsubscribed_at) unsub = true; else if (c.email) to = c.email; }
+      }
+      if (!company) return out({ error: "We couldn't find that company. Please call them instead." }, 400);
+      const ip = (req.headers.get("x-forwarded-for") || "").split(",")[0].trim().slice(0, 60) || null;
+      const code = (mold ? "MOLD-" : "FAF-") + Date.now().toString(36).toUpperCase();
+      const parts = name.split(/\s+/);
+      const { data: lead } = await sb.from("leads").insert({
+        lead_code: code, service: mold ? "mold" : "water", source: "near-me-email", damage_type: mold ? "Mold inspection" : "Water damage",
+        routed_to: to ? "Emailed " + company : "Partners (no email on file)", first_name: parts[0] || name, last_name: parts.slice(1).join(" ") || null,
+        phone: phone || null, email: email || null, zip: zip || null, description: "Message to " + company + ": " + text, page: clip(b.page, 500) || null, client_ip: ip,
+        consent: "Wrote to " + company + " through the FixAFlood near-me search",
+      }).select("*").single();
+      const sc = await screen(sb, { first: parts[0] || name, last: parts.slice(1).join(" "), phone, email, zip, what: text, kind: mold ? "Mold" : "Water damage", place: "ZIP " + zip, ip, ms: Number(b.ms) || 0, leadId: lead?.id, allowRepeat: true });
+      if (lead) await sb.from("leads").update({ screen_verdict: sc.verdict, screen_reason: sc.reason, screen_score: sc.score, screened_by: sc.by }).eq("id", lead.id);
+      const details = table({ Name: name, Phone: phone, Email: email, ZIP: zip }) + `<p style="white-space:pre-wrap;background:#f4f6f9;padding:12px;border-radius:8px">${esc(text)}</p>`;
+      if (sc.verdict === "hold" || !to) {
+        await mail(PARTNERS, (sc.verdict === "hold" ? "HELD near-me message for " : "Near-me message (no email on file) for ") + company,
+          box(`<h2 style="margin:0 0 10px">Message for ${esc(company)}</h2>` + (sc.verdict === "hold" ? `<p><b>Held:</b> ${esc(sc.reason)}</p>` : `<p>${unsub ? "They unsubscribed from FixAFlood emails." : "We have no email for them."} Call them or the homeowner.</p>`) + details), email && okEmail(email) ? email : undefined);
+        return out({ ok: true, id: code });
+      }
+      const claimUrl = `${SITE}/${mold ? "mold-inspectors" : "directory"}/claim/?l=${encodeURIComponent(lid)}`;
+      const foot = claimable
+        ? `<p style="font-size:13px;color:#6b7385;margin-top:22px">This homeowner found your company in the FixAFlood ${mold ? "Mold Inspector" : "Water Damage"} Directory. <a href="${claimUrl}">Claim your free listing</a> to add your logo, get a Verified badge and be offered more requests nearby.</p>` +
+          (token ? `<p style="font-size:12px;color:#8a93a5">Don't want messages from FixAFlood? <a href="${SITE}/mold-inspectors/unsubscribe/?k=${token}">Unsubscribe</a>. ${esc(Deno.env.get("BUSINESS_ADDRESS") || "")}</p>` : "")
+        : "";
+      await mail(to, "New message from a homeowner" + (zip ? " in ZIP " + zip : "") + " via FixAFlood",
+        box(`<h2 style="margin:0 0 10px">A homeowner wrote to ${esc(company)}</h2><p>Reply to this email to answer them directly.</p>` + details + foot),
+        email && okEmail(email) ? email : undefined, token ? { "List-Unsubscribe": `<${SITE}/mold-inspectors/unsubscribe/?k=${token}>` } : undefined);
+      await mail(PARTNERS, "Near-me message sent to " + company, box(`<h2 style="margin:0 0 10px">Near-me message sent to ${esc(company)}</h2><p>To: ${esc(to)}</p>` + details));
+      return out({ ok: true, id: code });
+    }
+
     if (b.action === "unsubscribe") {
       const token = clip(b.k, 100);
-      const { data: c } = await sb.from("mold_contacts").select("email,company").eq("token", token).maybeSingle();
+      let tbl = "mold_contacts";
+      let { data: c } = await sb.from("mold_contacts").select("email,company").eq("token", token).maybeSingle();
+      if (!c) { tbl = "water_contacts"; ({ data: c } = await sb.from("water_contacts").select("email,company").eq("token", token).maybeSingle()); }
       if (!c) return out({ error: "This link isn't valid." }, 404);
-      if (c.email) await sb.from("mold_contacts").update({ unsubscribed_at: new Date().toISOString() }).ilike("email", c.email).is("unsubscribed_at", null);
-      else await sb.from("mold_contacts").update({ unsubscribed_at: new Date().toISOString() }).eq("token", token);
+      for (const t of ["mold_contacts", "water_contacts"]) {
+        if (c.email) await sb.from(t).update({ unsubscribed_at: new Date().toISOString() }).ilike("email", c.email).is("unsubscribed_at", null);
+      }
+      if (!c.email) await sb.from(tbl).update({ unsubscribed_at: new Date().toISOString() }).eq("token", token);
       await mail(PARTNERS, "Mold teaser unsubscribe: " + c.company, box(table({ Company: c.company, Email: c.email })));
       return out({ ok: true, company: c.company });
     }

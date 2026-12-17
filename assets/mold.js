@@ -130,7 +130,7 @@
     var uk = new URLSearchParams(location.search).get("k");
     if (!uk) { u.textContent = "This link isn't valid."; }
     else {
-      u.innerHTML = 'Click below and we won\'t email you about mold inspection requests again.<br><button class="btn btn-call" id="munsubbtn" style="margin-top:14px">Unsubscribe</button>';
+      u.innerHTML = 'Click below and we won\'t email you about requests or leads again.<br><button class="btn btn-call" id="munsubbtn" style="margin-top:14px">Unsubscribe</button>';
       document.getElementById("munsubbtn").onclick = function () {
         this.disabled = true; this.textContent = "Unsubscribing...";
         call({ action: "unsubscribe", k: uk }).then(function (j) {
