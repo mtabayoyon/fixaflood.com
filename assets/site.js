@@ -283,3 +283,37 @@
     hideOthers();
   }).catch(function () {});
 })();
+
+// Share buttons on every company profile (.dprofile)
+(function () {
+  function run() {
+    var box = document.querySelector(".dprofile");
+    if (!box || box.querySelector(".faf-share")) return;
+    var url = location.origin + location.pathname, h = box.querySelector("h1"), name = h ? h.textContent.trim() : document.title;
+    var text = name + " on FixAFlood", u = encodeURIComponent(url), t = encodeURIComponent(text);
+    var links = [
+      ["Facebook", "https://www.facebook.com/sharer/sharer.php?u=" + u],
+      ["X", "https://twitter.com/intent/tweet?url=" + u + "&text=" + t],
+      ["LinkedIn", "https://www.linkedin.com/sharing/share-offsite/?url=" + u],
+      ["Email", "mailto:?subject=" + t + "&body=" + encodeURIComponent(text + ": " + url)]
+    ];
+    var d = document.createElement("div"); d.className = "faf-share";
+    var html = '<span class="faf-share-l">Share:</span>';
+    if (navigator.share) html += '<button type="button" data-native>Share</button>';
+    links.forEach(function (l) { html += '<a href="' + l[1] + '"' + (l[0] === "Email" ? "" : ' target="_blank" rel="noopener"') + ">" + l[0] + "</a>"; });
+    html += '<button type="button" data-copy>Copy link</button>';
+    d.innerHTML = html; box.appendChild(d);
+    var n = d.querySelector("[data-native]");
+    if (n) n.addEventListener("click", function () { navigator.share({ title: text, url: url }).catch(function () {}); });
+    var c = d.querySelector("[data-copy]");
+    c.addEventListener("click", function () {
+      var done = function () { c.textContent = "Copied"; setTimeout(function () { c.textContent = "Copy link"; }, 2000); };
+      if (navigator.clipboard) navigator.clipboard.writeText(url).then(done, function () { prompt("Copy this link:", url); });
+      else prompt("Copy this link:", url);
+    });
+    var st = document.createElement("style");
+    st.textContent = ".faf-share{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:14px}.faf-share-l{font-weight:700;color:#5b6676;font-size:.9rem}.faf-share a,.faf-share button{font:inherit;font-size:.88rem;font-weight:600;padding:6px 12px;border-radius:999px;border:1px solid #d6dde7;background:#fff;color:#0b2545;text-decoration:none;cursor:pointer}.faf-share a:hover,.faf-share button:hover{border-color:#0b2545}";
+    document.head.appendChild(st);
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", run); else run();
+})();
