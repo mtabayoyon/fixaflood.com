@@ -146,7 +146,7 @@
     var q = new URLSearchParams(location.search), rk = q.get("k"), ra = q.get("a") === "spam" ? "spam" : "release";
     if (!rk) { rv.textContent = "This link isn't valid."; }
     else {
-      rv.innerHTML = (ra === "spam" ? "Drop this request as spam? Nobody will be contacted." : "Send this request out to the inspectors now?") +
+      rv.innerHTML = (ra === "spam" ? "Drop this request as spam? Nobody will be contacted." : "Send this request out now?") +
         '<br><button class="btn btn-call" id="mrvbtn" style="margin-top:14px">' + (ra === "spam" ? "Yes, drop it" : "Yes, send it out") + "</button>";
       document.getElementById("mrvbtn").onclick = function () {
         this.disabled = true; this.textContent = "Working...";

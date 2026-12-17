@@ -154,10 +154,12 @@ async function run(contact){
   wait.remove(); show(res);
 }
 
-// Every lead is also posted to the Google Sheet lead catcher (backup log + email routing)
+// Every lead goes to the FixAFlood directory function (Supabase): saved, screened, photos stored, routed to the right company
+const T0=Date.now();
 function sendLead(p){
-  if(!CFG.LEAD_URL) return;
-  try{ fetch(CFG.LEAD_URL,{method:"POST",mode:"no-cors",keepalive:false,headers:{"content-type":"text/plain;charset=utf-8"},body:JSON.stringify(p)}).catch(()=>{}); }catch(e){}
+  if(!CFG.SUPABASE_URL) return;
+  const url=CFG.SUPABASE_URL.replace(/\/$/,"")+"/functions/v1/directory";
+  try{ fetch(url,{method:"POST",headers:{"content-type":"application/json",apikey:CFG.SUPABASE_KEY||""},body:JSON.stringify(Object.assign({action:"water_lead",ms:Date.now()-T0},p))}).catch(()=>{}); }catch(e){}
 }
 
 // Demo mode: routing from data files + rule-based assessment

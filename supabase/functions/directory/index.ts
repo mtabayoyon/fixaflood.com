@@ -11,6 +11,10 @@
 //   When an unsold city has no verified claim, the top 3 listed companies with an email (mold_contacts) get a teaser
 //   with no homeowner details, inviting them to claim their free listing. At most one teaser per company every 3 days.
 // action "unsubscribe": a listed company stops teaser emails from its email link (token).
+// action "water_lead": water damage leads from the website assistant (replaces the Apps Script lead catcher). Photos go to
+//   the job-photos bucket; screened like mold; routed to the ZIP owner, the nearest owned city within 60 km, or offered to
+//   verified claimed companies in the nearest city (accept page /directory/accept/), else leads@ and partners@ are told to call.
+//   Secrets: LEADS_EMAIL (optional, default leads@fixaflood.com).
 // Screener agent: every mold request is checked (rules, then Claude) before routing; suspicious ones are held and
 //   partners@ gets "Send it out" / "Spam" buttons (action "review").
 // Dispatch agent (action "sweep", every 5 minutes from pg_cron): offered requests nobody accepted in DISPATCH_MINUTES
@@ -110,6 +114,11 @@ const ANTHROPIC = Deno.env.get("ANTHROPIC_API_KEY") || "";
 const AI_MODEL = Deno.env.get("ANTHROPIC_MODEL") || "claude-haiku-5-5";
 const TW_SID = Deno.env.get("TWILIO_ACCOUNT_SID") || "", TW_TOKEN = Deno.env.get("TWILIO_AUTH_TOKEN") || "", TW_FROM = Deno.env.get("TWILIO_FROM") || "";
 const ESCALATE_MIN = Number(Deno.env.get("DISPATCH_MINUTES") || "15");
+const LEADS = Deno.env.get("LEADS_EMAIL") || "leads@fixaflood.com";
+// House accounts by ZIP prefix (same as the old Apps Script list); territories with ZIP3s set in the admin dashboard come first.
+const HOUSE_WATER = [{ name: "SF Bay Area (Allied Restoration Company)", email: "dispatch@teamallied.co", company: "allied-restoration-company",
+  zip3: ["940", "941", "943", "944", "945", "946", "947", "948", "949", "950", "951", "954"] }];
+const NEAR_KM = 60;   // an owned city also gets leads from ZIP areas within this distance that have no owner of their own
 
 const leadTable = (l: any, place: string) => table({ Name: ((l.first_name || "") + " " + (l.last_name || "")).trim(), Phone: l.phone, Email: l.email, ZIP: l.zip, Address: l.address, "What they see": l.description, City: place, Request: l.lead_code });
 const digits = (p: string) => { const d = String(p || "").replace(/\D/g, ""); return d.length === 11 && d[0] === "1" ? d.slice(1) : d; };
@@ -246,26 +255,144 @@ async function topCompanies(slug: string, city: string) {
 // Also reminds partners@ about requests held for review for over an hour.
 async function sweep(sb: any) {
   const cutoff = new Date(Date.now() - ESCALATE_MIN * 6e4).toISOString();
-  const { data: ls } = await sb.from("leads").select("*").eq("service", "mold").is("escalated_at", null)
+  const { data: ls } = await sb.from("leads").select("*").is("escalated_at", null)
     .in("routed_to", ["Offered to claimed companies"]).lt("routed_at", cutoff).gte("routed_at", new Date(Date.now() - 3 * 864e5).toISOString()).limit(25);
   let escalated = 0;
   for (const l of ls || []) {
     const { data: won } = await sb.from("lead_offers").select("id").eq("lead_id", l.id).eq("outcome", "won").limit(1);
     if (won && won.length) continue;
-    const { data: t } = await sb.from("territories").select("slug,city,state").eq("id", l.territory_id).single();
-    const place = t.city + ", " + t.state;
+    const { data: t } = await sb.from("territories").select("slug,city,state").eq("id", l.territory_id).maybeSingle();
+    if (!t) continue;
+    const place = t.city + ", " + t.state, mold = l.service === "mold";
     await sb.from("leads").update({ escalated_at: new Date().toISOString() }).eq("id", l.id);
-    const texted = await sms(l.phone, `Hi ${l.first_name || "there"}, this is FixAFlood about your mold inspection request in ${t.city}. We're lining up an inspector now and someone will call you shortly. Reply STOP to opt out.`);
-    await mail(PARTNERS, `NOBODY ACCEPTED in ${ESCALATE_MIN} min: mold request ${place}`, box(`<h2 style="margin:0 0 10px">No company has taken this request yet</h2>` +
-      `<p>It went out ${ESCALATE_MIN}+ minutes ago and nobody accepted. Please call the homeowner${texted ? " (we texted them that an inspector is being lined up)" : ""}, or call a company below.</p>` + leadTable(l, place) + await topCompanies(t.slug, t.city)), l.email || undefined);
+    const texted = await sms(l.phone, mold ? `Hi ${l.first_name || "there"}, this is FixAFlood about your mold inspection request in ${t.city}. We're lining up an inspector now and someone will call you shortly. Reply STOP to opt out.`
+      : `Hi ${l.first_name || "there"}, this is FixAFlood about your water damage request. We're lining up a local restoration company now and someone will call you shortly. If water is still coming in, shut off the main valve. Reply STOP to opt out.`);
+    await mail(mold ? PARTNERS : LEADS, `NOBODY ACCEPTED in ${ESCALATE_MIN} min: ${mold ? "mold request" : "water lead"} ${place}`, box(`<h2 style="margin:0 0 10px">No company has taken this ${mold ? "request" : "lead"} yet</h2>` +
+      `<p>It went out ${ESCALATE_MIN}+ minutes ago and nobody accepted. Please call the customer${texted ? " (we texted them that help is being lined up)" : ""}, or call a company below.</p>` + (mold ? leadTable(l, place) + await topCompanies(t.slug, t.city) : waterTable(l, place) + await topWater(t.slug))), l.email || undefined);
     escalated++;
   }
   const { data: held } = await sb.from("leads").select("lead_code,received_at").eq("routed_to", "Held for review").is("escalated_at", null).lt("received_at", new Date(Date.now() - 36e5).toISOString()).limit(25);
   if (held && held.length) {
     await sb.from("leads").update({ escalated_at: new Date().toISOString() }).in("lead_code", held.map((h: any) => h.lead_code));
-    await mail(PARTNERS, `${held.length} mold request${held.length > 1 ? "s" : ""} still held for review`, box(`<p>These have waited over an hour. Open the "HELD for review" emails and click Send it out or Spam.</p><p>${held.map((h: any) => esc(h.lead_code)).join(", ")}</p>`));
+    await mail(PARTNERS, `${held.length} request${held.length > 1 ? "s" : ""} still held for review`, box(`<p>These have waited over an hour. Open the "HELD for review" emails and click Send it out or Spam.</p><p>${held.map((h: any) => esc(h.lead_code)).join(", ")}</p>`));
   }
   return { ok: true, escalated, held_reminders: held ? held.length : 0 };
+}
+
+// ===== Water damage (restoration) leads =====
+const svcName = (l: any) => l.service === "mold" ? "Mold inspection" : "Water damage";
+
+async function savePhotos(sb: any, leadId: string, companyId: string | null, list: unknown[]): Promise<string[]> {
+  const links: string[] = [];
+  let n = 0;
+  for (const p of (list || []).slice(0, 12)) {
+    const m = String((p as any)?.data || p || "").match(/^data:(image\/[a-z+]+);base64,(.+)$/);
+    if (!m) continue;
+    try {
+      const bytes = Uint8Array.from(atob(m[2]), (ch) => ch.charCodeAt(0));
+      if (bytes.length > 15e6) continue;
+      const path = `${companyId || "unassigned"}/${leadId}/lead-${++n}.${m[1] === "image/png" ? "png" : m[1] === "image/webp" ? "webp" : "jpg"}`;
+      const up = await sb.storage.from("job-photos").upload(path, bytes, { contentType: m[1], upsert: true });
+      if (up.error) { console.log("PHOTO UPLOAD FAILED: " + up.error.message); continue; }
+      await sb.from("job_photos").insert({ lead_id: leadId, company_id: companyId, path, caption: "Sent by the customer", uploaded_by: "customer" });
+      links.push(path);
+    } catch (e) { console.log("PHOTO FAILED: " + (e as Error).message); }
+  }
+  return links;
+}
+
+// Moves a lead's photos under the company that ends up with it, so they show in that company's job file
+async function movePhotos(sb: any, leadId: string, companyId: string) {
+  const { data: ph } = await sb.from("job_photos").select("id,path").eq("lead_id", leadId).like("path", "unassigned/%");
+  for (const r of ph || []) {
+    const to = r.path.replace(/^unassigned\//, companyId + "/");
+    const mv = await sb.storage.from("job-photos").move(r.path, to);
+    if (!mv.error) await sb.from("job_photos").update({ path: to, company_id: companyId }).eq("id", r.id);
+  }
+}
+
+async function photoLinks(sb: any, leadId: string): Promise<string[]> {
+  const { data: ph } = await sb.from("job_photos").select("path").eq("lead_id", leadId).limit(12);
+  if (!ph || !ph.length) return [];
+  const { data: sg } = await sb.storage.from("job-photos").createSignedUrls(ph.map((r: any) => r.path), 7 * 86400);
+  return (sg || []).map((x: any) => x.signedUrl).filter(Boolean);
+}
+const photoHtml = (links: string[]) => links.length ? "<p><b>Photos:</b> " + links.map((u, i) => `<a href="${esc(u)}">Photo ${i + 1}</a>`).join(" &middot; ") + " <span style=\"color:#6b7385;font-size:12px\">(links work for 7 days)</span></p>" : "";
+
+const waterTable = (l: any, place: string) => table({ Name: ((l.first_name || "") + " " + (l.last_name || "")).trim(), Phone: l.phone, Email: l.email, Address: l.address, ZIP: l.zip, "Damage": l.damage_type, "Answers": l.answers, "What happened": l.description, Area: place, Request: l.lead_code });
+
+async function topWater(slug: string) {
+  try {
+    const j = await (await fetch(SITE + "/data/listings.json")).json();
+    const rows = Object.entries(j).filter(([k]) => k.split("--")[0] === slug).slice(0, 3);
+    return rows.length ? "<p><b>Top listed companies to call:</b></p><ul>" + rows.map(([, x]: any) => `<li><a href="${SITE}${esc(x.u)}">${esc(x.n)}</a> (${esc(x.c)})</li>`).join("") + "</ul>" : "";
+  } catch { return ""; }
+}
+
+// Routing: house ZIPs / territories that own the ZIP -> that company; nearest owned city within NEAR_KM -> that company;
+// otherwise offered to verified claimed companies in the nearest city (first to accept wins); otherwise partners@ calls.
+async function routeWater(sb: any, l: any): Promise<string> {
+  const z3 = String(l.zip || "").slice(0, 3);
+  let owner: any = null, t: any = null, place = l.zip ? "ZIP " + l.zip : "unknown area";
+  const house = HOUSE_WATER.find((h) => h.zip3.includes(z3));
+  const { data: owned } = await sb.from("territories").select("*").in("status", ["sold", "house"]).not("zip3", "is", null).not("slug", "like", "mold-%");
+  const byZip = (owned || []).find((x: any) => String(x.zip3).split(/[^0-9]+/).includes(z3));
+  if (byZip) { t = byZip; owner = { company_id: byZip.exclusive_company_id, email: byZip.lead_email || byZip.contact_email, name: byZip.company_name }; }
+  else if (house) {
+    const { data: co } = await sb.from("companies").select("id,name").eq("slug", house.company).maybeSingle();
+    owner = { company_id: co?.id || null, email: house.email, name: house.name };
+  }
+  if (!t && z3) {
+    const { data: zm } = await sb.from("zip3_territory").select("territory_slug,km").eq("zip3", z3).maybeSingle();
+    if (zm) {
+      const { data: nt } = await sb.from("territories").select("*").eq("slug", zm.territory_slug).maybeSingle();
+      if (nt) {
+        t = nt;
+        if (!owner && zm.km <= NEAR_KM && (nt.status === "sold" || nt.status === "house") && (nt.exclusive_company_id || nt.lead_email))
+          owner = { company_id: nt.exclusive_company_id, email: nt.lead_email || nt.contact_email, name: nt.company_name };
+      }
+    }
+  }
+  if (t) place = t.city + ", " + t.state + (l.zip ? " (ZIP " + l.zip + ")" : "");
+  const now = new Date().toISOString();
+
+  if (owner) {
+    await sb.from("leads").update({ company_id: owner.company_id || null, territory_id: t?.id || l.territory_id || null, routed_to: owner.name || owner.email, routed_at: now }).eq("id", l.id);
+    if (owner.company_id) await movePhotos(sb, l.id, owner.company_id);
+    const links = await photoLinks(sb, l.id);
+    const html = box(`<h2 style="margin:0 0 10px">New water damage lead: ${esc(place)}</h2>${waterTable(l, place)}${photoHtml(links)}<p><b>Call this customer now. Speed wins the job.</b> It's also in your FixAFlood Pro Portal.</p>`);
+    if (owner.email && okEmail(owner.email)) await mail(owner.email, `FixAFlood lead: ${l.damage_type || "water damage"} | ${l.zip || ""}`, html, l.email || undefined);
+    await mail(LEADS, `FixAFlood lead (to ${owner.name || owner.email}): ${l.damage_type || "water damage"} | ${l.zip || ""}`, html, l.email || undefined);
+    return owner.name || owner.email;
+  }
+
+  // Nobody owns it: offer to verified claimed restoration companies in the nearest city
+  let offered = 0;
+  if (t) {
+    const { data: claims } = await sb.from("form_submissions").select("code,company,name,email,data").eq("kind", "directory_claim").eq("status", "Verified").eq("territory_slug", t.slug).limit(10);
+    const seen = new Set<string>();
+    const teaser = table({ Area: place, Damage: l.damage_type, "What happened": l.description });
+    for (const c of claims || []) {
+      if (c.data?.service === "mold" || !c.email || !okEmail(c.email) || seen.has(c.email.toLowerCase())) continue;
+      seen.add(c.email.toLowerCase());
+      const { data: o } = await sb.from("lead_offers").insert({ lead_id: l.id, territory_slug: t.slug, company: c.company, name: c.name, email: c.email, claim_code: c.code }).select("token").single();
+      if (!o) continue;
+      await mail(c.email, "Water damage lead in " + place + ": first to accept gets it",
+        box(`<h2 style="margin:0 0 10px">A customer near ${esc(t.city)} needs water damage help</h2>${teaser}<p>This lead is being offered to the verified restoration companies listed in ${esc(t.city)}. The first company to accept gets the customer's name, phone and photos.</p>` +
+          `<p style="margin:24px 0"><a href="${SITE}/directory/accept/?k=${o.token}" style="background:#d0021b;color:#fff;text-decoration:none;padding:12px 22px;border-radius:8px;font-weight:700;display:inline-block">Accept this lead</a></p>` +
+          `<p style="font-size:13px;color:#6b7385">Want every lead in ${esc(t.city)} to come only to you? <a href="${SITE}/territories/">Own the territory</a>.</p>`));
+      offered++;
+    }
+  }
+  const label = offered ? "Offered to claimed companies" : "UNSOLD TERRITORY";
+  await sb.from("leads").update({ territory_id: t?.id || null, routed_to: label, routed_at: now }).eq("id", l.id);
+  const links = await photoLinks(sb, l.id);
+  await mail(LEADS, `FixAFlood lead: ${l.damage_type || "water damage"} | ${l.zip || ""} | ${offered ? "OFFERED to " + offered : "UNSOLD TERRITORY"}`,
+    box(`<h2 style="margin:0 0 10px">Water damage lead: ${esc(place)}</h2>${waterTable(l, place)}${photoHtml(links)}` +
+      (offered ? `<p>Offered to ${offered} verified compan${offered > 1 ? "ies" : "y"} in ${esc(t.city)}. If nobody accepts in ${ESCALATE_MIN} minutes you'll get an alert.</p>`
+        : `<p><b>Nobody owns or has claimed ${t ? esc(t.city) : "this area"} yet.</b> Call the customer, or one of the companies below.</p>` + (t ? await topWater(t.slug) : ""))), l.email || undefined);
+  if (LEADS !== PARTNERS && !offered) await mail(PARTNERS, `Unsold water lead: ${place}`, box(`<p>A customer in ${esc(place)} needs help and nobody owns or has claimed it. Sales opportunity.</p>` + (t ? await topWater(t.slug) : "")));
+  return label + (offered ? ` (${offered})` : "");
 }
 
 Deno.serve(async (req) => {
@@ -375,6 +502,37 @@ Deno.serve(async (req) => {
       return out({ ok: true, id: code });
     }
 
+    if (b.action === "water_lead") {
+      // The website's water damage assistant (assets/app.js). Replaces the old Apps Script lead catcher.
+      if (clip(b.company_website)) return out({ ok: true });   // honeypot
+      const c = b.contact || {};
+      const first = clip(c.firstName, 80), last = clip(c.lastName, 80), phone = clip(c.phone, 40), email = clip(c.email, 200), zip = clip(b.zip, 10).replace(/[^0-9]/g, "").slice(0, 5);
+      if (phone.replace(/\D/g, "").length < 10) return out({ error: "Please add a phone number." }, 400);
+      const answers = Object.entries(b.answers || {}).map(([k, v]) => k + ": " + v).join("\n").slice(0, 3000);
+      const ip = (req.headers.get("x-forwarded-for") || "").split(",")[0].trim().slice(0, 60) || null;
+      const code = "FAF-" + Date.now().toString(36).toUpperCase();
+      const { data: lead, error } = await sb.from("leads").insert({
+        lead_code: code, service: "water", source: "website", damage_type: clip(b.damageType, 60) || null, routed_to: "Screening",
+        first_name: first || null, last_name: last || null, phone, email: email && okEmail(email) ? email : null, address: clip(c.address, 200) || null, zip: zip || null,
+        answers: answers || null, description: clip(b.description, 3000) || null, page: clip(b.page, 500) || null, client_ip: ip,
+        consent: c.consent ? "YES " + clip(c.consentAt, 40) : "NO",
+      }).select("*").single();
+      if (error) throw new Error(error.message);
+      await savePhotos(sb, lead.id, null, [].concat(b.photos || [], b.frames || []));
+      const sc = await screen(sb, { first, last, phone, email, zip, what: (b.damageType || "") + ". " + (b.description || "") + " " + answers, kind: "Water damage", place: "ZIP " + zip, ip, ms: Number(b.ms) || 0, leadId: lead.id });
+      await sb.from("leads").update({ screen_verdict: sc.verdict, screen_reason: sc.reason, screen_score: sc.score, screened_by: sc.by }).eq("id", lead.id);
+      if (sc.verdict === "hold") {
+        await sb.from("leads").update({ routed_to: "Held for review" }).eq("id", lead.id);
+        const rv = (a: string, label: string, bg: string) => `<a href="${SITE}/mold-inspectors/review/?k=${lead.review_token}&a=${a}" style="background:${bg};color:#fff;text-decoration:none;padding:11px 20px;border-radius:8px;font-weight:700;display:inline-block;margin-right:8px">${label}</a>`;
+        await mail(PARTNERS, "HELD for review: water lead ZIP " + zip, box(`<h2 style="margin:0 0 10px">Water damage lead held for review</h2>` +
+          `<p><b>Why:</b> ${esc(sc.reason)} (score ${sc.score}/100, checked by ${esc(sc.by)})</p>` + waterTable(lead, "ZIP " + zip) + photoHtml(await photoLinks(sb, lead.id)) +
+          `<p style="margin:22px 0">${rv("release", "Looks real: send it out", "#15803d")}${rv("spam", "Spam: drop it", "#b42318")}</p>`));
+        return out({ ok: true, leadId: code });
+      }
+      await routeWater(sb, lead);
+      return out({ ok: true, leadId: code });
+    }
+
     if (b.action === "review") {
       // A person decides on a held request from the email buttons
       const token = clip(b.k, 100), a = b.a === "spam" ? "spam" : "release";
@@ -385,9 +543,10 @@ Deno.serve(async (req) => {
         await sb.from("leads").update({ routed_to: "Spam (dropped)", stage: "lost", screen_verdict: "spam" }).eq("id", l.id);
         return out({ ok: true, result: "Dropped as spam. Nobody was contacted." });
       }
-      const { data: t } = await sb.from("territories").select("*").eq("id", l.territory_id).single();
       await sb.from("leads").update({ screen_verdict: "released" }).eq("id", l.id);
-      const r = await routeMold(sb, l, t);
+      let r = "";
+      if (l.service === "mold") { const { data: t } = await sb.from("territories").select("*").eq("id", l.territory_id).single(); r = await routeMold(sb, l, t); }
+      else r = await routeWater(sb, l);
       return out({ ok: true, result: "Sent out: " + r });
     }
 
@@ -414,8 +573,9 @@ Deno.serve(async (req) => {
       if (!upd || !upd.length || (winners && winners[0] && winners[0].id !== o.id)) { await sb.from("lead_offers").update({ outcome: "late" }).eq("id", o.id); return out({ ok: true, won: false }); }
       const { data: l } = await sb.from("leads").update({ routed_to: o.company + " (accepted offer)", assigned_to: o.email }).eq("id", o.lead_id).select("*").single();
       const place = l.description;
-      await mail(o.email, "Mold inspection request: " + (l.first_name + " " + (l.last_name || "")).trim(), box(`<h2 style="margin:0 0 10px">It's yours. Call them now.</h2>` + table({ Name: (l.first_name + " " + (l.last_name || "")).trim(), Phone: l.phone, Email: l.email, ZIP: l.zip, Address: l.address, "What they see": l.description, Request: l.lead_code })));
-      await mail(PARTNERS, "Mold request accepted by " + o.company, box(table({ Company: o.company, Contact: o.name, Email: o.email, Request: l.lead_code, Homeowner: (l.first_name + " " + (l.last_name || "")).trim() })));
+      const links = l.service === "mold" ? [] : await photoLinks(sb, l.id);
+      await mail(o.email, svcName(l) + " request: " + (l.first_name + " " + (l.last_name || "")).trim(), box(`<h2 style="margin:0 0 10px">It's yours. Call them now.</h2>` + table({ Name: (l.first_name + " " + (l.last_name || "")).trim(), Phone: l.phone, Email: l.email, ZIP: l.zip, Address: l.address, Damage: l.service === "mold" ? "" : l.damage_type, "Details": l.description, Request: l.lead_code }) + photoHtml(links)));
+      await mail(PARTNERS, svcName(l) + " request accepted by " + o.company, box(table({ Company: o.company, Contact: o.name, Email: o.email, Request: l.lead_code, Homeowner: (l.first_name + " " + (l.last_name || "")).trim() })));
       return out({ ok: true, won: true, lead: { name: (l.first_name + " " + (l.last_name || "")).trim(), phone: l.phone, email: l.email, zip: l.zip, address: l.address, description: place } });
     }
 
