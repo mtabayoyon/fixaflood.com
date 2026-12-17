@@ -36,11 +36,15 @@
 <p class="dy-warn"><b>Before you DIY:</b> water hides in walls, under floors and in ceilings, and wet materials can grow mold in 24 to 48 hours. Sewage, a lot of water, or wet ceilings? <a href="/near-me/">Get a pro instead</a>.</p>
 <form id="dyForm" class="su-form" novalidate>
 <fieldset><legend>1. Pick a package</legend><div class="dy-pk" id="dyPk">Loading packages...</div>
-<p id="dyDHead" style="margin:0 0 6px;font-weight:700">Equipment</p><div class="dy-d" id="dyD"><label>Air movers<input type="number" name="air_movers" min="0" max="40" value="2"></label><label>Dehumidifiers<input type="number" name="dehus" min="0" max="20" value="1"></label><label>Air scrubbers<input type="number" name="air_scrubbers" min="0" max="10" value="0"></label></div>
-<div class="su-row"><label>How many days?<input type="number" name="days" min="3" max="60" value="3"></label><label>Delivery date<input type="date" name="start"></label></div>
+<div class="su-row"><label>Delivery date<input type="date" name="start"></label><label>How many days?<input type="number" name="days" min="3" max="60" value="3"></label><label>Pickup date<input type="text" id="dyPick" readonly placeholder="Pick a delivery date" style="background:#f6f9fc"></label></div>
 <div class="dy-chk"><label><input type="checkbox" name="setup"> <span>Setup and placement by the pro (<span id="pSetup"></span>)</span></label>
 <label><input type="checkbox" name="moisture_check"> <span>Pro moisture check at pickup (<span id="pCheck"></span>), recommended</span></label></div>
-<div class="dy-sum" id="dySum"></div></fieldset>
+<div class="dy-sum"><p style="margin:0 0 8px"><b>Equipment delivered</b> <span id="dyEqNote" class="small muted"></span></p>
+<div class="dy-eq"><div class="dy-er"><span>Air movers</span><span class="dy-q"><button type="button" data-d="air_movers" data-s="-1">&minus;</button><input type="number" name="air_movers" min="0" max="40" value="2"><button type="button" data-d="air_movers" data-s="1">+</button></span><span class="dy-r" id="rAm"></span></div>
+<div class="dy-er"><span>Dehumidifiers</span><span class="dy-q"><button type="button" data-d="dehus" data-s="-1">&minus;</button><input type="number" name="dehus" min="0" max="20" value="1"><button type="button" data-d="dehus" data-s="1">+</button></span><span class="dy-r" id="rDe"></span></div>
+<div class="dy-er"><span>Air scrubbers</span><span class="dy-q"><button type="button" data-d="air_scrubbers" data-s="-1">&minus;</button><input type="number" name="air_scrubbers" min="0" max="10" value="0"><button type="button" data-d="air_scrubbers" data-s="1">+</button></span><span class="dy-r" id="rSc"></span></div>
+<p class="small muted" id="dyMeter" style="margin:4px 0 0" hidden>Includes a moisture meter.</p></div>
+<div id="dySum" style="margin-top:12px"></div></div></fieldset>
 <fieldset><legend>2. Delivery details</legend>
 <div class="su-row"><label>First name<input name="first_name" required autocomplete="given-name"></label><label>Last name<input name="last_name" autocomplete="family-name"></label></div>
 <div class="su-row"><label>Mobile phone<input name="phone" type="tel" required autocomplete="tel"></label><label>Email<input name="email" type="email" required autocomplete="email"></label></div>
@@ -72,7 +76,7 @@
 .dy-pk b{display:block;color:#0b2545;font-size:1.05rem}.dy-pk .pr{font-size:1.4rem;font-weight:800;color:#0b2545;margin:6px 0}.dy-pk span{color:#5b6676;font-size:.9rem}
 .dy-d{display:flex;gap:14px;flex-wrap:wrap;margin:0 0 14px}.dy-d label{flex:1 1 160px}.dy-sum{border:1px solid var(--line);border-radius:14px;padding:14px 16px;background:#f6f9fc;margin:14px 0}
 .dy-sum table{width:100%;border-collapse:collapse}.dy-sum td{padding:4px 0}.dy-sum td:last-child{text-align:right}.dy-sum .tot td{font-weight:800;font-size:1.15rem;border-top:1px solid var(--line);padding-top:8px}
-.dy-warn{border-left:4px solid #b7791f;background:#fff8eb;padding:10px 14px;border-radius:8px;font-size:.93rem}.dy-chk label{display:flex!important;gap:10px;align-items:center;font-weight:500;margin:0 0 8px}.dy-chk input{width:auto!important;display:inline-block!important;margin:0!important}</style><script>
+.dy-eq{border-bottom:1px solid var(--line);padding-bottom:10px}.dy-er{display:grid;grid-template-columns:1fr auto 220px;gap:12px;align-items:center;padding:6px 0}.dy-q{display:inline-flex;align-items:center;gap:6px}.dy-q button{width:34px;height:34px;border-radius:50%;border:1px solid var(--line);background:#fff;font-size:1.1rem;cursor:pointer;color:#0b2545}.dy-q input{width:64px!important;display:inline-block!important;margin:0!important;text-align:center}.dy-r{color:#5b6676;font-size:.88rem;text-align:right}@media(max-width:600px){.dy-er{grid-template-columns:1fr auto}.dy-r{grid-column:1/-1;text-align:left}}.dy-warn{border-left:4px solid #b7791f;background:#fff8eb;padding:10px 14px;border-radius:8px;font-size:.93rem}.dy-chk label{display:flex!important;gap:10px;align-items:center;font-weight:500;margin:0 0 8px}.dy-chk input{width:auto!important;display:inline-block!important;margin:0!important}</style><script>
 window.addEventListener("load", function () {
   var f = document.getElementById("dyForm"), pkBox = document.getElementById("dyPk"), sum = document.getElementById("dySum"), msg = document.getElementById("dyMsg"), C = null, T0 = Date.now();
   var usd = function (n) { return "$" + Number(n || 0).toLocaleString("en-US", { minimumFractionDigits: (Number(n) % 1 ? 2 : 0), maximumFractionDigits: 2 }); };
@@ -110,10 +114,15 @@ window.addEventListener("load", function () {
     if (Pk && Pk.code !== lastPkg) { lastPkg = Pk.code; if (Pk.code !== "D") { f.elements.air_movers.value = Pk.air_movers; f.elements.dehus.value = Pk.dehus; f.elements.air_scrubbers.value = Pk.air_scrubbers; } }
     if (Pk && Pk.code !== "D") { ["air_movers","dehus","air_scrubbers"].forEach(function (k) { var inc = k === "air_movers" ? Pk.air_movers : k === "dehus" ? Pk.dehus : Pk.air_scrubbers; f.elements[k].min = inc; if (n(k) < inc) f.elements[k].value = inc; }); }
     else ["air_movers","dehus","air_scrubbers"].forEach(function (k) { f.elements[k].min = 0; });
-    document.getElementById("dyDHead").textContent = Pk && Pk.code !== "D" ? "Equipment included (add more if you need it, billed per day)" : "Equipment (pick how many)";
+    document.getElementById("dyEqNote").textContent = Pk && Pk.code !== "D" ? "Included in " + Pk.name.split(":")[0] + ". Add more if you need it, billed per day." : "Pick how many you need.";
+    var Sx = C.settings, inc = function (k) { return Pk && Pk.code !== "D" ? (k === "air_movers" ? Pk.air_movers : k === "dehus" ? Pk.dehus : Pk.air_scrubbers) : 0; };
+    [["air_movers","rAm",Sx.d_air_mover_day],["dehus","rDe",Sx.d_dehu_day],["air_scrubbers","rSc",Sx.d_air_scrubber_day]].forEach(function (r) {
+      var x = n(r[0]) - inc(r[0]); document.getElementById(r[1]).textContent = Pk && Pk.code !== "D" ? (x > 0 ? (inc(r[0]) ? inc(r[0]) + " included, " : "") + "+" + x + " at " + usd(r[2]) + "/day" : inc(r[0]) ? inc(r[0]) + " included" : "Not included, " + usd(r[2]) + "/day to add") : usd(r[2]) + "/day each"; });
+    document.getElementById("dyMeter").hidden = !(Pk && Pk.code === "B");
+    var sd = f.elements.start.value, pk = document.getElementById("dyPick");
+    if (sd) { var d = new Date(sd + "T12:00:00"); d.setDate(d.getDate() + Math.max(Sx.min_days || 3, n("days"))); pk.value = d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric" }); } else pk.value = "";
     var q = price(); if (!q) { sum.innerHTML = "<p class='muted' style='margin:0'>Pick a package to see your price.</p>"; return; }
-    var P = C.packages.filter(function (p) { return p.code === pkg(); })[0], E = eq(n("air_movers"), n("dehus"), n("air_scrubbers"));
-    sum.innerHTML = "<p style='margin:0 0 8px'><b>Equipment delivered:</b> " + esc(E || "pick at least one piece") + " for " + Math.max(C.settings.min_days || 3, n("days")) + " days" + (P.code === "B" ? ", plus a moisture meter" : "") + "</p><table>" + q.lines.map(function (x) { return "<tr><td>" + esc(x[0]) + "</td><td>" + usd(x[1]) + "</td></tr>"; }).join("") + "<tr class='tot'><td>Total</td><td>" + usd(q.total) + "</td></tr></table>" +
+    sum.innerHTML = "<table>" + q.lines.map(function (x) { return "<tr><td>" + esc(x[0]) + "</td><td>" + usd(x[1]) + "</td></tr>"; }).join("") + "<tr class='tot'><td>Total</td><td>" + usd(q.total) + "</td></tr></table>" +
       "<p class='small muted' style='margin:6px 0 0'>Plus " + usd(C.settings.per_mile) + "/mile past " + C.settings.free_miles + " miles, if needed.</p>";
   }
   if (!window.FAF_FN) { pkBox.textContent = "Ordering isn't available right now. Call 1-855-349-2356."; return; }
@@ -128,6 +137,7 @@ window.addEventListener("load", function () {
     var q = new URLSearchParams(location.search).get("p"); var r = q && f.querySelector("[name=package][value='" + q.toUpperCase() + "']"); if (r) r.checked = true;
     render();
   });
+  f.addEventListener("click", function (e) { var b = e.target.closest("[data-d]"); if (!b) return; var el = f.elements[b.getAttribute("data-d")]; el.value = Math.max(Number(el.min) || 0, Math.min(Number(el.max) || 99, (Number(el.value) || 0) + Number(b.getAttribute("data-s")))); render(); });
   f.addEventListener("change", render); f.addEventListener("input", render);
   f.addEventListener("submit", function (e) {
     e.preventDefault(); if (!C) return;
@@ -136,7 +146,7 @@ window.addEventListener("load", function () {
     if (!v("first_name") || !v("phone") || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v("email")) || !v("address") || !/^\d{5}$/.test(v("zip"))) { msg.className = "su-msg err"; msg.textContent = "Please fill in your name, phone, email, delivery address and 5-digit ZIP."; return; }
     var btn = f.querySelector("button[type=submit]"); btn.disabled = true; msg.className = "su-msg"; msg.textContent = "Sending your order...";
     window.FAF_FN({ action: "diy_order", package: pkg(), days: n("days"), air_movers: n("air_movers"), dehus: n("dehus"), air_scrubbers: n("air_scrubbers"), setup: f.elements.setup.checked, moisture_check: f.elements.moisture_check.checked,
-      start: v("start"), first_name: v("first_name"), last_name: v("last_name"), phone: v("phone"), email: v("email"), address: v("address"), zip: v("zip"), notes: v("notes"), company_website: v("company_website"), page_url: location.href, ms: Date.now() - T0 })
+      start: v("start") ? v("start") + (document.getElementById("dyPick").value ? ", pickup " + document.getElementById("dyPick").value : "") : "", first_name: v("first_name"), last_name: v("last_name"), phone: v("phone"), email: v("email"), address: v("address"), zip: v("zip"), notes: v("notes"), company_website: v("company_website"), page_url: location.href, ms: Date.now() - T0 })
       .then(function (j) {
         if (!j || !j.ok) { btn.disabled = false; msg.className = "su-msg err"; msg.textContent = (j && j.error) || "Something went wrong. Call 1-855-349-2356."; return; }
         f.hidden = true; document.getElementById("dyDone").hidden = false;
