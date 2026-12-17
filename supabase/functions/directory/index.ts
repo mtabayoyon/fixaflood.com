@@ -77,6 +77,17 @@ async function stripe(method: string, path: string, form?: Record<string, string
   return j;
 }
 
+
+// Stripe API v2 (JSON). Used to create connected accounts: new Connect platforms can't use POST /v1/accounts.
+const STRIPE_V2 = Deno.env.get("STRIPE_V2_VERSION") || "2026-12-16.endive";
+async function stripeV2(method: string, path: string, body?: unknown) {
+  if (!STRIPE) throw new Error("Payments aren't set up yet (STRIPE_SECRET_KEY missing).");
+  const r = await fetch("https://api.stripe.com/v2/" + path, { method, headers: { Authorization: "Bearer " + STRIPE, "Stripe-Version": STRIPE_V2, "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+  const j = await r.json();
+  if (!r.ok) throw new Error(j?.error?.message || "Stripe error");
+  return j;
+}
+
 async function verifyStripe(raw: string, header: string) {
   const parts = Object.fromEntries(header.split(",").map((p) => p.split("=") as [string, string]));
   const t = parts.t, sig = header.split(",").filter((p) => p.startsWith("v1=")).map((p) => p.slice(3));
@@ -861,7 +872,7 @@ Deno.serve(async (req) => {
       if (evt.type === "checkout.session.completed" && o?.id && o.metadata?.portal_plan) await portalConfirm(o.id);
       if (evt.type === "checkout.session.completed" && o?.id && o.metadata?.diy_order && o.payment_status === "paid") await diyPaid(db(), o);
       if (evt.type === "account.updated" && o?.id) {
-        const ready = !!(o.details_submitted && o.payouts_enabled && o.capabilities?.transfers === "active");
+        const ready = !!(o.capabilities?.transfers === "active" && (o.payouts_enabled || o.details_submitted));
         const sbw = db(); const { data: co } = await sbw.from("companies").select("id,stripe_ready").eq("stripe_account_id", o.id).maybeSingle();
         if (co && co.stripe_ready !== ready) await sbw.from("companies").update({ stripe_ready: ready }).eq("id", co.id);
         if (co && ready) { const { data: waiting } = await sbw.from("diy_orders").select("id").eq("accepted_company_id", co.id).eq("payout_status", "pending_connect").not("paid_at", "is", null); for (const w of waiting || []) await diyPayout(sbw, w.id); }
@@ -1104,7 +1115,8 @@ Deno.serve(async (req) => {
       if (b.action === "connect_status") {
         if (!acct) return out({ ok: true, connected: false, ready: false });
         const a = await stripe("GET", "accounts/" + acct);
-        const ready = !!(a.details_submitted && a.payouts_enabled && a.capabilities?.transfers === "active");
+        let ready = !!(a.capabilities?.transfers === "active" && (a.payouts_enabled || a.details_submitted));
+        if (!ready) { try { const v2 = await stripeV2("GET", "core/accounts/" + acct + "?include=configuration.recipient"); ready = v2?.configuration?.recipient?.capabilities?.stripe_balance?.stripe_transfers?.status === "active"; } catch (_) { /* v1 view only */ } }
         if (ready !== pc.co.stripe_ready) await sb.from("companies").update({ stripe_ready: ready }).eq("id", pc.co.id);
         let sent = 0;
         if (ready) {
@@ -1116,12 +1128,24 @@ Deno.serve(async (req) => {
       }
       if (!pc.owner) return out({ error: "Only a company owner or admin can set up payouts. Ask your company owner to do this." }, 403);
       if (!acct) {
-        const a = await stripe("POST", "accounts", { type: "express", country: "US", email: pc.email, "business_profile[name]": pc.co.name || "", "business_profile[product_description]": "Water damage restoration and drying equipment rental",
-          "capabilities[transfers][requested]": "true", "metadata[company_id]": pc.co.id });
+        const a = await stripeV2("POST", "core/accounts", {
+          display_name: pc.co.name || "FixAFlood provider", contact_email: pc.email, identity: { country: "US" }, dashboard: "express",
+          defaults: { responsibilities: { fees_collector: "application", losses_collector: "application" } },
+          configuration: { recipient: { capabilities: { stripe_balance: { stripe_transfers: { requested: true } } } } },
+          metadata: { company_id: pc.co.id } });
         acct = a.id; await sb.from("companies").update({ stripe_account_id: acct }).eq("id", pc.co.id);
       }
-      const link = await stripe("POST", "account_links", { account: acct, type: "account_onboarding", refresh_url: SITE + "/portal/?payouts=retry", return_url: SITE + "/portal/?payouts=done" });
-      return out({ ok: true, url: link.url });
+      let url = "";
+      try {
+        const link = await stripeV2("POST", "core/account_links", { account: acct, use_case: { type: "account_onboarding",
+          account_onboarding: { configurations: ["recipient"], refresh_url: SITE + "/portal/?payouts=retry", return_url: SITE + "/portal/?payouts=done" } } });
+        url = link.url;
+      } catch (e) {
+        console.log("v2 account link failed, trying v1: " + (e as Error).message);
+        const link = await stripe("POST", "account_links", { account: acct, type: "account_onboarding", refresh_url: SITE + "/portal/?payouts=retry", return_url: SITE + "/portal/?payouts=done" });
+        url = link.url;
+      }
+      return out({ ok: true, url });
     }
     if (b.action === "diy_accept") {
       const token = clip(b.k, 100);
