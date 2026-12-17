@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Find Water Damage and Mold Pros Near You | FixAFlood</title>
+<meta name="description" content="Share your location or ZIP code to find local water damage restoration companies and mold inspectors, then request help in one step.">
+<link rel="canonical" href="https://fixaflood.com/near-me/">
+
+<meta property="og:title" content="Find Water Damage and Mold Pros Near You | FixAFlood">
+<meta property="og:description" content="Share your location or ZIP code to find local water damage restoration companies and mold inspectors, then request help in one step.">
+<meta property="og:url" content="https://fixaflood.com/near-me/">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://fixaflood.com/assets/og-image.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#00264d">
+<link rel="icon" href="/assets/favicon.ico" sizes="any">
+<link rel="icon" href="/assets/favicon-32.png" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/assets/site.css">
+
+</head>
+<body>
+<div class="topbar"><div class="wrap">24/7 emergency water damage help &middot; Licensed local pros nationwide <a href="tel:+18553492356"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6.6 10.8a15.2 15.2 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.6a1 1 0 0 1-.25 1z" fill="currentColor"/></svg> <span class="pd"><span class="nw">1-855-FIX-AFLOOD</span> <span class="nw">(855-349-2356)</span></span></a></div></div>
+<header class="site"><div class="wrap hdr">
+<a class="brand" href="/" aria-label="FixAFlood home"><picture><source srcset="/assets/fixaflood-logo.webp 1x, /assets/fixaflood-logo@2x.webp 2x" type="image/webp"><img src="/assets/fixaflood-logo.png" srcset="/assets/fixaflood-logo.png 1x, /assets/fixaflood-logo@2x.png 2x" alt="FixAFlood" width="640" height="110"></picture></a>
+<button class="menu" aria-label="Menu" onclick="document.body.classList.toggle('nav-open')">&#9776;</button>
+<nav><a href="/near-me/">Find a Pro</a><a href="/water-damage/">Locations</a><a href="/services/">Services</a><a href="/how-it-works/">How It Works</a><a href="/faq/">FAQ</a><a href="/territories/">Territories</a><a class="btn btn-call" href="tel:+18553492356"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6.6 10.8a15.2 15.2 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.6a1 1 0 0 1-.25 1z" fill="currentColor"/></svg> Call Now</a></nav>
+</div></header>
+<main>
+<section class="nm-hero"><div class="wrap">
+<h1>Find a pro near you</h1>
+<p class="lead">Water damage or mold? Share your location or type your ZIP code to see local companies, then ask for help in one step.</p>
+<div class="nm-box">
+<div class="nm-tabs" role="tablist">
+<button type="button" class="nm-tab on" data-svc="water" role="tab" aria-selected="true">Water damage</button>
+<button type="button" class="nm-tab" data-svc="mold" role="tab" aria-selected="false">Mold inspection</button>
+</div>
+<form class="nm-find" id="nmFind">
+<button type="button" class="btn nm-loc" id="nmLoc">Use my location</button>
+<span class="nm-or">or</span>
+<input type="text" id="nmZip" inputmode="numeric" pattern="[0-9]{5}" maxlength="5" placeholder="ZIP code" aria-label="ZIP code">
+<button type="submit" class="btn btn-primary">Search</button>
+</form>
+<p class="nm-msg muted small" id="nmMsg" aria-live="polite"></p>
+</div>
+</div></section>
+
+<section class="wrap nm-results" id="nmResults" hidden>
+<h2 id="nmTitle"></h2>
+<p class="muted" id="nmNote"></p>
+<div class="dgrid" id="nmList"></div>
+<p class="small" id="nmMore"></p>
+
+<div class="nm-req" id="nmReq">
+<h2 id="nmReqTitle">Ask for help</h2>
+<p class="muted" id="nmReqSub">Tell us what happened. A local company will call you back, usually within minutes.</p>
+<form id="nmForm" novalidate>
+<div class="nm-row"><label>First name<input name="first" required autocomplete="given-name"></label><label>Last name<input name="last" autocomplete="family-name"></label></div>
+<div class="nm-row"><label>Phone<input name="phone" type="tel" required autocomplete="tel"></label><label>Email (optional)<input name="email" type="email" autocomplete="email"></label></div>
+<div class="nm-row"><label>Street address (optional)<input name="address" autocomplete="street-address"></label><label>ZIP code<input name="zip" inputmode="numeric" maxlength="5" required autocomplete="postal-code"></label></div>
+<label>What happened?<textarea name="desc" rows="3" placeholder="For example: pipe burst under the kitchen sink last night"></textarea></label>
+<label class="nm-check"><input type="checkbox" name="consent" required> I agree to be contacted by a local company about my request.</label>
+<input type="text" name="company_website" tabindex="-1" autocomplete="off" class="nm-hp" aria-hidden="true">
+<button type="submit" class="btn btn-primary">Send my request</button>
+<p class="nm-msg small" id="nmFormMsg" aria-live="polite"></p>
+</form>
+</div>
+</section>
+</main>
+<style>
+.nm-hero{background:linear-gradient(180deg,#f3f7fb,#fff);padding:40px 0 18px}
+.nm-hero h1{margin:0 0 8px}
+.nm-box{background:#fff;border:1px solid var(--line);border-radius:16px;padding:18px;max-width:640px;box-shadow:0 6px 24px rgba(0,0,0,.05)}
+.nm-tabs{display:flex;gap:8px;margin-bottom:14px}
+.nm-tab{flex:1;padding:10px;border:1px solid var(--line);border-radius:10px;background:#fff;font-weight:700;color:var(--navy);cursor:pointer;font:inherit}
+.nm-tab.on{background:var(--navy);color:#fff;border-color:var(--navy)}
+.nm-find{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.nm-find input{flex:1;min-width:120px;padding:11px 12px;border:1px solid var(--line);border-radius:10px;font:inherit}
+.nm-or{color:#5b6676}
+.nm-results{padding-top:26px;padding-bottom:40px;scroll-margin-top:96px}
+.nm-results .dgrid{display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));margin:14px 0}
+.nm-req{margin-top:30px;border:1px solid var(--line);border-radius:16px;padding:20px;max-width:720px;background:#fbfcfe}
+.nm-req h2{margin-top:0}
+.nm-req label{display:block;font-weight:600;font-size:.92rem;margin:0 0 12px;flex:1 1 220px}
+.nm-req input,.nm-req textarea{display:block;width:100%;margin-top:5px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;font:inherit;box-sizing:border-box}
+.nm-row{display:flex;gap:12px;flex-wrap:wrap}
+.nm-check{display:flex!important;gap:8px;align-items:flex-start;font-weight:500!important}
+.nm-check input{width:auto;margin-top:3px}
+.nm-hp{position:absolute;left:-9999px}
+.nm-msg.err{color:#b42318}.nm-msg.ok{color:#11743b;font-weight:600}
+</style>
+<script>
+(function () {
+  var T0 = Date.now(), svc = "water", data = null, status = {}, cur = null;
+  var HOUSE_ZIP3 = ["940","941","943","944","945","946","947","948","949","950","951","954"];
+  var HOUSE_METROS = ["ca-oakland","ca-petaluma","ca-san-francisco","ca-san-jose","ca-santa-rosa","ca-sunnyvale","ca-walnut-creek"];
+  var $ = function (id) { return document.getElementById(id); };
+  function esc(s) { return String(s || "").replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+  function msg(t, cls) { var m = $("nmMsg"); m.textContent = t || ""; m.className = "nm-msg small " + (cls || "muted"); }
+  function load() {
+    if (data) return Promise.resolve(data);
+    return fetch("/data/nearme.json").then(function (r) { return r.json(); }).then(function (j) { data = j; return j; });
+  }
+  function getStatus(s) {
+    if (status[s]) return Promise.resolve(status[s]);
+    if (!window.FAF_FN) return Promise.resolve({});
+    return window.FAF_FN({ action: "status", service: s }).then(function (j) { status[s] = j || {}; return status[s]; }).catch(function () { return {}; });
+  }
+  function km(a, b) { var p = Math.PI / 180, x = Math.sin((b[0] - a[0]) * p / 2), y = Math.sin((b[1] - a[1]) * p / 2); return 12742 * Math.asin(Math.sqrt(x * x + Math.cos(a[0] * p) * Math.cos(b[0] * p) * y * y)); }
+  function nearest(ll) {
+    var best = null;
+    Object.keys(data.metros).forEach(function (id) { var d = km(ll, data.metros[id].ll); if (!best || d < best.km) best = { id: id, km: d }; });
+    return best;
+  }
+  function card(l, badge) {
+    var tel = l[2] ? '<a class="dlink" href="tel:' + esc(l[2].replace(/[^0-9+]/g, "")) + '">' + esc(l[2]) + "</a>" : "";
+    var prof = l[6] ? '<a class="dlink" href="' + esc(l[6]) + '">Profile</a>' : "";
+    var rate = l[3] ? '<p class="dmeta"><span class="drate">&#9733; ' + l[3] + '</span> <span class="muted small">(' + Number(l[4]).toLocaleString() + " Google reviews)</span></p>" : "";
+    return '<article class="dcard"><div class="dtop"><h3>' + esc(l[1]) + "</h3>" + (badge || "") + "</div>" + rate +
+      (l[5] ? '<p class="muted small">' + esc(l[5]) + "</p>" : "") + '<p class="dcontact">' + tel + prof + "</p></article>";
+  }
+  function show(loc) {
+    cur = loc;
+    Promise.all([load(), getStatus(svc)]).then(function (r) {
+      var st = r[1] || {}, m = data.metros[loc.id], slug = svc === "mold" ? "mold-" + loc.id : loc.id;
+      var list = (svc === "mold" ? m.m : m.w) || [], more = svc === "mold" ? m.mu : m.wu;
+      var html = "", note = "";
+      var miles = Math.round(loc.km * 0.621);
+      if (miles > 40) note = "The closest area we cover is " + m.c + ", " + m.s + ", about " + miles + " miles away.";
+      var p = (st.partners || {})[slug];
+      var house = svc === "water" && (loc.zip3 ? HOUSE_ZIP3.indexOf(loc.zip3) > -1 : HOUSE_METROS.indexOf(loc.id) > -1);
+      var ex = '<span class="dbadge ex">Exclusive FixAFlood partner</span>';
+      if (p) {
+        var own = list.filter(function (l) { return l[0] === p.listing; })[0] || ["", p.company, p.phone, 0, 0, "", ""];
+        if (p.phone) own[2] = p.phone;
+        html = card(own, ex);
+      } else if (house) {
+        html = card(["", "Allied Restoration Company", "", 0, 0, "Serving the San Francisco Bay Area since 2011", ""], ex);
+      } else {
+        var ver = st.verified || [];
+        var claimed = list.filter(function (l) { return ver.indexOf(l[0]) > -1; });
+        var rest = list.filter(function (l) { return ver.indexOf(l[0]) < 0; });
+        claimed.forEach(function (l) { html += card(l, '<span class="dbadge ok">Verified</span>'); });
+        rest.slice(0, Math.max(0, 3 - claimed.length)).forEach(function (l) { html += card(l, ""); });
+      }
+      var what = svc === "mold" ? "mold inspectors" : "water damage companies";
+      $("nmTitle").textContent = (html ? "Local " + what + " near " : "Get help near ") + m.c + ", " + m.s;
+      $("nmNote").textContent = note;
+      $("nmList").innerHTML = html;
+      $("nmList").hidden = !html;
+      $("nmMore").innerHTML = more && !p && !house ? '<a href="' + esc(more) + '">See all ' + what + " in " + esc(m.c) + "</a>" : "";
+      $("nmReqTitle").textContent = p || house ? "Ask " + (p ? p.company : "Allied Restoration Company") + " for help" : "Not sure who to call? Ask once, we'll find someone";
+      $("nmReqSub").textContent = svc === "mold" ? "Tell us about the problem. A local mold inspector will call you back." : "Tell us what happened. A local water damage company will call you back, usually within minutes.";
+      var z = document.querySelector('#nmForm [name="zip"]'); if (loc.zip) z.value = loc.zip;
+      $("nmResults").hidden = false; msg("");
+      $("nmResults").scrollIntoView({ behavior: "smooth", block: "start" });
+    }).catch(function () { msg("Something went wrong loading companies. Please call 1-855-349-2356.", "err"); });
+  }
+  function byZip(zip) {
+    load().then(function () {
+      var z3 = zip.slice(0, 3), hit = data.zip3[z3];
+      if (!hit) { msg("We couldn't find that ZIP code. Please check it and try again.", "err"); return; }
+      show({ id: hit[0], km: hit[1], zip: zip, zip3: z3 });
+    });
+  }
+  Array.prototype.forEach.call(document.querySelectorAll(".nm-tab"), function (b) {
+    b.addEventListener("click", function () {
+      svc = b.getAttribute("data-svc");
+      Array.prototype.forEach.call(document.querySelectorAll(".nm-tab"), function (x) { var on = x === b; x.classList.toggle("on", on); x.setAttribute("aria-selected", on); });
+      if (cur) show(cur);
+    });
+  });
+  var q = new URLSearchParams(location.search);
+  if (q.get("s") === "mold") document.querySelector('.nm-tab[data-svc="mold"]').click();
+  $("nmFind").addEventListener("submit", function (e) {
+    e.preventDefault();
+    var zip = $("nmZip").value.replace(/\D/g, "");
+    if (zip.length !== 5) { msg("Please enter a 5-digit ZIP code.", "err"); return; }
+    msg("Searching...");
+    byZip(zip);
+  });
+  $("nmLoc").addEventListener("click", function () {
+    if (!navigator.geolocation) { msg("Your browser can't share location. Type your ZIP code instead.", "err"); return; }
+    msg("Finding your location...");
+    navigator.geolocation.getCurrentPosition(function (pos) {
+      load().then(function () { var n = nearest([pos.coords.latitude, pos.coords.longitude]); show({ id: n.id, km: n.km }); });
+    }, function () { msg("We couldn't get your location. Type your ZIP code instead.", "err"); }, { timeout: 10000, maximumAge: 600000 });
+  });
+  if (/^\d{5}$/.test(q.get("zip") || "")) { $("nmZip").value = q.get("zip"); byZip(q.get("zip")); }
+
+  $("nmForm").addEventListener("submit", function (e) {
+    e.preventDefault();
+    var f = e.target, v = function (n) { return (f.elements[n].value || "").trim(); }, out = $("nmFormMsg");
+    if (!v("first") || v("phone").replace(/\D/g, "").length < 10) { out.className = "nm-msg small err"; out.textContent = "Please add your name and a phone number."; return; }
+    if (!/^\d{5}$/.test(v("zip"))) { out.className = "nm-msg small err"; out.textContent = "Please add your 5-digit ZIP code."; return; }
+    if (!f.elements.consent.checked) { out.className = "nm-msg small err"; out.textContent = "Please check the box so a company can contact you."; return; }
+    if (!window.FAF_FN) { out.className = "nm-msg small err"; out.textContent = "Please call 1-855-349-2356."; return; }
+    var btn = f.querySelector("button[type=submit]"); btn.disabled = true; out.className = "nm-msg small"; out.textContent = "Sending...";
+    var body = svc === "mold" ? {
+      action: "mold_request", t: "mold-" + (cur ? cur.id : ""), first_name: v("first"), last_name: v("last"), phone: v("phone"), email: v("email"),
+      zip: v("zip"), address: v("address"), description: v("desc"), property: "Home", page_url: location.href, ms: Date.now() - T0, company_website: v("company_website")
+    } : {
+      action: "water_lead", zip: v("zip"), damageType: "Water damage", description: v("desc"), page: location.href, ms: Date.now() - T0, company_website: v("company_website"),
+      contact: { firstName: v("first"), lastName: v("last"), phone: v("phone"), email: v("email"), address: v("address"), consent: true, consentAt: new Date().toISOString() }
+    };
+    window.FAF_FN(body).then(function (j) {
+      btn.disabled = false;
+      if (j && j.ok) { f.reset(); out.className = "nm-msg small ok"; out.textContent = "Got it. A local company will call you shortly. Your request number is " + (j.leadId || j.id || "on its way by email") + "."; }
+      else { out.className = "nm-msg small err"; out.textContent = (j && j.error) || "That didn't go through. Please call 1-855-349-2356."; }
+    }).catch(function () { btn.disabled = false; out.className = "nm-msg small err"; out.textContent = "That didn't go through. Please call 1-855-349-2356."; });
+  });
+})();
+</script>
+
+
+<footer class="site"><div class="wrap">
+<div class="fgrid">
+<div><a class="brand light" href="/" aria-label="FixAFlood home"><picture><source srcset="/assets/fixaflood-logo-white.webp" type="image/webp"><img src="/assets/fixaflood-logo-white.png" alt="FixAFlood" width="640" height="110" loading="lazy"></picture></a>
+<p>One call connects you with a licensed, independently owned water damage restoration company in your area, 24 hours a day.</p>
+<p><a class="fphone" href="tel:+18553492356"><span class="pd"><span class="nw">1-855-FIX-AFLOOD</span> <span class="nw">(855-349-2356)</span></span></a></p></div>
+<div><h4>Services</h4><a href="/services/water-damage-restoration/">Water Damage Restoration</a><a href="/services/flood-cleanup/">Flood Cleanup</a><a href="/services/burst-pipe-repair/">Burst & Frozen Pipe Water Damage</a><a href="/services/sewage-cleanup/">Sewage Backup Cleanup</a><a href="/services/basement-flooding/">Basement Flooding</a><a href="/services/mold-remediation/">Mold Remediation</a></div>
+<div><h4>Top Markets</h4><a href="/water-damage/new-york/new-york-city/">New York City, NY</a><a href="/water-damage/california/los-angeles/">Los Angeles, CA</a><a href="/water-damage/illinois/chicago/">Chicago, IL</a><a href="/water-damage/texas/houston/">Houston, TX</a><a href="/water-damage/arizona/phoenix/">Phoenix, AZ</a><a href="/water-damage/florida/miami/">Miami, FL</a><a href="/water-damage/washington/seattle/">Seattle, WA</a><a href="/water-damage/california/san-francisco/">San Francisco, CA</a></div>
+<div><h4>Company</h4><a href="/how-it-works/">How It Works</a><a href="/about/">About</a><a href="/territories/">Own a Territory</a><a href="/directory/">Company Directory</a><a href="/mold-inspectors/">Mold Inspector Directory</a><a href="/contact/">Contact</a><a href="/privacy/">Privacy</a><a href="/terms/">Terms</a><a href="/sitemap/">Sitemap</a></div>
+</div>
+<p class="copy">&copy; 2011&ndash;2026 FixAFlood &middot; A member of Allied Restoration Network</p>
+</div></footer>
+<a class="sticky-call" href="tel:+18553492356"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6.6 10.8a15.2 15.2 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.6a1 1 0 0 1-.25 1z" fill="currentColor"/></svg> <span>Call 24/7: <span class="pd"><span class="nw">1-855-FIX-AFLOOD</span> <span class="nw">(855-349-2356)</span></span></span></a>
+<script>window.FAF={base:"",email:"partners@fixaflood.com",lead:"https://n8n.YOUR-DOMAIN.com/webhook/fixaflood-lead",territory:"https://n8n.YOUR-DOMAIN.com/webhook/fixaflood-territory"};</script>
+<script src="/assets/config.js"></script>
+<script src="/assets/site.js" defer></script>
+</body>
+</html>
