@@ -19,7 +19,9 @@
 //   partners@ gets "Send it out" / "Spam" buttons (action "review").
 // Dispatch agent (action "sweep", every 5 minutes from pg_cron): offered requests nobody accepted in DISPATCH_MINUTES
 //   (default 15) -> partners@ alert plus a text to the homeowner (Twilio, when set up); held requests waiting 1 hour -> reminder.
-// Stripe webhook:    POST with a "stripe-signature" header; checkout.session.completed confirms the sale.
+// Stripe webhook:    POST with a "stripe-signature" header; checkout.session.completed confirms the sale,
+//   customer.subscription.deleted puts the territory back on sale.
+// action "territory" / "listing": territory applications and self-added listings (listing "exclusive" returns a checkout url).
 // Secrets (Supabase > Edge Functions > Secrets): STRIPE_SECRET_KEY, RESEND_API_KEY (already set),
 //   STRIPE_WEBHOOK_SECRET (optional, for the webhook), PARTNERS_EMAIL (optional, default partners@fixaflood.com),
 //   NIET_EMAIL (optional, default info@blackmoldtest.com), BUSINESS_ADDRESS (required for teasers: mailing address in
@@ -80,6 +82,66 @@ async function verifyStripe(raw: string, header: string) {
   return sig.includes(hex);
 }
 
+// Opens Stripe Checkout for an open territory (water or mold) and holds it for 31 minutes
+async function makeCheckout(sb: any, slug: string, listing: string): Promise<any> {
+  const { data: t } = await sb.from("territories").select("*").eq("slug", slug).maybeSingle();
+  if (!t) return { error: "That territory wasn't found.", code: 404 };
+  if (!isOpen(t)) return { error: "Sorry, " + t.city + " was just taken or is in checkout. Claim your free listing to join the waitlist.", code: 409 };
+  const mold = isMold(slug), place = t.city + ", " + t.state;
+  const expires = Math.floor(Date.now() / 1000) + 31 * 60;
+  const s = await stripe("POST", "checkout/sessions", {
+    "mode": "subscription",
+    "line_items[0][quantity]": "1",
+    "line_items[0][price_data][currency]": "usd",
+    "line_items[0][price_data][unit_amount]": String(Math.round(Number(t.price_annual) * 100)),
+    "line_items[0][price_data][recurring][interval]": "year",
+    "line_items[0][price_data][product_data][name]": (mold ? "FixAFlood exclusive mold inspector: " : "FixAFlood exclusive territory: ") + place,
+    "line_items[0][price_data][product_data][description]": mold ? "12-month exclusive mold inspector listing, every FixAFlood mold inspection request in this territory included. Renews yearly." : "12-month exclusive license, every FixAFlood lead in this territory included. Renews yearly.",
+    "metadata[territory]": slug, "metadata[listing]": listing || "", "metadata[source]": "directory",
+    "subscription_data[metadata][territory]": slug,
+    "custom_fields[0][key]": "company", "custom_fields[0][label][type]": "custom", "custom_fields[0][label][custom]": "Company name", "custom_fields[0][type]": "text",
+    "phone_number_collection[enabled]": "true", "billing_address_collection": "required", "allow_promotion_codes": "true",
+    "consent_collection[terms_of_service]": "required", "expires_at": String(expires),
+    "success_url": mold ? SITE + "/mold-inspectors/welcome/?session_id={CHECKOUT_SESSION_ID}" : SITE + "/territories/welcome/?t=" + encodeURIComponent(slug) + "&session_id={CHECKOUT_SESSION_ID}",
+    "cancel_url": mold ? SITE + "/mold-inspectors/claim/?t=" + encodeURIComponent(slug) : SITE + "/territories/?canceled=" + encodeURIComponent(slug) + "#tmap",
+  });
+  await sb.from("territories").update({ status: "pending", pending_until: new Date(expires * 1000).toISOString(), checkout_session: s.id }).eq("id", t.id);
+  return { url: s.url };
+}
+
+const US_STATES = "AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY".split(" ");
+const slugify = (x: string) => String(x).toLowerCase().replace(/['.]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+// Territory slug for a city; a city nobody has added yet becomes a new Available territory at $199/month
+async function ensureTerritory(sb: any, cityIn: unknown, stIn: unknown): Promise<string> {
+  const st = String(stIn || "").toUpperCase().trim();
+  const city = String(cityIn || "").replace(/[^A-Za-z .'-]/g, "").replace(/\s+/g, " ").trim().slice(0, 40);
+  if (!US_STATES.includes(st) || city.length < 2) throw new Error("Please choose a valid city and state.");
+  const slug = st.toLowerCase() + "-" + slugify(city);
+  const name = /[A-Z]/.test(city) ? city : city.replace(/\b\w/g, (c) => c.toUpperCase());
+  await sb.from("territories").upsert({ slug, city: name, state: st, tier: "E", price_annual: 2388, price_monthly: 199, status: "available", notes: "City added by a business " + new Date().toDateString() },
+    { onConflict: "slug", ignoreDuplicates: true });
+  return slug;
+}
+
+// After payment, the newest "Awaiting payment" listing for that city becomes "Paid"
+async function markSubmissionPaid(sb: any, slug: string, email: string) {
+  const { data: rows } = await sb.from("form_submissions").select("id,email").eq("kind", "listing").eq("status", "Awaiting payment").eq("territory_slug", slug).order("received_at", { ascending: false });
+  const hit = (rows || []).find((r: any) => !email || !r.email || String(r.email).toLowerCase() === email.toLowerCase());
+  if (hit) await sb.from("form_submissions").update({ status: "Paid" }).eq("id", hit.id);
+}
+
+// A cancelled subscription puts the territory back on sale
+async function subscriptionEnded(subId: string) {
+  const sub = await stripe("GET", "subscriptions/" + encodeURIComponent(subId));   // re-check with Stripe
+  if (sub.status !== "canceled") return;
+  const sb = db();
+  const { data: ts } = await sb.from("territories").select("id,city,state,company_name").eq("stripe_subscription", sub.id);
+  for (const t of ts || []) {
+    await sb.from("territories").update({ status: "available", exclusive_company_id: null, notes: "Ended " + new Date().toDateString() + " (was " + (t.company_name || "") + ")" }).eq("id", t.id);
+    await mail(PARTNERS, "Territory released: " + t.city + ", " + t.state, box(`<p>Subscription ${esc(sub.id)} ended. ${esc(t.city)}, ${esc(t.state)} is open for sale again.</p>`));
+  }
+}
+
 const isOpen = (t: any) => t.status === "available" || (t.status === "pending" && (!t.pending_until || new Date(t.pending_until) < new Date()));
 
 async function confirm(sessionId: string) {
@@ -101,6 +163,7 @@ async function confirm(sessionId: string) {
     contact_phone: c.phone || null, paid_on: new Date().toISOString(), renews_on: renews.toISOString(), stripe_subscription: s.subscription || null,
     lead_email: c.email || null, listing_id: s.metadata?.listing || null, pending_until: null,
   }).eq("id", t.id);
+  if (!isMold(slug)) await markSubmissionPaid(sb, slug, c.email || "");
   const kind = isMold(slug) ? "mold inspector territory" : "territory";
   await mail(PARTNERS, (isMold(slug) ? "MOLD TERRITORY SOLD: " : "TERRITORY SOLD: ") + place + " -> " + (company || c.name || c.email) + (conflict ? " (CHECK: possible double sale)" : ""),
     box(`<h2 style="margin:0 0 10px">Exclusive ${esc(kind)} sold: ${esc(place)}</h2>` + table({ Territory: slug, Price: "$" + t.price_annual + "/year", Company: company, Contact: c.name, Email: c.email, Phone: c.phone, Listing: s.metadata?.listing, "Stripe session": sessionId }) +
@@ -405,8 +468,9 @@ Deno.serve(async (req) => {
     if (sig) {
       if (!WHSEC || !(await verifyStripe(raw, sig))) return out({ error: "Bad signature" }, 400);
       const evt = JSON.parse(raw);
-      // Only sessions this function opened; water checkouts still opened by the old Apps Script are left to it
-      if (evt.type === "checkout.session.completed" && evt.data?.object?.id && evt.data.object.metadata?.source === "directory") await confirm(evt.data.object.id);
+      const o = evt.data?.object;
+      if (evt.type === "checkout.session.completed" && o?.id && o.metadata?.territory) await confirm(o.id);
+      if (evt.type === "customer.subscription.deleted" && o?.id) await subscriptionEnded(o.id);
       return out({ received: true });
     }
     let b: any = {}; try { b = JSON.parse(raw || "{}"); } catch { return out({ error: "Bad request" }, 400); }
@@ -415,14 +479,15 @@ Deno.serve(async (req) => {
     if (b.action === "status") {
       const svc = b.service === "water" ? "water" : "mold";
       const { data: ts } = await sb.from("territories").select("slug,status,pending_until,company_name,contact_phone,website,listing_id").eq("service", svc).neq("status", "available");
-      const taken: string[] = [], partners: Record<string, unknown> = {};
+      const taken: string[] = [], sold: string[] = [], pending: string[] = [], house: string[] = [], partners: Record<string, unknown> = {};
       (ts || []).forEach((t: any) => {
         if (isOpen(t)) return;
         taken.push(t.slug);
+        (t.status === "house" ? house : t.status === "pending" ? pending : sold).push(t.slug);
         if ((t.status === "sold" || t.status === "house") && t.company_name) partners[t.slug] = { company: t.company_name, phone: t.contact_phone || "", website: t.website || "", listing: t.listing_id || "" };
       });
       const { data: v } = await sb.from("form_submissions").select("listing_id").eq("kind", "directory_claim").eq("status", "Verified").like("listing_id", svc === "mold" ? "mold-%" : "%").not("listing_id", "is", null);
-      return out({ taken, partners, verified: (v || []).map((r: any) => r.listing_id) });
+      return out({ taken, sold, pending, house, partners, verified: (v || []).map((r: any) => r.listing_id) });
     }
 
     if (b.action === "claim") {
@@ -430,42 +495,57 @@ Deno.serve(async (req) => {
       const email = clip(b.email, 200), company = clip(b.company, 200), name = clip(b.name, 120);
       if (!company || !name || !okEmail(email)) return out({ error: "Please fill in your company, name and a valid email." }, 400);
       const code = "FAF-" + Date.now().toString(36).toUpperCase();
-      const data = { service: clip(b.service, 20) || "water", title: clip(b.title, 120), certification: clip(b.iicrc, 120), license_number: clip(b.license_number, 120), notes: clip(b.notes, 2000), page: clip(b.page_url, 500) };
+      if (!b.city && b.territory_id) { const { data: tt } = await sb.from("territories").select("city,state").eq("slug", clip(b.territory_id, 80)).maybeSingle(); if (tt) { b.city = tt.city; b.st = tt.state; } }
+      const data: Record<string, string> = { service: clip(b.service, 20) || "water", title: clip(b.title, 120), certification: clip(b.iicrc, 120), license_number: clip(b.license_number, 120), notes: clip(b.notes, 2000), page: clip(b.page_url, 500) };
+      for (const k of ["program", "business_phone", "insurance", "years", "badge_page", "utm_source", "utm_campaign", "landing_page", "referrer"]) if (b[k]) data[k] = clip(b[k], 500);
       const { error } = await sb.from("form_submissions").insert({ code, kind: "directory_claim", status: "New", company, name, email, phone: clip(b.phone, 40), website: clip(b.website, 300),
         city: clip(b.city, 80), state: clip(b.st, 4), territory_slug: clip(b.territory_id, 80) || null, listing_id: b.listing_id && b.listing_id !== "new" ? clip(b.listing_id, 160) : null, data });
       if (error) throw new Error(error.message);
-      await mail(PARTNERS, (data.service === "mold" ? "Mold inspector claim: " : "Directory claim: ") + company + (b.city ? " (" + clip(b.city, 80) + ")" : ""),
+      await mail(PARTNERS, (data.service === "mold" ? "Mold inspector claim: " : data.program ? "Verified badge application: " : "Directory claim: ") + company + (b.city ? " (" + clip(b.city, 80) + ")" : ""),
         box(`<h2 style="margin:0 0 10px">New ${data.service === "mold" ? "mold inspector" : "directory"} claim</h2>` + table({ Company: company, Name: name, Title: data.title, Email: email, Phone: b.phone, Website: b.website, City: b.city ? b.city + ", " + b.st : "", Listing: b.listing_id, Certification: data.certification, License: data.license_number, Notes: data.notes, Claim: code }) +
           `<p>Check the details, then set the claim to Verified in the <a href="${SITE}/admin/">admin dashboard Inbox</a>.</p>`), email);
       return out({ ok: true, id: code });
     }
 
     if (b.action === "checkout") {
-      const slug = clip(b.t, 80);
-      const { data: t } = await sb.from("territories").select("*").eq("slug", slug).maybeSingle();
-      if (!t) return out({ error: "That territory wasn't found." }, 404);
-      if (!isOpen(t)) return out({ error: "Sorry, " + t.city + " was just taken or is in checkout. Claim your free listing to join the waitlist." }, 409);
-      const mold = isMold(slug), place = t.city + ", " + t.state;
-      const back = mold ? SITE + "/mold-inspectors/" : SITE + "/territories/";
-      const expires = Math.floor(Date.now() / 1000) + 31 * 60;
-      const s = await stripe("POST", "checkout/sessions", {
-        "mode": "subscription",
-        "line_items[0][quantity]": "1",
-        "line_items[0][price_data][currency]": "usd",
-        "line_items[0][price_data][unit_amount]": String(Math.round(Number(t.price_annual) * 100)),
-        "line_items[0][price_data][recurring][interval]": "year",
-        "line_items[0][price_data][product_data][name]": (mold ? "FixAFlood exclusive mold inspector: " : "FixAFlood exclusive territory: ") + place,
-        "line_items[0][price_data][product_data][description]": mold ? "12-month exclusive mold inspector listing, every FixAFlood mold inspection request in this territory included. Renews yearly." : "12-month exclusive license, every FixAFlood lead in this territory included. Renews yearly.",
-        "metadata[territory]": slug, "metadata[listing]": clip(b.l, 160), "metadata[source]": "directory",
-        "subscription_data[metadata][territory]": slug,
-        "custom_fields[0][key]": "company", "custom_fields[0][label][type]": "custom", "custom_fields[0][label][custom]": "Company name", "custom_fields[0][type]": "text",
-        "phone_number_collection[enabled]": "true", "billing_address_collection": "required", "allow_promotion_codes": "true",
-        "consent_collection[terms_of_service]": "required", "expires_at": String(expires),
-        "success_url": back + "welcome/?session_id={CHECKOUT_SESSION_ID}",
-        "cancel_url": mold ? SITE + "/mold-inspectors/claim/?t=" + encodeURIComponent(slug) : SITE + "/territories/?canceled=" + encodeURIComponent(slug) + "#tmap",
-      });
-      await sb.from("territories").update({ status: "pending", pending_until: new Date(expires * 1000).toISOString(), checkout_session: s.id }).eq("id", t.id);
-      return out({ url: s.url });
+      const r = await makeCheckout(sb, clip(b.t, 80), clip(b.l, 160));
+      return out(r, r.error ? (r.code || 400) : 200);
+    }
+
+    if (b.action === "territory") {
+      // Territory application (contractor wants a city)
+      if (clip(b.company_website)) return out({ ok: true });
+      const email = clip(b.email, 200), company = clip(b.company, 200);
+      if (!company || !okEmail(email)) return out({ error: "Please fill in your company and a valid email." }, 400);
+      const code = "FAF-" + Date.now().toString(36).toUpperCase(), terr = [].concat(b.territories || []).map((x: unknown) => clip(x, 80)).join(", ");
+      const data: Record<string, string> = {};
+      for (const k of ["company", "name", "title", "email", "phone", "website", "license_number", "years", "iicrc", "dispatch247", "notes", "utm_source", "utm_campaign", "page_url", "landing_page"]) if (b[k]) data[k] = clip(b[k], 2000);
+      data.territories = terr;
+      const { error } = await sb.from("form_submissions").insert({ code, kind: "territory_application", status: "New", company, name: clip(b.name, 120), email, phone: clip(b.phone, 40), website: clip(b.website, 300), territory_slug: terr || null, data });
+      if (error) throw new Error(error.message);
+      await mail(PARTNERS, "Territory application: " + company + " -> " + terr, box(`<h2 style="margin:0 0 10px">Territory application</h2>` + table({ ...data, Application: code }) + `<p>It's in the <a href="${SITE}/admin/">admin dashboard</a> Inbox.</p>`), email);
+      return out({ ok: true, id: code });
+    }
+
+    if (b.action === "listing") {
+      // A business adds its own listing; "exclusive" goes straight to checkout for its city, "waitlist" just joins the list
+      if (clip(b.company_website)) return out({ ok: true });
+      const email = clip(b.email, 200), company = clip(b.company, 200);
+      if (!company || !okEmail(email)) return out({ error: "Please fill in your company and a valid email." }, 400);
+      let slug = "";
+      try { slug = await ensureTerritory(sb, b.city, b.st); } catch (e) { return out({ error: (e as Error).message }, 400); }
+      const code = "FAF-" + Date.now().toString(36).toUpperCase(), plan = b.plan === "waitlist" ? "waitlist" : "exclusive";
+      const data: Record<string, string> = { plan };
+      for (const k of ["company", "business_phone", "website", "street", "city", "st", "zip", "description", "iicrc", "license_number", "name", "email", "phone", "page_url", "utm_source", "utm_campaign"]) if (b[k]) data[k] = clip(b[k], 2000);
+      data.services = [].concat(b.services || []).map((x: unknown) => clip(x, 80)).join(", ");
+      const { error } = await sb.from("form_submissions").insert({ code, kind: "listing", status: plan === "waitlist" ? "Waitlist" : "Awaiting payment", company, name: clip(b.name, 120), email, phone: clip(b.phone, 40) || clip(b.business_phone, 40), website: clip(b.website, 300), city: clip(b.city, 80), state: clip(b.st, 4).toUpperCase(), territory_slug: slug, data });
+      if (error) throw new Error(error.message);
+      await mail(PARTNERS, (plan === "waitlist" ? "Waitlist: " : "New listing (sent to checkout): ") + company + " | " + clip(b.city, 80) + ", " + clip(b.st, 4).toUpperCase(),
+        box(`<h2 style="margin:0 0 10px">${plan === "waitlist" ? "Waitlist sign-up" : "New listing, sent to checkout"}</h2>` + table({ ...data, Territory: slug, Submission: code }) +
+          `<p>Once they pay, it changes to Paid in the <a href="${SITE}/admin/">admin dashboard</a> Inbox. Verify them, then approve the listing.</p>`), email);
+      if (plan === "waitlist") return out({ ok: true, id: code });
+      const r = await makeCheckout(sb, slug, "");
+      return out({ ok: true, id: code, ...r });
     }
 
     if (b.action === "mold_request") {

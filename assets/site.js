@@ -40,28 +40,23 @@
       Object.assign(data, attr, { form: kind, page_url: location.href, landing_page: landing, referrer: document.referrer, submitted_at: new Date().toISOString() });
       var url = kind === "territory" ? window.FAF.territory : window.FAF.lead;
       btn.disabled = true; btn.textContent = "Sending...";
-      var sheet = window.FAF_CONFIG && window.FAF_CONFIG.LEAD_URL;
-      if (sheet) {
-        // Google Sheet lead catcher (logs + emails). no-cors: response is opaque, so treat send as success.
-        fetch(sheet, { method: "POST", mode: "no-cors", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify(data) })
-          .then(function () {
-            f.classList.add("done"); msg.className = "form-msg ok";
-            msg.textContent = kind === "territory" ? "Application received. We'll be in touch within one business day."
-              : kind === "claim" ? "Claim received. We'll verify your details and mark your listing Verified, usually within 2 business days."
-              : "Got it. A local restoration specialist will call you shortly.";
-            track(kind === "territory" ? "territory_application" : "generate_lead", {});
-            if (kind === "listing") {
-              msg.textContent = data.plan === "waitlist" ? "You're on the waitlist. We'll contact you if " + data.city + " opens up." : "Listing received.";
-              if (data.plan === "exclusive") {
-                msg.textContent = "Listing received. Opening secure checkout for your city...";
-                fetch(sheet + "?action=checkout&format=json&city=" + encodeURIComponent(data.city) + "&st=" + encodeURIComponent(data.st) + "&company=" + encodeURIComponent(data.company))
-                  .then(function (r) { return r.json(); })
-                  .then(function (j) { if (j.url) location.href = j.url; else msg.textContent = "Listing received. " + (j.error || "Checkout isn't available right now; we'll email you."); })
-                  .catch(function () { msg.textContent = "Listing received. Checkout isn't available right now; we'll email you."; });
-              }
-            }
-          })
-          .catch(function () { btn.disabled = false; btn.textContent = "Try Again"; msg.className = "form-msg err"; msg.textContent = "Something went wrong. Please email " + (window.FAF.email || "us") + "."; });
+      if (window.FAF_FN && ["claim", "listing", "territory"].indexOf(kind) > -1) {
+        data.action = kind;
+        window.FAF_FN(data).then(function (j) {
+          if (j.error) throw new Error(j.error);
+          f.classList.add("done"); msg.className = "form-msg ok";
+          msg.textContent = kind === "territory" ? "Application received. We'll be in touch within one business day."
+            : kind === "claim" ? (data.program ? "Application received. We'll verify your details and send your badge, usually within 2 business days." : "Claim received. We'll verify your details and mark your listing Verified, usually within 2 business days.")
+            : data.plan === "waitlist" ? "You're on the waitlist. We'll contact you if " + data.city + " opens up." : "Listing received.";
+          track(kind === "territory" ? "territory_application" : "generate_lead", {});
+          if (kind === "listing" && data.plan === "exclusive") {
+            if (j.url) { msg.textContent = "Listing received. Opening secure checkout for your city..."; location.href = j.url; }
+            else msg.textContent = "Listing received. " + (j.error || "Checkout isn't available for that city right now; we'll email you.");
+          }
+        }).catch(function (err) {
+          btn.disabled = false; btn.textContent = "Try Again"; msg.className = "form-msg err";
+          msg.textContent = (err && err.message && !/fetch|network/i.test(err.message) ? err.message + " " : "Something went wrong. ") + "Or email " + (window.FAF.email || "partners@fixaflood.com") + ".";
+        });
         return;
       }
       if (!url || /YOUR-DOMAIN/.test(url)) {
@@ -112,15 +107,11 @@
     var c = document.querySelector('form[data-form="territory"] [name="company"]');
     if (c) setTimeout(function () { c.focus({ preventScroll: true }); }, 600);
   }
-  function buyUrl(tid) {
-    var base = (window.FAF_CONFIG || {}).LEAD_URL || "";
-    return base ? base + "?action=checkout&t=" + encodeURIComponent(tid) : "#get-help";
-  }
+  function buyUrl(tid) { return "#get-help"; }
   /* Live status: territories sold or in checkout since the last site update show as taken */
   (function () {
-    var base = (window.FAF_CONFIG || {}).LEAD_URL;
-    if (!base || !window.fetch) return;
-    fetch(base + "?action=status").then(function (r) { return r.json(); }).then(function (j) {
+    if (!window.FAF_FN || !window.fetch) return;
+    window.FAF_FN({ action: "status", service: "water" }).then(function (j) {
       [].concat(j.sold || [], j.pending || [], j.house || []).forEach(function (tid) {
         Array.prototype.forEach.call(document.querySelectorAll('[data-tid="' + tid + '"]'), function (el) {
           el.classList.remove("open"); el.classList.add("taken");
@@ -131,11 +122,9 @@
     }).catch(function () {});
   })();
   function buy(a) {
-    var base = (window.FAF_CONFIG || {}).LEAD_URL;
-    if (!base || !window.fetch) { location.href = a.href; return; }
+    if (!window.FAF_FN || !window.fetch) { location.href = a.href; return; }
     var label = a.textContent; a.textContent = "Opening secure checkout..."; a.setAttribute("aria-busy", "true");
-    fetch(base + "?action=checkout&format=json&t=" + encodeURIComponent(a.getAttribute("data-buy")))
-      .then(function (r) { return r.json(); })
+    window.FAF_FN({ action: "checkout", t: a.getAttribute("data-buy") })
       .then(function (j) {
         if (j.url) { location.href = j.url; return; }
         a.textContent = label; a.removeAttribute("aria-busy");
@@ -235,7 +224,7 @@
 /* Directory: Verified badges, exclusive partner, competitor lockout, Lock-in buttons */
 (function () {
   if (window.FAF_MOLD) return;   // mold inspector pages use /assets/mold.js and the Supabase "directory" function
-  var base = (window.FAF_CONFIG || {}).LEAD_URL;
+  var base = !!window.FAF_FN;
   function esc(s) { return String(s || "").replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
   var buyBtns = document.querySelectorAll("a[data-buy]");
   Array.prototype.forEach.call(buyBtns, function (a) {
@@ -245,8 +234,7 @@
       e.preventDefault();
       var label = a.textContent; a.textContent = "Opening secure checkout...";
       var l = a.getAttribute("data-listing") || "";
-      fetch(base + "?action=checkout&format=json&t=" + encodeURIComponent(tid) + (l ? "&l=" + encodeURIComponent(l) : ""))
-        .then(function (r) { return r.json(); })
+      window.FAF_FN({ action: "checkout", t: tid, l: l })
         .then(function (j) { if (j.url) location.href = j.url; else { a.textContent = label; alertBox(a, j.error); } })
         .catch(function () { a.textContent = label; alertBox(a, "Checkout isn't available right now. Please email partners@fixaflood.com."); });
     });
@@ -254,7 +242,7 @@
   function alertBox(a, t) { var m = document.createElement("p"); m.className = "tmsg"; m.textContent = t || "Not available."; a.parentNode.insertBefore(m, a.nextSibling); }
   var holder = document.getElementById("dpartner"), prof = document.querySelector(".dprofile");
   if (!base || !window.fetch || (!holder && !prof && !document.querySelector(".dcard"))) return;
-  fetch(base + "?action=status").then(function (r) { return r.json(); }).then(function (j) {
+  window.FAF_FN({ action: "status", service: "water" }).then(function (j) {
     (j.verified || []).forEach(function (lid) {
       Array.prototype.forEach.call(document.querySelectorAll('[data-lid="' + lid + '"] .dbadge'), function (b) { b.className = "dbadge ok"; b.textContent = "Verified"; });
     });

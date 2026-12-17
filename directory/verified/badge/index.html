@@ -37,10 +37,10 @@
 <div class="bopt"><img src="/assets/badge/fixaflood-verified-light.svg" width="240" height="80" alt=""><h3>Light badge</h3><textarea readonly rows="3" data-k="fixaflood-verified-light.svg|240|80"></textarea><button class="btn btn-primary" type="button">Copy code</button></div>
 <div class="bopt"><img src="/assets/badge/fixaflood-verified-seal.svg" width="120" height="120" alt=""><h3>Round seal</h3><textarea readonly rows="3" data-k="fixaflood-verified-seal.svg|120|120"></textarea><button class="btn btn-primary" type="button">Copy code</button></div>
 <p class="muted small">Questions? Email partners@fixaflood.com.</p></div></section>
-<script>window.addEventListener("load",function(){var l=new URLSearchParams(location.search).get("l"),m=document.getElementById("bmsg"),w=document.getElementById("bwrap"),u=(window.FAF_CONFIG||{}).LEAD_URL;
+<script>window.addEventListener("load",function(){var l=new URLSearchParams(location.search).get("l"),m=document.getElementById("bmsg"),w=document.getElementById("bwrap");
 function e(x){return String(x).replace(/&/g,"&amp;").replace(/"/g,"&quot;").replace(/</g,"&lt;");}
 if(!l){m.innerHTML='Open this page from the link in your verification email, or <a href="/directory/verified/">apply for the badge</a>.';return;}
-Promise.all([fetch("/data/listings.json").then(function(r){return r.json()}),u?fetch(u+"?action=status").then(function(r){return r.json()}):Promise.resolve({})]).then(function(a){
+Promise.all([fetch("/data/listings.json").then(function(r){return r.json()}),window.FAF_FN?window.FAF_FN({action:"status",service:"water"}):Promise.resolve({})]).then(function(a){
 var c=a[0][l],v=(a[1].verified||[]).indexOf(l)>-1;
 if(!c){m.textContent="We couldn't find that listing. Email partners@fixaflood.com and we'll sort it out.";return;}
 if(!v){m.innerHTML=e(c.n)+" isn't verified yet. Verification usually takes 2 business days. <a href='/directory/verified/?l="+encodeURIComponent(l)+"'>Apply here</a> if you haven't.";return;}

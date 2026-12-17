@@ -62,7 +62,7 @@ var tid=f.st.value&&f.city.value?f.st.value.toLowerCase()+"-"+sl(f.city.value):"
 warn.hidden=!t;warn.textContent=t?f.city.value+" already has an exclusive partner. Submit to join the waitlist and we'll contact you if it opens.":"";
 btn.textContent=t?"Join the waitlist":"Continue to secure checkout";f.plan.value=t?"waitlist":"exclusive";}
 f.city.addEventListener("change",check);f.st.addEventListener("change",check);
-window.addEventListener("load",function(){var u=(window.FAF_CONFIG||{}).LEAD_URL;if(u&&window.fetch)fetch(u+"?action=status").then(function(r){return r.json()}).then(function(j){taken=[].concat(j.sold||[],j.pending||[],j.house||[]);check();}).catch(function(){});});check();})();</script>
+window.addEventListener("load",function(){if(window.FAF_FN)window.FAF_FN({action:"status",service:"water"}).then(function(j){taken=[].concat(j.sold||[],j.pending||[],j.house||[]);check();}).catch(function(){});});check();})();</script>
 </main>
 <footer class="site"><div class="wrap">
 <div class="fgrid">
