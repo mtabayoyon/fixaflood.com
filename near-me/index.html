@@ -51,7 +51,7 @@
 <section class="wrap nm-results" id="nmResults" hidden>
 <h2 id="nmTitle"></h2>
 <p class="muted" id="nmNote"></p>
-<div class="dgrid" id="nmList"></div>
+<div class="nm-grid" id="nmList"></div>
 <p class="small" id="nmMore"></p>
 
 <div class="nm-req" id="nmReq">
@@ -81,7 +81,7 @@
 .nm-find input{flex:1;min-width:120px;padding:11px 12px;border:1px solid var(--line);border-radius:10px;font:inherit}
 .nm-or{color:#5b6676}
 .nm-results{padding-top:26px;padding-bottom:40px;scroll-margin-top:96px}
-.nm-results .dgrid{display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));margin:14px 0}
+.nm-results .nm-grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));margin:14px 0}
 .nm-req{margin-top:30px;border:1px solid var(--line);border-radius:16px;padding:20px;max-width:720px;background:#fbfcfe}
 .nm-req h2{margin-top:0}
 .nm-req label{display:block;font-weight:600;font-size:.92rem;margin:0 0 12px;flex:1 1 220px}
@@ -92,67 +92,23 @@
 .nm-hp{position:absolute;left:-9999px}
 .nm-msg.err{color:#b42318}.nm-msg.ok{color:#11743b;font-weight:600}
 </style>
+<script src="/assets/nearme.js?v=20261217"></script>
 <script>
 (function () {
-  var T0 = Date.now(), svc = "water", data = null, status = {}, cur = null;
-  var HOUSE_ZIP3 = ["940","941","943","944","945","946","947","948","949","950","951","954"];
-  var HOUSE_METROS = ["ca-oakland","ca-petaluma","ca-san-francisco","ca-san-jose","ca-santa-rosa","ca-sunnyvale","ca-walnut-creek"];
+  var T0 = Date.now(), svc = "water", cur = null;
   var $ = function (id) { return document.getElementById(id); };
   function esc(s) { return String(s || "").replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
   function msg(t, cls) { var m = $("nmMsg"); m.textContent = t || ""; m.className = "nm-msg small " + (cls || "muted"); }
-  function load() {
-    if (data) return Promise.resolve(data);
-    return fetch("/data/nearme.json").then(function (r) { return r.json(); }).then(function (j) { data = j; return j; });
-  }
-  function getStatus(s) {
-    if (status[s]) return Promise.resolve(status[s]);
-    if (!window.FAF_FN) return Promise.resolve({});
-    return window.FAF_FN({ action: "status", service: s }).then(function (j) { status[s] = j || {}; return status[s]; }).catch(function () { return {}; });
-  }
-  function km(a, b) { var p = Math.PI / 180, x = Math.sin((b[0] - a[0]) * p / 2), y = Math.sin((b[1] - a[1]) * p / 2); return 12742 * Math.asin(Math.sqrt(x * x + Math.cos(a[0] * p) * Math.cos(b[0] * p) * y * y)); }
-  function nearest(ll) {
-    var best = null;
-    Object.keys(data.metros).forEach(function (id) { var d = km(ll, data.metros[id].ll); if (!best || d < best.km) best = { id: id, km: d }; });
-    return best;
-  }
-  function card(l, badge) {
-    var tel = l[2] ? '<a class="dlink" href="tel:' + esc(l[2].replace(/[^0-9+]/g, "")) + '">' + esc(l[2]) + "</a>" : "";
-    var prof = l[6] ? '<a class="dlink" href="' + esc(l[6]) + '">Profile</a>' : "";
-    var rate = l[3] ? '<p class="dmeta"><span class="drate">&#9733; ' + l[3] + '</span> <span class="muted small">(' + Number(l[4]).toLocaleString() + " Google reviews)</span></p>" : "";
-    return '<article class="dcard"><div class="dtop"><h3>' + esc(l[1]) + "</h3>" + (badge || "") + "</div>" + rate +
-      (l[5] ? '<p class="muted small">' + esc(l[5]) + "</p>" : "") + '<p class="dcontact">' + tel + prof + "</p></article>";
-  }
   function show(loc) {
     cur = loc;
-    Promise.all([load(), getStatus(svc)]).then(function (r) {
-      var st = r[1] || {}, m = data.metros[loc.id], slug = svc === "mold" ? "mold-" + loc.id : loc.id;
-      var list = (svc === "mold" ? m.m : m.w) || [], more = svc === "mold" ? m.mu : m.wu;
-      var html = "", note = "";
-      var miles = Math.round(loc.km * 0.621);
-      if (miles > 40) note = "The closest area we cover is " + m.c + ", " + m.s + ", about " + miles + " miles away.";
-      var p = (st.partners || {})[slug];
-      var house = svc === "water" && (loc.zip3 ? HOUSE_ZIP3.indexOf(loc.zip3) > -1 : HOUSE_METROS.indexOf(loc.id) > -1);
-      var ex = '<span class="dbadge ex">Exclusive FixAFlood partner</span>';
-      if (p) {
-        var own = list.filter(function (l) { return l[0] === p.listing; })[0] || ["", p.company, p.phone, 0, 0, "", ""];
-        if (p.phone) own[2] = p.phone;
-        html = card(own, ex);
-      } else if (house) {
-        html = card(["", "Allied Restoration Company", "", 0, 0, "Serving the San Francisco Bay Area since 2011", ""], ex);
-      } else {
-        var ver = st.verified || [];
-        var claimed = list.filter(function (l) { return ver.indexOf(l[0]) > -1; });
-        var rest = list.filter(function (l) { return ver.indexOf(l[0]) < 0; });
-        claimed.forEach(function (l) { html += card(l, '<span class="dbadge ok">Verified</span>'); });
-        rest.slice(0, Math.max(0, 3 - claimed.length)).forEach(function (l) { html += card(l, ""); });
-      }
-      var what = svc === "mold" ? "mold inspectors" : "water damage companies";
-      $("nmTitle").textContent = (html ? "Local " + what + " near " : "Get help near ") + m.c + ", " + m.s;
-      $("nmNote").textContent = note;
-      $("nmList").innerHTML = html;
-      $("nmList").hidden = !html;
-      $("nmMore").innerHTML = more && !p && !house ? '<a href="' + esc(more) + '">See all ' + what + " in " + esc(m.c) + "</a>" : "";
-      $("nmReqTitle").textContent = p || house ? "Ask " + (p ? p.company : "Allied Restoration Company") + " for help" : "Not sure who to call? Ask once, we'll find someone";
+    var N = window.FAF_NEAR;
+    N.results(svc, loc).then(function (r) {
+      var m = r.metro, html = r.items.map(function (it) { return N.card(it[0], it[1]); }).join("");
+      $("nmTitle").textContent = (html ? "Local " + r.what + " near " : "Get help near ") + m.c + ", " + m.s;
+      $("nmNote").textContent = r.note;
+      $("nmList").innerHTML = html; $("nmList").hidden = !html;
+      $("nmMore").innerHTML = r.more ? '<a href="' + N.esc(r.more) + '">See all ' + r.what + " in " + N.esc(m.c) + "</a>" : "";
+      $("nmReqTitle").textContent = r.partnerName ? "Ask " + r.partnerName + " for help" : "Not sure who to call? Ask once, we'll find someone";
       $("nmReqSub").textContent = svc === "mold" ? "Tell us about the problem. A local mold inspector will call you back." : "Tell us what happened. A local water damage company will call you back, usually within minutes.";
       var z = document.querySelector('#nmForm [name="zip"]'); if (loc.zip) z.value = loc.zip;
       $("nmResults").hidden = false; msg("");
@@ -160,12 +116,13 @@
     }).catch(function () { msg("Something went wrong loading companies. Please call 1-855-349-2356.", "err"); });
   }
   function byZip(zip) {
-    load().then(function () {
-      var z3 = zip.slice(0, 3), hit = data.zip3[z3];
-      if (!hit) { msg("We couldn't find that ZIP code. Please check it and try again.", "err"); return; }
-      show({ id: hit[0], km: hit[1], zip: zip, zip3: z3 });
-    });
+    window.FAF_NEAR.locate({ zip: zip }).then(show).catch(function () { msg("We couldn't find that ZIP code. Please check it and try again.", "err"); });
   }
+  document.addEventListener("click", function (e) {
+    var a = e.target.closest && e.target.closest("[data-nm-req]"); if (!a) return;
+    e.preventDefault(); $("nmReq").scrollIntoView({ behavior: "smooth", block: "start" });
+    setTimeout(function () { var f = document.querySelector('#nmForm [name="first"]'); if (f) f.focus({ preventScroll: true }); }, 500);
+  });
   Array.prototype.forEach.call(document.querySelectorAll(".nm-tab"), function (b) {
     b.addEventListener("click", function () {
       svc = b.getAttribute("data-svc");
@@ -186,10 +143,11 @@
     if (!navigator.geolocation) { msg("Your browser can't share location. Type your ZIP code instead.", "err"); return; }
     msg("Finding your location...");
     navigator.geolocation.getCurrentPosition(function (pos) {
-      load().then(function () { var n = nearest([pos.coords.latitude, pos.coords.longitude]); show({ id: n.id, km: n.km }); });
+      window.FAF_NEAR.locate({ ll: [pos.coords.latitude, pos.coords.longitude] }).then(show);
     }, function () { msg("We couldn't get your location. Type your ZIP code instead.", "err"); }, { timeout: 10000, maximumAge: 600000 });
   });
   if (/^\d{5}$/.test(q.get("zip") || "")) { $("nmZip").value = q.get("zip"); byZip(q.get("zip")); }
+  else if (/^-?[\d.]+,-?[\d.]+$/.test(q.get("ll") || "")) { var ll = q.get("ll").split(",").map(Number); window.FAF_NEAR.locate({ ll: ll }).then(show); }
 
   $("nmForm").addEventListener("submit", function (e) {
     e.preventDefault();
@@ -214,6 +172,7 @@
   });
 })();
 </script>
+
 
 
 <footer class="site"><div class="wrap">
