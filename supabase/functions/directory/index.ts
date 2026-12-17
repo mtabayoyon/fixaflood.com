@@ -323,9 +323,14 @@ function diyPrice(cfg: any, o: any) {
     const sub = lines.reduce((a, l) => a + l.qty * l.unit_price, 0);
     if (sub < (S.d_minimum || 0)) lines.push({ description: "Minimum order adjustment", unit: "EA", qty: 1, unit_price: Math.round(((S.d_minimum || 0) - sub) * 100) / 100 });
   } else {
-    am = P.air_movers; de = P.dehus; sc = P.air_scrubbers;
-    lines.push({ description: P.name + ", first " + minDays + " days", unit: "EA", qty: 1, unit_price: Number(P.price) });
+    lines.push({ description: P.name + " (" + diyEquip({ am: P.air_movers, de: P.dehus, sc: P.air_scrubbers }) + "), first " + minDays + " days", unit: "EA", qty: 1, unit_price: Number(P.price) });
     if (days > minDays) lines.push({ description: "Extra rental days", unit: "DA", qty: days - minDays, unit_price: Number(P.extra_day) });
+    // optional extra equipment on top of the package, at the build-your-own daily rates
+    const xa = Math.max(0, Math.min(40, Math.round(Number(o.air_movers) || 0)) - P.air_movers), xd = Math.max(0, Math.min(20, Math.round(Number(o.dehus) || 0)) - P.dehus), xs = Math.max(0, Math.min(10, Math.round(Number(o.air_scrubbers) || 0)) - P.air_scrubbers);
+    if (xa) lines.push({ description: "Extra air movers (" + xa + " x " + days + " days)", unit: "DA", qty: xa * days, unit_price: S.d_air_mover_day });
+    if (xd) lines.push({ description: "Extra dehumidifiers (" + xd + " x " + days + " days)", unit: "DA", qty: xd * days, unit_price: S.d_dehu_day });
+    if (xs) lines.push({ description: "Extra air scrubbers (" + xs + " x " + days + " days)", unit: "DA", qty: xs * days, unit_price: S.d_air_scrubber_day });
+    am = P.air_movers + xa; de = P.dehus + xd; sc = P.air_scrubbers + xs;
   }
   lines.push({ description: "Delivery and pickup (within " + S.free_miles + " miles)", unit: "EA", qty: 1, unit_price: S.delivery });
   if (o.setup) lines.push({ description: "Setup and placement", unit: "EA", qty: 1, unit_price: S.setup });

@@ -36,7 +36,7 @@
 <p class="dy-warn"><b>Before you DIY:</b> water hides in walls, under floors and in ceilings, and wet materials can grow mold in 24 to 48 hours. Sewage, a lot of water, or wet ceilings? <a href="/near-me/">Get a pro instead</a>.</p>
 <form id="dyForm" class="su-form" novalidate>
 <fieldset><legend>1. Pick a package</legend><div class="dy-pk" id="dyPk">Loading packages...</div>
-<div class="dy-d" id="dyD" hidden><label>Air movers<input type="number" name="air_movers" min="0" max="40" value="2"></label><label>Dehumidifiers<input type="number" name="dehus" min="0" max="20" value="1"></label><label>Air scrubbers<input type="number" name="air_scrubbers" min="0" max="10" value="0"></label></div>
+<p id="dyDHead" style="margin:0 0 6px;font-weight:700">Equipment</p><div class="dy-d" id="dyD"><label>Air movers<input type="number" name="air_movers" min="0" max="40" value="2"></label><label>Dehumidifiers<input type="number" name="dehus" min="0" max="20" value="1"></label><label>Air scrubbers<input type="number" name="air_scrubbers" min="0" max="10" value="0"></label></div>
 <div class="su-row"><label>How many days?<input type="number" name="days" min="3" max="60" value="3"></label><label>Delivery date<input type="date" name="start"></label></div>
 <div class="dy-chk"><label><input type="checkbox" name="setup"> <span>Setup and placement by the pro (<span id="pSetup"></span>)</span></label>
 <label><input type="checkbox" name="moisture_check"> <span>Pro moisture check at pickup (<span id="pCheck"></span>), recommended</span></label></div>
@@ -72,11 +72,13 @@
 .dy-pk b{display:block;color:#0b2545;font-size:1.05rem}.dy-pk .pr{font-size:1.4rem;font-weight:800;color:#0b2545;margin:6px 0}.dy-pk span{color:#5b6676;font-size:.9rem}
 .dy-d{display:flex;gap:14px;flex-wrap:wrap;margin:0 0 14px}.dy-d label{flex:1 1 160px}.dy-sum{border:1px solid var(--line);border-radius:14px;padding:14px 16px;background:#f6f9fc;margin:14px 0}
 .dy-sum table{width:100%;border-collapse:collapse}.dy-sum td{padding:4px 0}.dy-sum td:last-child{text-align:right}.dy-sum .tot td{font-weight:800;font-size:1.15rem;border-top:1px solid var(--line);padding-top:8px}
-.dy-warn{border-left:4px solid #b7791f;background:#fff8eb;padding:10px 14px;border-radius:8px;font-size:.93rem}.dy-chk label{display:flex;gap:8px;align-items:center;font-weight:500}</style><script>
+.dy-warn{border-left:4px solid #b7791f;background:#fff8eb;padding:10px 14px;border-radius:8px;font-size:.93rem}.dy-chk label{display:flex!important;gap:10px;align-items:center;font-weight:500;margin:0 0 8px}.dy-chk input{width:auto!important;display:inline-block!important;margin:0!important}</style><script>
 window.addEventListener("load", function () {
   var f = document.getElementById("dyForm"), pkBox = document.getElementById("dyPk"), sum = document.getElementById("dySum"), msg = document.getElementById("dyMsg"), C = null, T0 = Date.now();
   var usd = function (n) { return "$" + Number(n || 0).toLocaleString("en-US", { minimumFractionDigits: (Number(n) % 1 ? 2 : 0), maximumFractionDigits: 2 }); };
   var esc = function (s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); };
+  function eq(am, de, sc) { return [am ? am + " air mover" + (am > 1 ? "s" : "") : "", de ? de + " dehumidifier" + (de > 1 ? "s" : "") : "", sc ? sc + " air scrubber" + (sc > 1 ? "s" : "") : ""].filter(Boolean).join(", "); }
+  var lastPkg = "";
   function pkg() { var r = f.querySelector("[name=package]:checked"); return r ? r.value : ""; }
   function n(name) { return Math.max(0, Math.round(Number(f.elements[name].value) || 0)); }
   function price() {
@@ -90,8 +92,12 @@ window.addEventListener("load", function () {
       var sub = L.reduce(function (a, x) { return a + x[1]; }, 0);
       if (sub && sub < S.d_minimum) L.push(["Minimum order adjustment", S.d_minimum - sub]);
     } else {
-      L.push([P.name + ", first " + minD + " days", Number(P.price)]);
+      L.push([P.name + " (" + eq(P.air_movers, P.dehus, P.air_scrubbers) + "), first " + minD + " days", Number(P.price)]);
       if (days > minD) L.push(["Extra days (" + (days - minD) + " x " + usd(P.extra_day) + ")", (days - minD) * Number(P.extra_day)]);
+      var xa = Math.max(0, n("air_movers") - P.air_movers), xd = Math.max(0, n("dehus") - P.dehus), xs = Math.max(0, n("air_scrubbers") - P.air_scrubbers);
+      if (xa) L.push(["Extra air movers (" + xa + " x " + days + " days)", xa * days * S.d_air_mover_day]);
+      if (xd) L.push(["Extra dehumidifiers (" + xd + " x " + days + " days)", xd * days * S.d_dehu_day]);
+      if (xs) L.push(["Extra air scrubbers (" + xs + " x " + days + " days)", xs * days * S.d_air_scrubber_day]);
     }
     L.push(["Delivery and pickup (within " + S.free_miles + " miles)", S.delivery]);
     if (f.elements.setup.checked) L.push(["Setup and placement", S.setup]);
@@ -100,9 +106,14 @@ window.addEventListener("load", function () {
   }
   function render() {
     Array.prototype.forEach.call(pkBox.querySelectorAll("label"), function (l) { l.classList.toggle("on", l.querySelector("input").checked); });
-    document.getElementById("dyD").hidden = pkg() !== "D";
+    var Pk = C.packages.filter(function (p) { return p.code === pkg(); })[0];
+    if (Pk && Pk.code !== lastPkg) { lastPkg = Pk.code; if (Pk.code !== "D") { f.elements.air_movers.value = Pk.air_movers; f.elements.dehus.value = Pk.dehus; f.elements.air_scrubbers.value = Pk.air_scrubbers; } }
+    if (Pk && Pk.code !== "D") { ["air_movers","dehus","air_scrubbers"].forEach(function (k) { var inc = k === "air_movers" ? Pk.air_movers : k === "dehus" ? Pk.dehus : Pk.air_scrubbers; f.elements[k].min = inc; if (n(k) < inc) f.elements[k].value = inc; }); }
+    else ["air_movers","dehus","air_scrubbers"].forEach(function (k) { f.elements[k].min = 0; });
+    document.getElementById("dyDHead").textContent = Pk && Pk.code !== "D" ? "Equipment included (add more if you need it, billed per day)" : "Equipment (pick how many)";
     var q = price(); if (!q) { sum.innerHTML = "<p class='muted' style='margin:0'>Pick a package to see your price.</p>"; return; }
-    sum.innerHTML = "<table>" + q.lines.map(function (x) { return "<tr><td>" + esc(x[0]) + "</td><td>" + usd(x[1]) + "</td></tr>"; }).join("") + "<tr class='tot'><td>Total</td><td>" + usd(q.total) + "</td></tr></table>" +
+    var P = C.packages.filter(function (p) { return p.code === pkg(); })[0], E = eq(n("air_movers"), n("dehus"), n("air_scrubbers"));
+    sum.innerHTML = "<p style='margin:0 0 8px'><b>Equipment delivered:</b> " + esc(E || "pick at least one piece") + " for " + Math.max(C.settings.min_days || 3, n("days")) + " days" + (P.code === "B" ? ", plus a moisture meter" : "") + "</p><table>" + q.lines.map(function (x) { return "<tr><td>" + esc(x[0]) + "</td><td>" + usd(x[1]) + "</td></tr>"; }).join("") + "<tr class='tot'><td>Total</td><td>" + usd(q.total) + "</td></tr></table>" +
       "<p class='small muted' style='margin:6px 0 0'>Plus " + usd(C.settings.per_mile) + "/mile past " + C.settings.free_miles + " miles, if needed.</p>";
   }
   if (!window.FAF_FN) { pkBox.textContent = "Ordering isn't available right now. Call 1-855-349-2356."; return; }
