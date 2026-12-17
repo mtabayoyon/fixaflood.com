@@ -936,6 +936,31 @@ Deno.serve(async (req) => {
       return out({ ok: true, won: true, lead: { name: (l.first_name + " " + (l.last_name || "")).trim(), phone: l.phone, email: l.email, zip: l.zip, address: l.address, description: place } });
     }
 
+    if (b.action === "pro_signup") {
+      if (clip(b.company_website)) return out({ ok: true });   // honeypot
+      const TYPES: Record<string, string> = { restoration: "Water / fire restoration", mold: "Mold inspection / testing", leak: "Leak detection", plumber: "Plumbing" };
+      const CHOICES: Record<string, string> = { free: "Free listing", exclusive: "Exclusive territory", portal: "Pro Portal subscription", unsure: "Not sure yet" };
+      const type = TYPES[clip(b.type, 20)] ? clip(b.type, 20) : "", choice = CHOICES[clip(b.choice, 20)] ? clip(b.choice, 20) : "unsure";
+      const company = clip(b.company, 200), name = clip(b.name, 120), email = clip(b.email, 200).toLowerCase(), phone = clip(b.phone, 40);
+      if (!type) return out({ error: "Please pick what kind of company you are." }, 400);
+      if (!company || !name || !okEmail(email)) return out({ error: "Please fill in your company, name and a valid email." }, 400);
+      const city = clip(b.city, 80), st = clip(b.st, 4).toUpperCase(), zip = clip(b.zip, 10);
+      const code = "JOIN-" + Date.now().toString(36).toUpperCase();
+      const live = type === "restoration" || type === "mold";
+      let next = "", note = "";
+      if (choice === "portal") next = "/pricing/signup/?plan=starter";
+      else if (choice === "free" && live) next = type === "mold" ? "/mold-inspectors/claim/" : "/directory/claim/";
+      else if (choice === "exclusive" && live) next = type === "mold" ? "/mold-inspectors/claim/" : "/territories/";
+      else if (!live) note = TYPES[type] + " listings open soon. You're on the list, and we'll email you as soon as your city goes live.";
+      else note = "Thanks. Someone from FixAFlood will call you to go over your options.";
+      await sb.from("form_submissions").insert({ code, kind: "pro_signup", status: live ? "New" : "Waitlist", company, name, email, phone, website: clip(b.website, 300),
+        city, state: st, data: { type, choice, zip, page: clip(b.page_url, 500) } });
+      const row = (k: string, v: string) => v ? "<tr><td style='padding:4px 12px 4px 0;color:#5b6676'>" + k + "</td><td style='padding:4px 0'><b>" + esc(v) + "</b></td></tr>" : "";
+      await mail(PARTNERS, "PRO SIGNUP: " + company + " (" + TYPES[type] + ", " + CHOICES[choice] + ")",
+        "<p>New pro signup in the queue (" + code + ").</p><table>" + row("Type", TYPES[type]) + row("Wants", CHOICES[choice]) + row("Company", company) + row("Name", name) +
+        row("Email", email) + row("Phone", phone) + row("Website", clip(b.website, 300)) + row("Location", [city, st, zip].filter(Boolean).join(", ")) + "</table>", email).catch(() => {});
+      return out({ ok: true, next, note });
+    }
     if (b.action === "plan_checkout") {
       if (clip(b.company_website)) return out({ ok: true });   // honeypot
       const plan = clip(b.plan, 20), P = PLANS[plan];
