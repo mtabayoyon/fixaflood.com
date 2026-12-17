@@ -1221,9 +1221,9 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
 
   // ================= Templates =================
   let tpls = [], tplOpen = null, tplLines = [], priceRows = [], priceDirty = new Set();
-  const PCS = ['Water','Recon','Enviro','Contents','Other'];
+  const PCS = ['DIY Rental','Water','Recon','Enviro','Contents','Other'];
   async function loadTemplates(keep){
-    const { data, error } = await db.from('estimate_templates').select('*, estimate_template_lines(count)').eq('company_id', co.id).order('profit_center').order('sort').order('name');
+    const { data, error } = await db.from('estimate_templates').select('*, estimate_template_lines(count)').eq('company_id', co.id).order('sort').order('profit_center').order('name');
     if (error) return flash(error.message, false);
     tpls = data || []; renderTplList(); if (keep && tplOpen) openTpl(tplOpen);
   }

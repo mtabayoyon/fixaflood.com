@@ -124,7 +124,7 @@ tr.sec td{background:#f3f7fb;font-weight:700;color:var(--navy)}
   </div>
 
   <div class="card noprint">
-    <div class="bar"><strong>Save these lines as a template</strong><input id="tName" placeholder="Template name"><select id="tPc"><option>Water</option><option>Recon</option><option>Enviro</option><option>Contents</option><option>Other</option></select>
+    <div class="bar"><strong>Save these lines as a template</strong><input id="tName" placeholder="Template name"><select id="tPc"><option>DIY Rental</option><option>Water</option><option>Recon</option><option>Enviro</option><option>Contents</option><option>Other</option></select>
       <button class="act alt" id="saveTpl">Save as new template</button></div>
     <p class="muted small" style="margin:6px 0 0">Quantities are saved as entered. Anyone on your team can use the template on other jobs.</p>
   </div>
@@ -174,7 +174,7 @@ tr.sec td{background:#f3f7fb;font-weight:700;color:var(--navy)}
 
   // ---- price list + templates for this company
   prices = (await db.from('price_items').select('*').eq('company_id', lead.company_id).eq('active', true).order('category').order('description').limit(5000)).data || [];
-  templates = (await db.from('estimate_templates').select('*, estimate_template_lines(*)').eq('company_id', lead.company_id).eq('archived', false).order('profit_center').order('sort').order('name')).data || [];
+  templates = (await db.from('estimate_templates').select('*, estimate_template_lines(*)').eq('company_id', lead.company_id).eq('archived', false).order('sort').order('profit_center').order('name')).data || [];
   const pcs = [...new Set(templates.map(t=>t.profit_center))];
   $('#tpl').innerHTML = '<option value="">Start from a template...</option>' + pcs.map(pc => '<optgroup label="'+esc(pc)+'">' + templates.filter(t=>t.profit_center===pc)
     .map(t=>'<option value="'+t.id+'">'+esc(t.name)+' ('+(t.estimate_template_lines||[]).length+' lines)</option>').join('') + '</optgroup>').join('');
