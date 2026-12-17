@@ -45,7 +45,7 @@
       (phone ? '<p class="nmc-phone">Phone: <a href="tel:' + esc(phone.replace(/[^0-9+]/g, "")) + '">' + esc(phone) + "</a></p>" : "") +
       (l[5] ? '<p class="nmc-addr">' + esc(l[5]) + "</p>" : "") +
       (web ? '<p class="nmc-addr">' + esc(host(web)) + "</p>" : "") +
-      (web && !/^mold-/.test(l[0] || "") ? '<p class="nmc-svc">Services: ' + ["Water damage restoration", "Fire damage restoration", "Mold remediation"].map(function (t) { return '<a href="' + esc(web) + '" target="_blank" rel="noopener">' + t + "</a>"; }).join(" &middot; ") + "</p>" : "") +
+      (web ? '<p class="nmc-svc">Services: ' + (/^mold-/.test(l[0] || "") ? ["Mold testing", "Air quality testing", "Hazardous materials testing"] : ["Water damage restoration", "Fire damage restoration", "Mold remediation"]).map(function (t) { return '<a href="' + esc(web) + '" target="_blank" rel="noopener">' + t + "</a>"; }).join(" &middot; ") + "</p>" : "") +
       '<p class="nmc-links">' + links + "</p></article>";
   }
   // -> {metro, slug, partner(bool), house(bool), items:[[row, badgeHtml]], more, note, what}
