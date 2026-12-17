@@ -975,14 +975,27 @@ Deno.serve(async (req) => {
         const html = "<p>New " + r.rating + "-star review of <b>" + esc(r.company) + "</b> on FixAFlood:</p><blockquote style='border-left:3px solid #d6dde7;margin:0;padding:4px 12px'>" + esc(r.body) + "<br><i>- " + esc(r.reviewer_name) + "</i></blockquote>" +
           "<p><a href='" + page + "'>See it on the profile</a> &middot; <a href='" + replyLink + "'>Post a public reply</a></p>";
         await mail(PARTNERS, "NEW REVIEW (" + r.rating + " stars): " + r.company, html + "<p style='color:#5b6676;font-size:13px'>Reviewer: " + esc(r.reviewer_email) + "</p>").catch(() => {});
-        let to = "";
+        // find the company's email: verified claim first, then the directory contact lists
+        let to = "", unsubTok = "", claimed = false;
         if (r.listing_id) {
-          for (const tb of ["mold_contacts", "water_contacts"]) {
-            const { data: c } = await sb.from(tb).select("email,unsubscribed_at").eq("listing_id", r.listing_id).maybeSingle();
-            if (c?.email && !c.unsubscribed_at) { to = c.email; break; }
+          const { data: cl } = await sb.from("form_submissions").select("email").eq("kind", "directory_claim").eq("status", "Verified").eq("listing_id", r.listing_id).limit(1).maybeSingle();
+          if (cl?.email) { to = cl.email; claimed = true; }
+        }
+        if (!to) {
+          const lookups: [string, string, string][] = [];
+          if (r.listing_id) lookups.push(["mold_contacts", "listing_id", r.listing_id], ["water_contacts", "listing_id", r.listing_id]);
+          if (r.listing.startsWith("/plumbers/")) lookups.push(["plumber_contacts", "profile_path", r.listing]);
+          for (const [tb, col, val] of lookups) {
+            const { data: c } = await sb.from(tb).select("email,token,unsubscribed_at").eq(col, val).maybeSingle();
+            if (c?.email && !c.unsubscribed_at) { to = c.email; unsubTok = c.token; break; }
           }
         }
-        if (to) await mail(to, "You have a new review on FixAFlood", "<p>Hi " + esc(r.company) + ",</p>" + html + "<p>Claim your free listing to manage your profile: <a href='" + SITE + "/pros/join/'>" + SITE.replace("https://", "") + "/pros/join/</a></p>").catch(() => {});
+        if (to && (claimed || ADDRESS)) {
+          const foot = claimed ? "" : "<hr style='border:0;border-top:1px solid #e3e9f0;margin:22px 0 12px'><p style='font-size:12px;color:#8a93a6'>You're getting this because " + esc(r.company) +
+            " is listed on fixaflood.com. <a href='" + SITE + "/mold-inspectors/unsubscribe/?k=" + unsubTok + "' style='color:#8a93a6'>Unsubscribe</a> and we won't email you again.<br>FixAFlood, " + esc(ADDRESS) + "</p>";
+          await mail(to, "You have a new " + r.rating + "-star review on FixAFlood", "<p>Hi " + esc(r.company) + ",</p>" + html +
+            (claimed ? "" : "<p>Claim your free listing to manage your profile and get notified about requests: <a href='" + SITE + "/pros/join/'>" + SITE.replace("https://", "") + "/pros/join/</a></p>") + foot).catch(() => {});
+        }
       }
       return out({ ok: true, listing: r.listing, company: r.company });
     }
@@ -1126,8 +1139,9 @@ Deno.serve(async (req) => {
       let tbl = "mold_contacts";
       let { data: c } = await sb.from("mold_contacts").select("email,company").eq("token", token).maybeSingle();
       if (!c) { tbl = "water_contacts"; ({ data: c } = await sb.from("water_contacts").select("email,company").eq("token", token).maybeSingle()); }
+      if (!c) { tbl = "plumber_contacts"; ({ data: c } = await sb.from("plumber_contacts").select("email,company").eq("token", token).maybeSingle()); }
       if (!c) return out({ error: "This link isn't valid." }, 404);
-      for (const t of ["mold_contacts", "water_contacts"]) {
+      for (const t of ["mold_contacts", "water_contacts", "plumber_contacts"]) {
         if (c.email) await sb.from(t).update({ unsubscribed_at: new Date().toISOString() }).ilike("email", c.email).is("unsubscribed_at", null);
       }
       if (!c.email) await sb.from(tbl).update({ unsubscribed_at: new Date().toISOString() }).eq("token", token);
