@@ -999,6 +999,16 @@ Deno.serve(async (req) => {
       }
       return out({ ok: true, listing: r.listing, company: r.company });
     }
+    if (b.action === "review_flag") {
+      const t = clip(b.t, 80), reason = clip(b.reason, 1000);
+      const { data: r } = await sb.from("profile_reviews").select("id,listing,company,rating,body,reviewer_name,status").eq("reply_token", t).maybeSingle();
+      if (!r || r.status === "removed") return out({ error: "This link isn't valid." }, 404);
+      if (reason.length < 10) return out({ error: "Please say why in a sentence." }, 400);
+      await sb.from("profile_reviews").update({ flagged: true, flag_reason: reason }).eq("id", r.id);
+      await mail(PARTNERS, "REVIEW REPORTED: " + r.company, "<p><b>" + esc(r.company) + "</b> reported this " + r.rating + "-star review:</p><blockquote style='border-left:3px solid #d6dde7;margin:0;padding:4px 12px'>" + esc(r.body) + "<br><i>- " + esc(r.reviewer_name) +
+        "</i></blockquote><p><b>Their reason:</b> " + esc(reason) + "</p><p>Remove it or clear the flag in the admin Reviews tab: <a href='" + SITE + "/admin/'>" + SITE.replace("https://", "") + "/admin/</a></p>").catch(() => {});
+      return out({ ok: true });
+    }
     if (b.action === "review_reply") {
       const t = clip(b.t, 80);
       const { data: r } = await sb.from("profile_reviews").select("id,listing,company,rating,body,reviewer_name,reply,status").eq("reply_token", t).maybeSingle();

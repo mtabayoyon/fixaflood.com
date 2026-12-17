@@ -244,11 +244,11 @@ tr.dirty td{background:#fff8e6}
   <section id="tab-revs" class="hide">
     <div class="card">
       <div class="bar">
-        <select id="rFilter"><option value="flagged">Flagged</option><option value="published">Published</option><option value="removed">Removed</option><option value="">All reviews</option></select>
+        <select id="rFilter"><option value="">All reviews</option><option value="flagged">Flagged</option><option value="published">Published</option><option value="pending">Waiting on email confirm</option><option value="removed">Removed</option></select>
         <span class="muted" id="rCount"></span>
       </div>
       <div class="scroll"><table>
-        <thead><tr><th>Date</th><th>Company</th><th>Rating</th><th>Review</th><th>Company reply</th><th>Status</th><th></th></tr></thead>
+        <thead><tr><th>Date</th><th>Company</th><th>Rating</th><th>Review</th><th>Reviewer</th><th>Company reply</th><th>Status</th><th></th></tr></thead>
         <tbody id="revRows"></tbody>
       </table></div>
       <p class="muted small">Removing a review hides it from the site. Use it for spam, abuse or fakes, not for honest negative reviews.</p>
@@ -863,17 +863,17 @@ tr.dirty td{background:#fff8e6}
   // ---------- Reviews ----------
   async function loadReviews(){
     const f = $('#rFilter').value;
-    let q = db.from('reviews').select('*').order('created_at', { ascending: false }).limit(500);
+    let q = db.from('profile_reviews').select('*').order('created_at', { ascending: false }).limit(500);
     if (f === 'flagged') q = q.eq('flagged', true); else if (f) q = q.eq('status', f);
     const { data, error } = await q; if (error) return flash($('#msg'), error.message, false);
     revs = data || [];
-    const coName = id => (companies.find(c=>c.id===id)||{}).name || '';
-    $('#revRows').innerHTML = revs.map(r => '<tr data-id="'+r.id+'"><td class="small">'+(r.created_at||'').slice(0,10)+'</td><td>'+esc(coName(r.company_id))+'</td>'
+    $('#revRows').innerHTML = revs.map(r => '<tr data-id="'+r.id+'"><td class="small">'+(r.created_at||'').slice(0,10)+'</td><td><a href="'+esc(r.listing)+'" target="_blank">'+esc(r.company||r.listing)+'</a></td>'
       + '<td class="stars">'+'★'.repeat(r.rating)+'<span class="muted">'+'★'.repeat(5-r.rating)+'</span></td>'
-      + '<td>'+esc(r.body)+(r.flagged?' <span class="badge s-paused">flagged</span>':'')+'</td><td class="small">'+esc(r.company_reply)+'</td>'
+      + '<td>'+esc(r.body)+(r.flagged?' <span class="badge s-paused">flagged</span>'+(r.flag_reason?'<br><span class="small muted">Reported: '+esc(r.flag_reason)+'</span>':''):'')+'</td>'
+      + '<td class="small">'+esc(r.reviewer_name)+'<br><span class="muted">'+esc(r.reviewer_email)+'</span></td><td class="small">'+esc(r.reply)+'</td>'
       + '<td><span class="badge '+(r.status==='published'?'s-available':'s-house')+'">'+r.status+'</span></td><td style="white-space:nowrap">'
-      + (r.status==='published' ? '<button class="link red" data-a="remove">Remove</button>' : '<button class="link" data-a="restore">Restore</button>')
-      + (r.flagged ? '<button class="link" data-a="clear">Clear flag</button>' : '') + '</td></tr>').join('') || '<tr><td colspan="7" class="muted">No reviews here.</td></tr>';
+      + (r.status==='removed' ? '<button class="link" data-a="restore">Restore</button>' : '<button class="link red" data-a="remove">Remove</button>')
+      + (r.flagged ? '<button class="link" data-a="clear">Clear flag</button>' : '') + '</td></tr>').join('') || '<tr><td colspan="8" class="muted">No reviews here.</td></tr>';
     $('#rCount').textContent = revs.length + ' review' + (revs.length===1?'':'s');
   }
   $('#rFilter').addEventListener('input', loadReviews);
@@ -881,7 +881,7 @@ tr.dirty td{background:#fff8e6}
     const a = e.target.dataset.a; if (!a) return; const id = e.target.closest('tr').dataset.id;
     const patch = a==='remove' ? { status:'removed', flagged:false } : a==='restore' ? { status:'published' } : { flagged:false };
     if (a==='remove' && !confirm('Remove this review from the site?')) return;
-    const { error } = await db.from('reviews').update(patch).eq('id', id);
+    const { error } = await db.from('profile_reviews').update(patch).eq('id', id);
     if (error) return flash($('#msg'), error.message, false); loadReviews();
   });
 
