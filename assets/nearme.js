@@ -1,10 +1,10 @@
 /* FixAFlood "near me" search, shared by /near-me/ and the homepage.
    Order served: exclusive partner (only), else Verified claimed listings, then up to 3 local companies to fill in. */
 (function () {
-  if (!document.getElementById("nmc-css")) { var st = document.createElement("style"); st.id = "nmc-css"; st.textContent = ".nmc{border:1px solid #d9e0e8;border-radius:14px;padding:14px 16px;background:#fff;color:#14202e}\n.nmc h3{margin:0;font-size:1.05rem;line-height:1.3;color:#00264d}\n.nmc-top{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}\n.nmc p{margin:5px 0}.nmc-rate b{color:#b7791f}.nmc-rate span,.nmc-addr{color:#5b6676;font-size:.88rem}\n.nmc-badge{font-size:.7rem;font-weight:700;padding:3px 9px;border-radius:999px;white-space:nowrap;text-transform:uppercase;letter-spacing:.03em}\n.nmc-badge.ok{background:#e3f6ea;color:#11743b}.nmc-badge.ex{background:#e8590c;color:#fff}\n.nmc-links{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px!important}\n.nmc-btn{font-size:.85rem;font-weight:600;padding:6px 11px;border:1px solid #d9e0e8;border-radius:999px;text-decoration:none;color:#00264d;background:#fff}\n.nmc-btn:hover{border-color:#00264d}.nmc-call{background:#00264d;color:#fff;border-color:#00264d}.nmc-req{border-color:#e8590c;color:#c2410c}"; document.head.appendChild(st); }
+  if (!document.getElementById("nmc-css")) { var st = document.createElement("style"); st.id = "nmc-css"; st.textContent = ".nmc{border:1px solid #d9e0e8;border-radius:14px;padding:14px 16px;background:#fff;color:#14202e}\n.nmc h3{margin:0;font-size:1.05rem;line-height:1.3;color:#00264d}\n.nmc-top{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}\n.nmc p{margin:5px 0}.nmc-rate b{color:#b7791f}.nmc-rate span,.nmc-addr{color:#5b6676;font-size:.88rem}\n.nmc-badge{font-size:.7rem;font-weight:700;padding:3px 9px;border-radius:999px;white-space:nowrap;text-transform:uppercase;letter-spacing:.03em}\n.nmc-badge.ok{background:#e3f6ea;color:#11743b}.nmc-badge.ex{background:#e8590c;color:#fff}\n.nmc-links{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px!important}\n.nmc-btn{font-size:.85rem;font-weight:600;padding:6px 11px;border:1px solid #d9e0e8;border-radius:999px;text-decoration:none;color:#00264d;background:#fff}\n.nmc-btn:hover{border-color:#00264d}.nmc-call{background:#00264d;color:#fff;border-color:#00264d}.nmc-phone{font-weight:700;font-size:1rem}.nmc-phone a{color:#00264d;text-decoration:none}"; document.head.appendChild(st); }
   var HOUSE_ZIP3 = ["940","941","943","944","945","946","947","948","949","950","951","954"];
   var HOUSE_METROS = ["ca-oakland","ca-petaluma","ca-san-francisco","ca-san-jose","ca-santa-rosa","ca-sunnyvale","ca-walnut-creek"];
-  var ALLIED = { company: "Allied Restoration Company", phone: "", website: "https://alliedrestorationcompany.com", note: "Serving the San Francisco Bay Area since 2011" };
+  var ALLIED = { company: "Allied Restoration Company", phone: "(707) 533-4993", website: "https://alliedrestorationcompany.com", note: "Serving the San Francisco Bay Area since 2011" };
   var data = null, status = {};
   function esc(s) { return String(s || "").replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
   function load() {
@@ -36,12 +36,12 @@
     opts = opts || {};
     var phone = l[2], web = l[7];
     var links = "";
-    if (phone) links += '<a class="nmc-btn nmc-call" href="tel:' + esc(phone.replace(/[^0-9+]/g, "")) + '">Call ' + esc(phone) + "</a>";
+    if (phone) links += '<a class="nmc-btn nmc-call" href="tel:' + esc(phone.replace(/[^0-9+]/g, "")) + '">Call now</a>';
     if (web) links += '<a class="nmc-btn" href="' + esc(web) + '" target="_blank" rel="noopener nofollow">Website</a>';
     if (l[6]) links += '<a class="nmc-btn" href="' + esc(l[6]) + '">Profile</a>';
-    links += opts.requestHref ? '<a class="nmc-btn nmc-req" href="' + esc(opts.requestHref) + '">Request a callback</a>' : '<a class="nmc-btn nmc-req" href="#nmReq" data-nm-req="1">Request a callback</a>';
     var rate = l[3] ? '<p class="nmc-rate"><b>&#9733; ' + l[3] + "</b> <span>(" + Number(l[4]).toLocaleString() + " Google reviews)</span></p>" : "";
     return '<article class="nmc"><div class="nmc-top"><h3>' + esc(l[1]) + "</h3>" + (badge || "") + "</div>" + rate +
+      (phone ? '<p class="nmc-phone">Phone: <a href="tel:' + esc(phone.replace(/[^0-9+]/g, "")) + '">' + esc(phone) + "</a></p>" : "") +
       (l[5] ? '<p class="nmc-addr">' + esc(l[5]) + "</p>" : "") +
       (web ? '<p class="nmc-addr">' + esc(host(web)) + "</p>" : "") +
       '<p class="nmc-links">' + links + "</p></article>";

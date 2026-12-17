@@ -45,7 +45,7 @@
 <p class="hf-more" id="hfMore"></p>
 </div>
 </section>
-<script src="/assets/nearme.js?v=20261217"></script>
+<script src="/assets/nearme.js?v=20261217c"></script>
 <script>
 (function () {
   var svc = "water", cur = null, N = window.FAF_NEAR, $ = function (id) { return document.getElementById(id); };
@@ -59,7 +59,7 @@
       $("hfNote").textContent = r.note;
       $("hfList").innerHTML = r.items.map(function (it) { return N.card(it[0], it[1], { requestHref: href }); }).join("") ||
         '<p>Tell us what happened and we\'ll find a local ' + (svc === "mold" ? "mold inspector" : "company") + ' to call you.</p><p><a class="btn" href="' + href + '">Request help</a></p>';
-      $("hfMore").innerHTML = r.more ? '<a href="' + N.esc(r.more) + '">See all ' + r.what + " in " + N.esc(m.c) + '</a> &middot; <a href="' + href + '">Request a callback</a>' : "";
+      $("hfMore").innerHTML = r.more ? '<a href="' + N.esc(r.more) + '">See all ' + r.what + " in " + N.esc(m.c) + '</a>' : "";
       $("hfOut").hidden = false; msg("");
     }).catch(function () { msg("Something went wrong. Please call 1-855-349-2356."); });
   }
