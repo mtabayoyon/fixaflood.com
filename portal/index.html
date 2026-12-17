@@ -183,7 +183,13 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
       <div class="bar owner-edit" style="margin-top:12px"><button class="act" id="profSave">Save profile</button></div>
       <p class="muted small" id="profNote"></p>
     </div>
-  </section>
+      <div class="card" id="payCard" style="max-width:820px;margin-top:16px">
+      <div class="bar"><strong>Payouts</strong><span class="muted small">Get paid for FixAFlood DIY rental orders. Customers pay FixAFlood by card, and your share is sent to your bank through Stripe.</span></div>
+      <p id="payState" class="small" style="margin:10px 0">Checking...</p>
+      <div class="bar owner-edit"><button class="act" id="payGo">Set up payouts with Stripe</button></div>
+      <div id="payOrders" class="small" style="margin-top:10px"></div>
+    </div>
+</section>
 
   <section id="tab-jobs" class="hide">
     <div id="jobsSum" class="small" style="margin:0 0 10px"></div>
@@ -293,7 +299,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
     companies = (await q).data || [];
     if (!companies.length){ $('#noCoView').classList.remove('hide'); return; }
     if (companies.length > 1){ $('#coPick').innerHTML = companies.map(c=>'<option value="'+c.id+'">'+esc(c.name)+'</option>').join(''); $('#coPick').classList.remove('hide'); }
-    const saved = localGet('faf_co'); co = companies.find(c=>c.id===saved) || companies[0]; $('#coPick').value = co.id;
+    const saved = localGet('faf_co'); co = companies.find(c=>c.id===saved) || companies[0]; $('#coPick').value = co.id; if (/payouts=/.test(location.search)) setTimeout(() => { const t = document.querySelector('.tabs button[data-tab="profile"]'); if (t) t.click(); history.replaceState(null, '', location.pathname); }, 1200);
     $('#app').classList.remove('hide');
     await loadCompany();
   }
@@ -349,9 +355,36 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
     if (b.dataset.tab === 'prices') loadPrices();
     if (b.dataset.tab === 'tpls') loadTemplates();
     if (b.dataset.tab === 'forms') loadForms();
-    if (b.dataset.tab === 'profile') loadProfile();
+    if (b.dataset.tab === 'profile') { loadProfile(); loadPayouts(); }
   });
 
+
+  // ---------- Payouts (Stripe Connect, DIY rentals) ----------
+  async function payCall(action){
+    const { data: { session } } = await db.auth.getSession();
+    return window.FAF_FN({ action, access_token: session ? session.access_token : '', company_id: co.id });
+  }
+  async function loadPayouts(){
+    if (!co || !window.FAF_FN) return;
+    const el = $('#payState'); el.textContent = 'Checking...';
+    try {
+      const j = await payCall('connect_status');
+      if (!j || !j.ok) { el.textContent = (j && j.error) || 'Could not check payouts.'; return; }
+      el.innerHTML = !j.connected ? 'Not set up yet. Takes about 5 minutes: Stripe asks for your business details and bank account.'
+        : j.ready ? '<b style="color:#137333">Payouts are on.</b> Your share of each accepted DIY order is sent to your bank automatically.' + (j.sent ? ' Just sent ' + j.sent + ' waiting payout' + (j.sent>1?'s':'') + '.' : '')
+        : 'Started but not finished. Click below to finish with Stripe.';
+      $('#payGo').textContent = !j.connected ? 'Set up payouts with Stripe' : j.ready ? 'Update payout details' : 'Finish payout setup';
+      const o = j.orders || [];
+      $('#payOrders').innerHTML = o.length ? '<table class="mini"><thead><tr><th>Order</th><th>Customer paid</th><th>Your payout</th><th>Status</th></tr></thead><tbody>' + o.map(r => '<tr><td>'+esc(r.code)+'</td><td>$'+Number(r.customer_total).toFixed(2)+'</td><td>$'+Number(r.provider_payout).toFixed(2)+'</td><td>'+esc({paid:'Sent',pending_connect:'Waiting for payout setup',failed:'Problem, we are on it',none:'Not paid yet'}[r.payout_status]||r.payout_status)+'</td></tr>').join('') + '</tbody></table>' : '';
+    } catch(e){ el.textContent = 'Could not check payouts.'; }
+  }
+  document.addEventListener('click', async e => {
+    if (e.target.id !== 'payGo') return;
+    e.target.disabled = true;
+    const j = await payCall('connect_onboard').catch(() => null);
+    e.target.disabled = false;
+    if (j && j.url) location.href = j.url; else flash((j && j.error) || 'Could not open Stripe.', false);
+  });
   async function loadCompany(){
     const [l, m] = await Promise.all([
       db.from('leads').select('*').eq('company_id', co.id).order('received_at', { ascending:false }).limit(2000),
@@ -530,7 +563,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
       + '<span style="white-space:nowrap;font-weight:700;color:'+(stuck && l.stage !== 'review_requested' ? '#d00519' : '#5b6b82')+'">'+dTxt+' in stage</span></div>';
   }
   // Phases: the 12 stages grouped into 5 columns so the whole pipeline fits on one screen
-  const PHASES = [['Leads', ['new','contacted','inspection_scheduled','estimate_sent']], ['Mitigation', ['won','drying','dry','in_progress']],
+  const PHASES = [['Leads', ['new','contacted','inspection_scheduled','estimate_sent']], ['Mitigation / Production', ['won','drying','dry','in_progress']],
     ['Repairs', ['repairs','completed']], ['Billing', ['invoiced','paid']], ['Closed', ['review_requested','lost']]];
   let boardMode = (() => { try { return localStorage.getItem('fafBoard') || 'phases'; } catch(_){ return 'phases'; } })();
   function renderBoard(){

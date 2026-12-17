@@ -52,8 +52,8 @@
 <label>Anything we should know?<textarea name="notes" rows="2" style="display:block;width:100%;margin-top:5px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;font:inherit;box-sizing:border-box" placeholder="What got wet, stairs, gate code..."></textarea></label>
 </fieldset>
 <input type="text" name="company_website" class="su-hp" tabindex="-1" autocomplete="off" aria-hidden="true">
-<p class="small muted">You'll get a final estimate to sign before delivery. Mileage past the included distance may be added. You're responsible for the equipment while it's at your property.</p>
-<button class="btn btn-call" type="submit">Order equipment</button><p class="su-msg" id="dyMsg" aria-live="polite"></p>
+<p class="small muted">You pay by card now through Stripe. If no local pro can take your order, you get a full refund. You'll get a final estimate to sign before delivery. Mileage past the included distance may be added. You're responsible for the equipment while it's at your property.</p>
+<button class="btn btn-call" type="submit">Continue to secure payment</button><p class="su-msg" id="dyMsg" aria-live="polite"></p>
 </form>
 <div id="dyDone" class="card soft" hidden><h2>Order received</h2><p id="dyDoneTxt"></p></div>
 </section></main><style>
@@ -126,6 +126,9 @@ window.addEventListener("load", function () {
     sum.innerHTML = "<table>" + q.lines.map(function (x) { return "<tr><td>" + esc(x[0]) + "</td><td>" + usd(x[1]) + "</td></tr>"; }).join("") + "<tr class='tot'><td>Total</td><td>" + usd(q.total) + "</td></tr></table>" +
       "<p class='small muted' style='margin:6px 0 0'>Plus " + usd(C.settings.per_mile) + "/mile past " + C.settings.free_miles + " miles, if needed.</p>";
   }
+  var qs = new URLSearchParams(location.search);
+  if (qs.get("paid")) { f.hidden = true; document.getElementById("dyDone").hidden = false; document.getElementById("dyDoneTxt").textContent = "Payment received for order " + qs.get("paid") + ". A local drying company will call you to confirm delivery. We emailed you a receipt and a copy of your order."; return; }
+  if (qs.get("canceled")) { msg.className = "su-msg err"; msg.textContent = "Payment was canceled, so your order wasn't placed. You can try again below."; }
   if (!window.FAF_FN) { pkBox.textContent = "Ordering isn't available right now. Call 1-855-349-2356."; return; }
   window.FAF_FN({ action: "diy_config" }).then(function (c) {
     C = c; var S = c.settings;
@@ -150,6 +153,7 @@ window.addEventListener("load", function () {
       start: v("start") ? v("start") + (document.getElementById("dyPick").value ? ", pickup " + document.getElementById("dyPick").value : "") : "", first_name: v("first_name"), last_name: v("last_name"), phone: v("phone"), email: v("email"), address: v("address"), zip: v("zip"), notes: v("notes"), company_website: v("company_website"), page_url: location.href, ms: Date.now() - T0 })
       .then(function (j) {
         if (!j || !j.ok) { btn.disabled = false; msg.className = "su-msg err"; msg.textContent = (j && j.error) || "Something went wrong. Call 1-855-349-2356."; return; }
+        if (j.url) { msg.textContent = "Opening secure payment..."; location.href = j.url; return; }
         f.hidden = true; document.getElementById("dyDone").hidden = false;
         document.getElementById("dyDoneTxt").textContent = "Order " + j.code + " for " + usd(j.total) + ". A local drying company will call you to confirm delivery, and you'll get an estimate to sign first. We emailed you a copy.";
       }).catch(function () { btn.disabled = false; msg.className = "su-msg err"; msg.textContent = "Network problem. Please try again."; });

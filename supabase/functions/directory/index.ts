@@ -344,6 +344,96 @@ function diyEquip(q: any) { return [q.am ? q.am + " air mover" + (q.am > 1 ? "s"
 function diyLinesHtml(lines: any[]) {
   return "<table style='border-collapse:collapse;width:100%;font-size:14px'>" + lines.map((l) => "<tr><td style='padding:4px 0'>" + esc(l.description) + "</td><td style='padding:4px 0;text-align:right'>" + usd(l.qty * l.unit_price) + "</td></tr>").join("") + "</table>";
 }
+
+// Send a paid (or unpaid, if Stripe isn't set up) DIY order to the providers in the area. Returns how many got the offer.
+async function diyDispatch(sb: any, orderId: string, paid: boolean): Promise<number> {
+  const cfg = await diyConfig(sb);
+  const { data: order } = await sb.from("diy_orders").select("*").eq("id", orderId).single();
+  const { data: l } = await sb.from("leads").select("*").eq("id", order.lead_id).single();
+  const zip = order.zip, z3 = String(zip || "").slice(0, 3);
+  const { data: zm } = await sb.from("zip3_territory").select("territory_slug,km").eq("zip3", z3).maybeSingle();
+  const { data: t } = zm ? await sb.from("territories").select("*").eq("slug", zm.territory_slug).maybeSingle() : { data: null };
+  const place = t ? t.city + ", " + t.state + " (ZIP " + zip + ")" : "ZIP " + zip;
+  const P = cfg.packages.find((x: any) => x.code === order.package) || { name: "Package " + order.package };
+  const equip = diyEquip({ am: order.air_movers, de: order.dehus, sc: order.air_scrubbers });
+  const delivery = (String(l.description || "").match(/Delivery: ([^.]*)/) || [])[1] || "As soon as possible";
+  const cands: any[] = [];
+  const add = (c: any) => { if (c.email && okEmail(c.email) && !cands.some((x) => x.email.toLowerCase() === c.email.toLowerCase())) cands.push(c); };
+  const house = HOUSE_WATER.find((h) => h.zip3.includes(z3));
+  if (house) { const { data: co } = await sb.from("companies").select("id,name").eq("slug", house.company).maybeSingle(); add({ company: co?.name || house.name, email: house.email, company_id: co?.id || null }); }
+  if (t && (t.status === "sold" || t.status === "house") && (t.lead_email || t.contact_email)) add({ company: t.company_name, email: t.lead_email || t.contact_email, company_id: t.exclusive_company_id || null });
+  if (t && (zm?.km ?? 999) <= 100) {
+    const { data: claims } = await sb.from("form_submissions").select("code,company,name,email,data").eq("kind", "directory_claim").eq("status", "Verified").eq("territory_slug", t.slug).limit(10);
+    for (const c of claims || []) if (c.data?.service !== "mold") add({ company: c.company, email: c.email, name: c.name, claim_code: c.code, company_id: null });
+  }
+  const offerHtml = (tok: string) => box(`<h2 style="margin:0 0 10px">DIY drying rental near ${esc(t ? t.city : zip)}: first to accept gets it</h2>` +
+    table({ Area: place, Package: P.name, Equipment: equip, Days: String(order.days), Delivery: delivery, "Add-ons": [order.setup ? "Setup" : "", order.moisture_check ? "Moisture check at pickup" : ""].filter(Boolean).join(", ") || "None", Payment: paid ? "Paid by card" : "Not paid yet (collect with the estimate)" }) +
+    `<h3 style="margin:18px 0 6px">The money</h3>` + table({ "Customer pays": usd(order.customer_total), "You get paid": usd(order.provider_payout), "FixAFlood platform fee": usd(order.platform_fee) + " (" + (100 - (cfg.settings.payout_pct || 80)) + "%)" }) +
+    `<p>You deliver the equipment, pick it up at the end, and do any add-ons. ${paid ? "Your payout is sent to your Stripe account when you accept (set up payouts once in the Company tab of your Pro Portal)." : ""} Only accept if you have the equipment available.</p>` +
+    `<p style="margin:24px 0"><a href="${SITE}/diy/accept/?k=${tok}" style="background:#d0021b;color:#fff;text-decoration:none;padding:12px 22px;border-radius:8px;font-weight:700;display:inline-block">Accept this order</a></p>` +
+    `<p style="font-size:13px;color:#6b7385">The customer's name, phone and address go to whoever accepts first, and the order shows up as a new lead with the estimate ready in their FixAFlood Pro Portal.</p>`);
+  let offered = 0;
+  for (const c of cands) {
+    const { data: o } = await sb.from("lead_offers").insert({ lead_id: l.id, territory_slug: t?.slug || null, company: c.company, name: c.name || null, email: c.email, claim_code: c.claim_code || null, company_id: c.company_id, kind: "diy" }).select("token").single();
+    if (!o) continue;
+    await mail(c.email, "DIY rental order " + usd(order.provider_payout) + " payout | " + (t ? t.city : zip), offerHtml(o.token)).catch(() => {});
+    offered++;
+  }
+  await sb.from("diy_orders").update({ status: offered ? "offered" : "no_provider" }).eq("id", order.id);
+  await sb.from("leads").update({ routed_to: offered ? "DIY offer" : "DIY: no provider" }).eq("id", l.id);
+  const cust = (l.first_name + " " + (l.last_name || "")).trim();
+  await mail(PARTNERS, "DIY ORDER " + order.code + ": " + usd(order.customer_total) + (paid ? " PAID" : " (not paid)") + " | " + place + (offered ? " (offered to " + offered + ")" : " (NO PROVIDER, assign by hand or refund)"),
+    box(table({ Customer: cust, Phone: l.phone, Email: l.email, Address: (l.address || "") + " " + zip, Package: P.name, Equipment: equip, Days: String(order.days), Total: usd(order.customer_total), Payout: usd(order.provider_payout), Fee: usd(order.platform_fee),
+      "Offered to": cands.map((c) => c.company).join(", ") || "Nobody yet" }))).catch(() => {});
+  if (l.email) await mail(l.email, "Your FixAFlood drying equipment order " + order.code,
+    box(`<h2 style="margin:0 0 10px">Thanks, ${esc(l.first_name)}. ${paid ? "Payment received. " : ""}We're lining up a local pro.</h2><p>A drying company near you will call to confirm delivery. Here's your order:</p>` + diyLinesHtml(order.lines) +
+      `<p style="font-size:16px"><b>Total: ${usd(order.customer_total)}${paid ? " (paid)" : ""}</b></p><p style="font-size:13px;color:#6b7385">Mileage past ${cfg.settings.free_miles} miles may be added at ${usd(cfg.settings.per_mile)}/mile, and extra days are billed to your card on file. Questions? Call 1-855-349-2356.</p>` +
+      `<p style="font-size:13px;color:#6b7385"><b>Important:</b> DIY drying can miss water hidden in walls, floors and ceilings, which can lead to mold. Add the pro moisture check at pickup if you're not sure everything is dry.</p>`)).catch(() => {});
+  return offered;
+}
+
+// Stripe says the customer paid: record it, then send the offers
+async function diyPaid(sb: any, session: any) {
+  const code = session.metadata?.diy_order; if (!code) return;
+  const { data: claimed } = await sb.from("diy_orders").update({ paid_at: new Date().toISOString(), checkout_session: session.id, payment_intent: session.payment_intent || null, stripe_customer: session.customer || null })
+    .eq("code", code).eq("status", "awaiting_payment").is("paid_at", null).select("id").maybeSingle();
+  if (!claimed) return;   // already handled
+  if (session.payment_intent) {
+    try { const pi = await stripe("GET", "payment_intents/" + session.payment_intent); await sb.from("diy_orders").update({ charge_id: pi.latest_charge || null }).eq("id", claimed.id); } catch (_) { /* transfer can still use transfer_group */ }
+  }
+  await diyDispatch(sb, claimed.id, true);
+}
+
+// Send the provider's share to their Stripe account (paid orders only). Returns a short status for emails.
+async function diyPayout(sb: any, orderId: string): Promise<string> {
+  const { data: o } = await sb.from("diy_orders").select("*").eq("id", orderId).single();
+  if (!o.paid_at) return "not paid";
+  if (o.transfer_id) return "paid";
+  if (!o.accepted_company_id) { await sb.from("diy_orders").update({ payout_status: "pending_connect" }).eq("id", o.id); return "pending_connect"; }
+  const { data: co } = await sb.from("companies").select("stripe_account_id,stripe_ready").eq("id", o.accepted_company_id).single();
+  if (!co?.stripe_account_id || !co.stripe_ready) { await sb.from("diy_orders").update({ payout_status: "pending_connect" }).eq("id", o.id); return "pending_connect"; }
+  try {
+    const tr = await stripe("POST", "transfers", { amount: String(Math.round(Number(o.provider_payout) * 100)), currency: "usd", destination: co.stripe_account_id,
+      transfer_group: o.code, description: "FixAFlood DIY order " + o.code, ...(o.charge_id ? { source_transaction: o.charge_id } : {}) });
+    await sb.from("diy_orders").update({ transfer_id: tr.id, transferred_at: new Date().toISOString(), payout_status: "paid" }).eq("id", o.id);
+    return "paid";
+  } catch (e) {
+    await sb.from("diy_orders").update({ payout_status: "failed" }).eq("id", o.id);
+    await mail(PARTNERS, "DIY payout FAILED: " + o.code, box(table({ Order: o.code, Payout: usd(o.provider_payout), Error: (e as Error).message }))).catch(() => {});
+    return "failed";
+  }
+}
+
+// Signed-in Pro Portal user -> their company (owner role required for payouts)
+async function portalCompany(sb: any, token: string, companyId: string) {
+  const { data: u } = await sb.auth.getUser(token);
+  const email = u?.user?.email?.toLowerCase(); if (!email) return null;
+  const { data: m } = await sb.from("company_members").select("role").eq("company_id", companyId).ilike("email", email).maybeSingle();
+  const { data: co } = await sb.from("companies").select("*").eq("id", companyId).maybeSingle();
+  if (!co) return null;
+  const owner = m?.role === "owner" || co.owner_id === u.user.id;
+  return { co, email, owner };
+}
 const leadTable = (l: any, place: string) => table({ Name: ((l.first_name || "") + " " + (l.last_name || "")).trim(), Phone: l.phone, Email: l.email, ZIP: l.zip, Address: l.address, "What they see": l.description, City: place, Request: l.lead_code });
 const digits = (p: string) => { const d = String(p || "").replace(/\D/g, ""); return d.length === 11 && d[0] === "1" ? d.slice(1) : d; };
 
@@ -768,6 +858,13 @@ Deno.serve(async (req) => {
       const o = evt.data?.object;
       if (evt.type === "checkout.session.completed" && o?.id && o.metadata?.territory) await confirm(o.id);
       if (evt.type === "checkout.session.completed" && o?.id && o.metadata?.portal_plan) await portalConfirm(o.id);
+      if (evt.type === "checkout.session.completed" && o?.id && o.metadata?.diy_order && o.payment_status === "paid") await diyPaid(db(), o);
+      if (evt.type === "account.updated" && o?.id) {
+        const ready = !!(o.details_submitted && o.payouts_enabled && o.capabilities?.transfers === "active");
+        const sbw = db(); const { data: co } = await sbw.from("companies").select("id,stripe_ready").eq("stripe_account_id", o.id).maybeSingle();
+        if (co && co.stripe_ready !== ready) await sbw.from("companies").update({ stripe_ready: ready }).eq("id", co.id);
+        if (co && ready) { const { data: waiting } = await sbw.from("diy_orders").select("id").eq("accepted_company_id", co.id).eq("payout_status", "pending_connect").not("paid_at", "is", null); for (const w of waiting || []) await diyPayout(sbw, w.id); }
+      }
       if (evt.type === "customer.subscription.deleted" && o?.id) await subscriptionEnded(o.id);
       return out({ received: true });
     }
@@ -964,54 +1061,66 @@ Deno.serve(async (req) => {
       let q: any; try { q = diyPrice(cfg, { package: clip(b.package, 2), days: b.days, air_movers: b.air_movers, dehus: b.dehus, air_scrubbers: b.air_scrubbers, setup: !!b.setup, moisture_check: !!b.moisture_check }); }
       catch (e) { return out({ error: (e as Error).message }, 400); }
       const first = clip(b.first_name, 60), last = clip(b.last_name, 60), phone = clip(b.phone, 40), email = clip(b.email, 200).toLowerCase();
-      const zip = clip(b.zip, 10), address = clip(b.address, 200), start = clip(b.start, 40), notes = clip(b.notes, 1500);
+      const zip = clip(b.zip, 10), address = clip(b.address, 200), start = clip(b.start, 80), notes = clip(b.notes, 1500);
       if (!first || digits(phone).length !== 10 || !okEmail(email) || !/^\d{5}$/.test(zip) || !address) return out({ error: "Please fill in your name, phone, email, delivery address and 5-digit ZIP." }, 400);
       const code = "DIY-" + Date.now().toString(36).toUpperCase();
-      // territory for the ZIP
-      const z3 = zip.slice(0, 3);
-      const { data: zm } = await sb.from("zip3_territory").select("territory_slug,km").eq("zip3", z3).maybeSingle();
-      const { data: t } = zm ? await sb.from("territories").select("*").eq("slug", zm.territory_slug).maybeSingle() : { data: null };
-      const place = t ? t.city + ", " + t.state + " (ZIP " + zip + ")" : "ZIP " + zip;
+      const { data: zm } = await sb.from("zip3_territory").select("territory_slug").eq("zip3", zip.slice(0, 3)).maybeSingle();
+      const { data: t } = zm ? await sb.from("territories").select("id,slug").eq("slug", zm.territory_slug).maybeSingle() : { data: null };
       const equip = diyEquip(q);
-      const { data: lead, error } = await sb.from("leads").insert({ lead_code: code, source: "diy", damage_type: "DIY drying rental", territory_id: t?.id || null, routed_to: "DIY offer",
+      const { data: lead, error } = await sb.from("leads").insert({ lead_code: code, source: "diy", damage_type: "DIY drying rental", territory_id: t?.id || null, routed_to: "DIY: awaiting payment",
         first_name: first, last_name: last || null, phone, email, zip, address,
         description: q.pkg.name + ": " + equip + ", " + q.days + " days" + (start ? ". Delivery: " + start : "") + (notes ? ". " + notes : "") + ". Order total " + usd(q.total) + ".",
         page: clip(b.page_url, 500) }).select("*").single();
       if (error || !lead) return out({ error: "Couldn't save your order. Please call 1-855-349-2356." }, 500);
       const { data: order } = await sb.from("diy_orders").insert({ code, lead_id: lead.id, package: q.pkg.code, days: q.days, air_movers: q.am, dehus: q.de, air_scrubbers: q.sc, setup: !!b.setup, moisture_check: !!b.moisture_check,
-        lines: q.lines, customer_total: q.total, provider_payout: q.payout, platform_fee: q.fee, zip, territory_slug: t?.slug || null }).select("*").single();
-      // who gets the offer: the city's exclusive owner, Allied in its Bay Area ZIPs, and verified claimed restoration companies in the city
-      const cands: any[] = [];
-      const add = (c: any) => { if (c.email && okEmail(c.email) && !cands.some((x) => x.email.toLowerCase() === c.email.toLowerCase())) cands.push(c); };
-      const house = HOUSE_WATER.find((h) => h.zip3.includes(z3));
-      if (house) { const { data: co } = await sb.from("companies").select("id,name").eq("slug", house.company).maybeSingle(); add({ company: co?.name || house.name, email: house.email, company_id: co?.id || null }); }
-      if (t && (t.status === "sold" || t.status === "house") && (t.lead_email || t.contact_email)) add({ company: t.company_name, email: t.lead_email || t.contact_email, company_id: t.exclusive_company_id || null });
-      if (t && (zm?.km ?? 999) <= 100) {
-        const { data: claims } = await sb.from("form_submissions").select("code,company,name,email,data").eq("kind", "directory_claim").eq("status", "Verified").eq("territory_slug", t.slug).limit(10);
-        for (const c of claims || []) if (c.data?.service !== "mold") add({ company: c.company, email: c.email, name: c.name, claim_code: c.code, company_id: null });
+        lines: q.lines, customer_total: q.total, provider_payout: q.payout, platform_fee: q.fee, zip, territory_slug: t?.slug || null, status: "awaiting_payment" }).select("*").single();
+      if (!order) return out({ error: "Couldn't save your order. Please call 1-855-349-2356." }, 500);
+      // pay by card first; offers go out once Stripe confirms the payment (webhook). No Stripe key: send offers now.
+      if (STRIPE) {
+        try {
+          const ss = await stripe("POST", "checkout/sessions", {
+            "mode": "payment", "customer_email": email, "customer_creation": "always",
+            "line_items[0][quantity]": "1", "line_items[0][price_data][currency]": "usd",
+            "line_items[0][price_data][unit_amount]": String(Math.round(q.total * 100)),
+            "line_items[0][price_data][product_data][name]": "DIY drying equipment rental: " + q.pkg.name,
+            "line_items[0][price_data][product_data][description]": equip + ", " + q.days + " days, delivery and pickup" + (b.setup ? ", setup" : "") + (b.moisture_check ? ", moisture check" : ""),
+            "payment_intent_data[setup_future_usage]": "off_session", "payment_intent_data[transfer_group]": code,
+            "payment_intent_data[description]": "FixAFlood DIY order " + code,
+            "metadata[diy_order]": code, "payment_intent_data[metadata][diy_order]": code,
+            "success_url": SITE + "/diy/?paid=" + code, "cancel_url": SITE + "/diy/?canceled=" + code,
+          });
+          await sb.from("diy_orders").update({ checkout_session: ss.id }).eq("id", order.id);
+          return out({ ok: true, code, total: q.total, url: ss.url });
+        } catch (e) { console.log("DIY checkout failed: " + (e as Error).message); }
       }
-      const offerHtml = (tok: string) => box(`<h2 style="margin:0 0 10px">DIY drying rental near ${esc(t ? t.city : zip)}: first to accept gets it</h2>` +
-        table({ Area: place, Package: q.pkg.name, Equipment: equip, Days: String(q.days), Delivery: start || "As soon as possible", "Add-ons": [b.setup ? "Setup" : "", b.moisture_check ? "Moisture check at pickup" : ""].filter(Boolean).join(", ") || "None" }) +
-        `<h3 style="margin:18px 0 6px">The money</h3>` + table({ "Customer pays": usd(q.total), "You get paid": usd(q.payout), "FixAFlood platform fee": usd(q.fee) + " (" + (100 - (cfg.settings.payout_pct || 80)) + "%)" }) +
-        `<p>You deliver the equipment, pick it up at the end, and do any add-ons. If the drive is more than ${cfg.settings.free_miles} miles you can add mileage at ${usd(cfg.settings.per_mile)}/mile on the estimate. Only accept if you have the equipment available.</p>` +
-        `<p style="margin:24px 0"><a href="${SITE}/diy/accept/?k=${tok}" style="background:#d0021b;color:#fff;text-decoration:none;padding:12px 22px;border-radius:8px;font-weight:700;display:inline-block">Accept this order</a></p>` +
-        `<p style="font-size:13px;color:#6b7385">The customer's name, phone and address are sent to whoever accepts first, and the order shows up as a new lead with the estimate ready in their FixAFlood Pro Portal.</p>`);
-      let offered = 0;
-      for (const c of cands) {
-        const { data: o } = await sb.from("lead_offers").insert({ lead_id: lead.id, territory_slug: t?.slug || null, company: c.company, name: c.name || null, email: c.email, claim_code: c.claim_code || null, company_id: c.company_id, kind: "diy" }).select("token").single();
-        if (!o) continue;
-        await mail(c.email, "DIY rental order " + usd(q.payout) + " payout | " + (t ? t.city : zip), offerHtml(o.token)).catch(() => {});
-        offered++;
-      }
-      if (!offered && order) await sb.from("diy_orders").update({ status: "no_provider" }).eq("id", order.id);
-      await mail(PARTNERS, "DIY ORDER " + code + ": " + usd(q.total) + " | " + place + (offered ? " (offered to " + offered + ")" : " (NO PROVIDER, assign by hand)"),
-        box(table({ Customer: (first + " " + last).trim(), Phone: phone, Email: email, Address: address + " " + zip, Package: q.pkg.name, Equipment: equip, Days: String(q.days), Total: usd(q.total), Payout: usd(q.payout), Fee: usd(q.fee),
-          "Offered to": cands.map((c) => c.company).join(", ") || "Nobody yet" }))).catch(() => {});
-      await mail(email, "Your FixAFlood drying equipment order " + code,
-        box(`<h2 style="margin:0 0 10px">Thanks, ${esc(first)}. We're lining up a local pro.</h2><p>A drying company near you will call to confirm delivery. Here's your order:</p>` + diyLinesHtml(q.lines) +
-          `<p style="font-size:16px"><b>Total: ${usd(q.total)}</b></p><p style="font-size:13px;color:#6b7385">Mileage past ${cfg.settings.free_miles} miles may be added at ${usd(cfg.settings.per_mile)}/mile. You'll get a final estimate to sign before delivery. Questions? Call 1-855-349-2356.</p>` +
-          `<p style="font-size:13px;color:#6b7385"><b>Important:</b> DIY drying can miss water hidden in walls, floors and ceilings, which can lead to mold. Add the pro moisture check at pickup if you're not sure everything is dry.</p>`)).catch(() => {});
+      const offered = await diyDispatch(sb, order.id, false);
       return out({ ok: true, code, total: q.total, offered });
+    }
+    if (b.action === "connect_onboard" || b.action === "connect_status") {
+      const pc = await portalCompany(sb, clip(b.access_token, 4000), clip(b.company_id, 60));
+      if (!pc) return out({ error: "Please sign in again." }, 401);
+      let acct = pc.co.stripe_account_id;
+      if (b.action === "connect_status") {
+        if (!acct) return out({ ok: true, connected: false, ready: false });
+        const a = await stripe("GET", "accounts/" + acct);
+        const ready = !!(a.details_submitted && a.payouts_enabled && a.capabilities?.transfers === "active");
+        if (ready !== pc.co.stripe_ready) await sb.from("companies").update({ stripe_ready: ready }).eq("id", pc.co.id);
+        let sent = 0;
+        if (ready) {
+          const { data: waiting } = await sb.from("diy_orders").select("id").eq("accepted_company_id", pc.co.id).eq("payout_status", "pending_connect").not("paid_at", "is", null);
+          for (const w of waiting || []) if ((await diyPayout(sb, w.id)) === "paid") sent++;
+        }
+        const { data: orders } = await sb.from("diy_orders").select("code,customer_total,provider_payout,payout_status,accepted_at").eq("accepted_company_id", pc.co.id).order("accepted_at", { ascending: false }).limit(20);
+        return out({ ok: true, connected: true, ready, sent, orders: orders || [] });
+      }
+      if (!pc.owner) return out({ error: "Only a company owner can set up payouts." }, 403);
+      if (!acct) {
+        const a = await stripe("POST", "accounts", { type: "express", country: "US", email: pc.email, "business_profile[name]": pc.co.name || "", "business_profile[product_description]": "Water damage restoration and drying equipment rental",
+          "capabilities[transfers][requested]": "true", "metadata[company_id]": pc.co.id });
+        acct = a.id; await sb.from("companies").update({ stripe_account_id: acct }).eq("id", pc.co.id);
+      }
+      const link = await stripe("POST", "account_links", { account: acct, type: "account_onboarding", refresh_url: SITE + "/portal/?payouts=retry", return_url: SITE + "/portal/?payouts=done" });
+      return out({ ok: true, url: link.url });
     }
     if (b.action === "diy_accept") {
       const token = clip(b.k, 100);
@@ -1045,12 +1154,16 @@ Deno.serve(async (req) => {
         }
       }
       if (order) await sb.from("diy_orders").update({ status: "accepted", accepted_company: o.company, accepted_company_id: o.company_id || null, accepted_at: now, estimate_id: estId }).eq("id", order.id);
+      const pay = order ? (order.paid_at ? await diyPayout(sb, order.id) : "not paid") : "not paid";
+      const payText = pay === "paid" ? "<p><b>Your payout of " + usd(order.provider_payout) + " has been sent to your Stripe account.</b></p>"
+        : pay === "pending_connect" ? "<p><b>The customer already paid.</b> Your payout of " + usd(order.provider_payout) + " is waiting for you: set up payouts in the Company tab of your <a href='" + SITE + "/portal/'>Pro Portal</a> (takes about 5 minutes with Stripe) and it's sent automatically.</p>"
+        : pay === "failed" ? "<p>The customer already paid. We hit a snag sending your payout and we're on it.</p>" : "";
       const cust = (l.first_name + " " + (l.last_name || "")).trim();
       await mail(o.email, "DIY order accepted: " + cust, box(`<h2 style="margin:0 0 10px">It's yours. Call ${esc(l.first_name)} to set delivery.</h2>` +
         table({ Customer: cust, Phone: l.phone, Email: l.email, Address: (l.address || "") + " " + (l.zip || ""), Order: l.description }) +
         (order ? `<h3 style="margin:18px 0 6px">Order</h3>` + diyLinesHtml(order.lines) + table({ "Customer pays": usd(order.customer_total), "You get paid": usd(order.provider_payout), "FixAFlood platform fee": usd(order.platform_fee) }) : "") +
-        (estId ? `<p>It's in your <a href="${SITE}/portal/">FixAFlood Pro Portal</a> as a new lead with the estimate ready. Adjust it if needed, then send it to the customer to sign.</p>` : `<p>Send the customer a written estimate with these prices before delivery.</p>`))).catch(() => {});
-      await mail(PARTNERS, "DIY order " + (order?.code || "") + " accepted by " + o.company, box(table({ Company: o.company, Email: o.email, Customer: cust, Total: order ? usd(order.customer_total) : "", Payout: order ? usd(order.provider_payout) : "", Fee: order ? usd(order.platform_fee) : "", "Estimate in portal": estId ? "Yes" : "No (company not on the Pro Portal)" }))).catch(() => {});
+        payText + (estId ? `<p>It's in your <a href="${SITE}/portal/">FixAFlood Pro Portal</a> as a new lead with the estimate ready. Adjust it if needed, then send it to the customer to sign.</p>` : `<p>Send the customer a written estimate with these prices before delivery.</p>`))).catch(() => {});
+      await mail(PARTNERS, "DIY order " + (order?.code || "") + " accepted by " + o.company, box(table({ Company: o.company, Email: o.email, Customer: cust, Total: order ? usd(order.customer_total) : "", Payout: order ? usd(order.provider_payout) : "", Fee: order ? usd(order.platform_fee) : "", "Estimate in portal": estId ? "Yes" : "No (company not on the Pro Portal)", "Payout status": pay }))).catch(() => {});
       if (l.email) await mail(l.email, "Your drying equipment provider: " + o.company, box(`<h2 style="margin:0 0 10px">${esc(o.company)} will deliver your equipment</h2><p>They'll call you shortly to confirm the delivery time and send your estimate to sign. Questions? Call 1-855-349-2356.</p>`)).catch(() => {});
       return out({ ok: true, won: true, lead: await leadOut(), order: summary, portal: !!estId });
     }
