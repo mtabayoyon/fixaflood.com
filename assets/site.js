@@ -317,3 +317,55 @@
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", run); else run();
 })();
+
+// Customer reviews on every company profile (.dprofile): list, average, write form (published after email confirm)
+(function () {
+  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+  function stars(n) { var s = ""; for (var i = 1; i <= 5; i++) s += i <= n ? "\u2605" : "\u2606"; return s; }
+  function run() {
+    var box = document.querySelector(".dprofile"), two = document.querySelector("main .wrap.two");
+    if (!box || !two || document.querySelector(".faf-reviews") || !window.FAF_FN) return;
+    var listing = location.pathname.replace(/index\.html$/, ""), h = box.querySelector("h1"), company = h ? h.textContent.trim() : "";
+    var sec = document.createElement("section"); sec.className = "faf-reviews";
+    sec.innerHTML = '<div class="wrap"><h2>Customer reviews</h2><div class="fr-sum">Loading reviews...</div><div class="fr-list"></div>' +
+      '<button type="button" class="btn btn-primary fr-open">Write a review</button>' +
+      '<form class="fr-form" hidden novalidate><h3>Review ' + esc(company) + '</h3>' +
+      '<div class="fr-stars" role="radiogroup" aria-label="Rating">' + [1, 2, 3, 4, 5].map(function (i) { return '<button type="button" data-r="' + i + '" aria-label="' + i + ' star' + (i > 1 ? "s" : "") + '">\u2606</button>'; }).join("") + '</div>' +
+      '<label>Your review<textarea name="body" rows="4" maxlength="3000" placeholder="What did they do, and how did it go?"></textarea></label>' +
+      '<div class="fr-row"><label>Your name<input name="name" maxlength="80" autocomplete="name"></label><label>City<input name="city" maxlength="80" autocomplete="address-level2"></label></div>' +
+      '<label>Email (not shown, used to confirm your review)<input name="email" type="email" autocomplete="email"></label>' +
+      '<input name="company_website" class="fr-hp" tabindex="-1" autocomplete="off" aria-hidden="true">' +
+      '<button class="btn btn-call" type="submit">Submit review</button><p class="fr-msg" aria-live="polite"></p></form></div>';
+    two.closest("section").insertAdjacentElement("afterend", sec);
+    var st = document.createElement("style");
+    st.textContent = ".faf-reviews{padding:10px 0 30px}.fr-sum{font-size:1.05rem;margin:6px 0 14px}.fr-sum b{color:#b7791f;font-size:1.2rem}.fr-item{border:1px solid #e3e8ef;border-radius:14px;padding:14px 16px;margin:0 0 12px;background:#fff}.fr-item .fr-st{color:#b7791f;letter-spacing:2px}.fr-item .fr-meta{color:#5b6676;font-size:.85rem;margin-top:6px}.fr-reply{margin-top:10px;padding:10px 12px;background:#f4f7fb;border-radius:10px;font-size:.93rem}.fr-form{border:1px solid #e3e8ef;border-radius:14px;padding:16px 18px;margin-top:14px;max-width:720px}.fr-form label{display:block;font-weight:600;font-size:.92rem;margin:0 0 12px;flex:1 1 220px}.fr-form input,.fr-form textarea{display:block;width:100%;margin-top:5px;padding:10px 12px;border:1px solid #d6dde7;border-radius:10px;font:inherit;box-sizing:border-box}.fr-row{display:flex;gap:12px;flex-wrap:wrap}.fr-stars{margin:0 0 12px}.fr-stars button{font-size:2rem;line-height:1;background:none;border:0;color:#b7791f;cursor:pointer;padding:0 2px}.fr-hp{position:absolute;left:-9999px}.fr-msg.err{color:#b42318}";
+    document.head.appendChild(st);
+    var sum = sec.querySelector(".fr-sum"), list = sec.querySelector(".fr-list"), form = sec.querySelector(".fr-form"), msg = sec.querySelector(".fr-msg"), rating = 0;
+    window.FAF_FN({ action: "reviews_list", listing: listing }).then(function (j) {
+      var r = (j && j.reviews) || [];
+      if (!r.length) { sum.textContent = "No FixAFlood reviews yet. Be the first to review " + company + "."; return; }
+      var avg = r.reduce(function (a, x) { return a + x.rating; }, 0) / r.length;
+      sum.innerHTML = "<b>\u2605 " + avg.toFixed(1) + "</b> from " + r.length + " FixAFlood review" + (r.length > 1 ? "s" : "");
+      list.innerHTML = r.map(function (x) {
+        return '<div class="fr-item"><div class="fr-st" aria-label="' + x.rating + ' out of 5">' + stars(x.rating) + '</div><p style="margin:6px 0 0">' + esc(x.body).replace(/\n/g, "<br>") + '</p><div class="fr-meta">' + esc(x.reviewer_name) + (x.reviewer_city ? ", " + esc(x.reviewer_city) : "") + " &middot; " + new Date(x.created_at).toLocaleDateString("en-US", { month: "short", year: "numeric" }) + '</div>' +
+          (x.reply ? '<div class="fr-reply"><b>Response from ' + esc(company) + ':</b> ' + esc(x.reply).replace(/\n/g, "<br>") + '</div>' : "") + '</div>';
+      }).join("");
+    }).catch(function () { sum.textContent = ""; });
+    sec.querySelector(".fr-open").addEventListener("click", function () { form.hidden = false; this.style.display = "none"; form.querySelector("textarea").focus(); });
+    Array.prototype.forEach.call(form.querySelectorAll(".fr-stars button"), function (b) {
+      b.addEventListener("click", function () { rating = +b.getAttribute("data-r"); Array.prototype.forEach.call(form.querySelectorAll(".fr-stars button"), function (x) { x.textContent = +x.getAttribute("data-r") <= rating ? "\u2605" : "\u2606"; }); });
+    });
+    form.addEventListener("submit", function (e) {
+      e.preventDefault();
+      var v = function (n) { return (form.elements[n].value || "").trim(); };
+      if (!rating) { msg.className = "fr-msg err"; msg.textContent = "Please pick a star rating."; return; }
+      var btn = form.querySelector("button[type=submit]"); btn.disabled = true; msg.className = "fr-msg"; msg.textContent = "Sending...";
+      window.FAF_FN({ action: "review_submit", listing: listing, listing_id: box.getAttribute("data-lid") || "", company: company, rating: rating, body: v("body"), name: v("name"), city: v("city"), email: v("email"), company_website: v("company_website") })
+        .then(function (j) {
+          if (!j || !j.ok) { btn.disabled = false; msg.className = "fr-msg err"; msg.textContent = (j && j.error) || "Something went wrong. Please try again."; return; }
+          form.innerHTML = '<p><b>Almost done.</b> We sent a link to your email. Click it to publish your review.</p>';
+        }).catch(function () { btn.disabled = false; msg.className = "fr-msg err"; msg.textContent = "Network problem. Please try again."; });
+    });
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", run); else run();
+})();

@@ -936,6 +936,65 @@ Deno.serve(async (req) => {
       return out({ ok: true, won: true, lead: { name: (l.first_name + " " + (l.last_name || "")).trim(), phone: l.phone, email: l.email, zip: l.zip, address: l.address, description: place } });
     }
 
+    if (b.action === "reviews_list") {
+      const listing = clip(b.listing, 300);
+      if (!listing.startsWith("/")) return out({ reviews: [] });
+      const { data } = await sb.from("profile_reviews").select("rating,body,reviewer_name,reviewer_city,reply,reply_at,created_at")
+        .eq("listing", listing).eq("status", "published").order("created_at", { ascending: false }).limit(100);
+      return out({ reviews: data || [] });
+    }
+    if (b.action === "review_submit") {
+      if (clip(b.company_website)) return out({ ok: true });   // honeypot
+      const listing = clip(b.listing, 300), rating = Math.round(Number(b.rating));
+      const name = clip(b.name, 80), email = clip(b.email, 200).toLowerCase(), body = clip(b.body, 3000);
+      if (!/^\/(directory|mold-inspectors|plumbers)\/[a-z0-9\-\/]+\/$/.test(listing)) return out({ error: "This page can't take reviews." }, 400);
+      if (!(rating >= 1 && rating <= 5)) return out({ error: "Please pick a star rating." }, 400);
+      if (!name || !okEmail(email)) return out({ error: "Please add your name and a valid email." }, 400);
+      if (body.length < 20) return out({ error: "Please write at least a sentence about your experience." }, 400);
+      if ((body.match(/https?:\/\//g) || []).length > 1) return out({ error: "Please leave links out of your review." }, 400);
+      const { data: dup } = await sb.from("profile_reviews").select("id,status").eq("listing", listing).ilike("reviewer_email", email).neq("status", "removed").maybeSingle();
+      if (dup) return out({ error: dup.status === "pending" ? "You already started a review here. Check your email for the link to publish it." : "You've already reviewed this company." }, 400);
+      const tok = () => crypto.randomUUID().replace(/-/g, "") + crypto.randomUUID().replace(/-/g, "").slice(0, 8);
+      const verify_token = tok(), reply_token = tok(), company = clip(b.company, 200);
+      const { error } = await sb.from("profile_reviews").insert({ listing, listing_id: clip(b.listing_id, 200) || null, company, rating, body, reviewer_name: name, reviewer_email: email,
+        reviewer_city: clip(b.city, 80) || null, verify_token, reply_token });
+      if (error) return out({ error: "Couldn't save your review. Please try again." }, 500);
+      const link = SITE + "/reviews/verify/?t=" + verify_token;
+      await mail(email, "Confirm your review of " + company,
+        "<p>Hi " + esc(name) + ",</p><p>Thanks for reviewing <b>" + esc(company) + "</b> on FixAFlood. Click below to confirm your email and publish your review:</p><p><a href='" + link + "' style='display:inline-block;background:#0b2545;color:#fff;padding:12px 20px;border-radius:999px;text-decoration:none;font-weight:700'>Publish my review</a></p><p style='color:#5b6676;font-size:13px'>If you didn't write this review, ignore this email and nothing will be posted.</p>").catch(() => {});
+      return out({ ok: true });
+    }
+    if (b.action === "review_verify") {
+      const t = clip(b.t, 80);
+      const { data: r } = await sb.from("profile_reviews").select("*").eq("verify_token", t).maybeSingle();
+      if (!r) return out({ error: "This link isn't valid." }, 404);
+      if (r.status === "removed") return out({ error: "This review was removed." }, 410);
+      if (r.status === "pending") {
+        await sb.from("profile_reviews").update({ status: "published", verified_at: new Date().toISOString() }).eq("id", r.id);
+        const replyLink = SITE + "/reviews/reply/?t=" + r.reply_token, page = SITE + r.listing;
+        const html = "<p>New " + r.rating + "-star review of <b>" + esc(r.company) + "</b> on FixAFlood:</p><blockquote style='border-left:3px solid #d6dde7;margin:0;padding:4px 12px'>" + esc(r.body) + "<br><i>- " + esc(r.reviewer_name) + "</i></blockquote>" +
+          "<p><a href='" + page + "'>See it on the profile</a> &middot; <a href='" + replyLink + "'>Post a public reply</a></p>";
+        await mail(PARTNERS, "NEW REVIEW (" + r.rating + " stars): " + r.company, html + "<p style='color:#5b6676;font-size:13px'>Reviewer: " + esc(r.reviewer_email) + "</p>").catch(() => {});
+        let to = "";
+        if (r.listing_id) {
+          for (const tb of ["mold_contacts", "water_contacts"]) {
+            const { data: c } = await sb.from(tb).select("email,unsubscribed_at").eq("listing_id", r.listing_id).maybeSingle();
+            if (c?.email && !c.unsubscribed_at) { to = c.email; break; }
+          }
+        }
+        if (to) await mail(to, "You have a new review on FixAFlood", "<p>Hi " + esc(r.company) + ",</p>" + html + "<p>Claim your free listing to manage your profile: <a href='" + SITE + "/pros/join/'>" + SITE.replace("https://", "") + "/pros/join/</a></p>").catch(() => {});
+      }
+      return out({ ok: true, listing: r.listing, company: r.company });
+    }
+    if (b.action === "review_reply") {
+      const t = clip(b.t, 80);
+      const { data: r } = await sb.from("profile_reviews").select("id,listing,company,rating,body,reviewer_name,reply,status").eq("reply_token", t).maybeSingle();
+      if (!r || r.status === "removed") return out({ error: "This link isn't valid." }, 404);
+      if (b.reply === undefined) return out({ review: { company: r.company, rating: r.rating, body: r.body, reviewer_name: r.reviewer_name, reply: r.reply, listing: r.listing } });
+      const reply = clip(b.reply, 2000);
+      await sb.from("profile_reviews").update({ reply: reply || null, reply_at: reply ? new Date().toISOString() : null }).eq("id", r.id);
+      return out({ ok: true, listing: r.listing });
+    }
     if (b.action === "coaching") {
       if (clip(b.company_website)) return out({ ok: true });   // honeypot
       const GOALS: Record<string, string> = { grow: "Grow an existing restoration business", start: "Start a restoration business" };
