@@ -88,11 +88,12 @@
       .then(function (r) { return r.json(); });
   }
   function esc(s) { return String(s || "").replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+  var T0 = Date.now();   // time on page before sending, for the screener
   var f = document.querySelector("form[data-mold-request]");
   if (f) f.addEventListener("submit", function (e) {
     e.preventDefault();
     if (!f.checkValidity()) { f.reportValidity(); return; }
-    var msg = f.querySelector(".form-msg"), btn = f.querySelector("button[type=submit]"), d = { action: "mold_request", page_url: location.href };
+    var msg = f.querySelector(".form-msg"), btn = f.querySelector("button[type=submit]"), d = { action: "mold_request", page_url: location.href, ms: Date.now() - T0 };
     new FormData(f).forEach(function (v, k) { d[k] = v; });
     btn.disabled = true; btn.textContent = "Sending...";
     call(d).then(function (j) {
@@ -121,5 +122,38 @@
           (l.email ? esc(l.email) + "<br>" : "") + (l.zip ? "ZIP " + esc(l.zip) + "<br>" : "") + (l.description ? esc(l.description) : "") + "<br><span class=\"small muted\">We also emailed you these details.</span>";
       }).catch(function () { a.textContent = "Something went wrong. Please try the link again."; });
     };
+  }
+
+  // Unsubscribe page: a listed company stops teaser emails (button, so link scanners don't trigger it)
+  var u = document.getElementById("munsub");
+  if (u) {
+    var uk = new URLSearchParams(location.search).get("k");
+    if (!uk) { u.textContent = "This link isn't valid."; }
+    else {
+      u.innerHTML = 'Click below and we won\'t email you about mold inspection requests again.<br><button class="btn btn-call" id="munsubbtn" style="margin-top:14px">Unsubscribe</button>';
+      document.getElementById("munsubbtn").onclick = function () {
+        this.disabled = true; this.textContent = "Unsubscribing...";
+        call({ action: "unsubscribe", k: uk }).then(function (j) {
+          u.textContent = j.error ? j.error : "Done. " + (j.company || "Your company") + " won't get request emails from FixAFlood again.";
+        }).catch(function () { u.textContent = "Something went wrong. Please try the link again."; });
+      };
+    }
+  }
+
+  // Review page: partners@ decides on a request the screener held (button, so link scanners don't trigger it)
+  var rv = document.getElementById("mreview");
+  if (rv) {
+    var q = new URLSearchParams(location.search), rk = q.get("k"), ra = q.get("a") === "spam" ? "spam" : "release";
+    if (!rk) { rv.textContent = "This link isn't valid."; }
+    else {
+      rv.innerHTML = (ra === "spam" ? "Drop this request as spam? Nobody will be contacted." : "Send this request out to the inspectors now?") +
+        '<br><button class="btn btn-call" id="mrvbtn" style="margin-top:14px">' + (ra === "spam" ? "Yes, drop it" : "Yes, send it out") + "</button>";
+      document.getElementById("mrvbtn").onclick = function () {
+        this.disabled = true; this.textContent = "Working...";
+        call({ action: "review", k: rk, a: ra }).then(function (j) {
+          rv.textContent = j.error ? j.error : j.already ? "Already handled: " + (j.result || "") : (j.result || "Done.");
+        }).catch(function () { rv.textContent = "Something went wrong. Please try the link again."; });
+      };
+    }
   }
 })();
