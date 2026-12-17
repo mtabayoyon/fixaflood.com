@@ -380,10 +380,11 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
   }
   document.addEventListener('click', async e => {
     if (e.target.id !== 'payGo') return;
-    e.target.disabled = true;
-    const j = await payCall('connect_onboard').catch(() => null);
-    e.target.disabled = false;
-    if (j && j.url) location.href = j.url; else flash((j && j.error) || 'Could not open Stripe.', false);
+    const btn = e.target, st = $('#payState'); btn.disabled = true; st.textContent = 'Opening Stripe...';
+    let j = null; try { j = await payCall('connect_onboard'); } catch(err) { j = { error: String(err && err.message || err) }; }
+    btn.disabled = false;
+    if (j && j.url) { location.href = j.url; return; }
+    st.innerHTML = '<span style="color:#b42318"><b>Could not open Stripe:</b> ' + esc((j && j.error) || 'no response') + '</span>';
   });
   async function loadCompany(){
     const [l, m] = await Promise.all([

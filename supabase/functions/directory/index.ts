@@ -431,7 +431,8 @@ async function portalCompany(sb: any, token: string, companyId: string) {
   const { data: m } = await sb.from("company_members").select("role").eq("company_id", companyId).ilike("email", email).maybeSingle();
   const { data: co } = await sb.from("companies").select("*").eq("id", companyId).maybeSingle();
   if (!co) return null;
-  const owner = m?.role === "owner" || co.owner_id === u.user.id;
+  const { data: staff } = await sb.from("admins").select("role").ilike("email", email).maybeSingle();
+  const owner = m?.role === "owner" || m?.role === "admin" || co.owner_id === u.user.id || ["owner", "admin"].includes(staff?.role);
   return { co, email, owner };
 }
 const leadTable = (l: any, place: string) => table({ Name: ((l.first_name || "") + " " + (l.last_name || "")).trim(), Phone: l.phone, Email: l.email, ZIP: l.zip, Address: l.address, "What they see": l.description, City: place, Request: l.lead_code });
@@ -1113,7 +1114,7 @@ Deno.serve(async (req) => {
         const { data: orders } = await sb.from("diy_orders").select("code,customer_total,provider_payout,payout_status,accepted_at").eq("accepted_company_id", pc.co.id).order("accepted_at", { ascending: false }).limit(20);
         return out({ ok: true, connected: true, ready, sent, orders: orders || [] });
       }
-      if (!pc.owner) return out({ error: "Only a company owner can set up payouts." }, 403);
+      if (!pc.owner) return out({ error: "Only a company owner or admin can set up payouts. Ask your company owner to do this." }, 403);
       if (!acct) {
         const a = await stripe("POST", "accounts", { type: "express", country: "US", email: pc.email, "business_profile[name]": pc.co.name || "", "business_profile[product_description]": "Water damage restoration and drying equipment rental",
           "capabilities[transfers][requested]": "true", "metadata[company_id]": pc.co.id });
