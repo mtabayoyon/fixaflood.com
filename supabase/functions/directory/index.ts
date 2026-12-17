@@ -15,6 +15,8 @@
 //   the job-photos bucket; screened like mold; routed to the ZIP owner, the nearest owned city within 60 km, or offered to
 //   verified claimed companies in the nearest city (accept page /directory/accept/), else leads@ and partners@ are told to call.
 //   Secrets: LEADS_EMAIL (optional, default leads@fixaflood.com).
+// Claim checker agent: every directory claim is researched by Claude (web search) and partners@ gets a report with
+//   Verify / Needs info / Reject buttons (action "claim_review"). Secret ANTHROPIC_CHECK_MODEL is optional.
 // Screener agent: every mold request is checked (rules, then Claude) before routing; suspicious ones are held and
 //   partners@ gets "Send it out" / "Spam" buttons (action "review").
 // Dispatch agent (action "sweep", every 5 minutes from pg_cron): offered requests nobody accepted in DISPATCH_MINUTES
@@ -140,6 +142,73 @@ async function subscriptionEnded(subId: string) {
     await sb.from("territories").update({ status: "available", exclusive_company_id: null, notes: "Ended " + new Date().toDateString() + " (was " + (t.company_name || "") + ")" }).eq("id", t.id);
     await mail(PARTNERS, "Territory released: " + t.city + ", " + t.state, box(`<p>Subscription ${esc(sub.id)} ended. ${esc(t.city)}, ${esc(t.state)} is open for sale again.</p>`));
   }
+}
+
+// ===== Claim checker agent =====
+// When a company claims a listing, Claude searches the web for the business, its license (state board), its
+// certifications (IICRC, ACAC, InterNACHI...), whether the website, email and phone line up, and any red flags.
+// partners@ gets a report with Verify / Needs info / Reject buttons, and the license and IICRC boxes in the
+// admin Onboarding tab are ticked when they were confirmed online. Insurance always needs the certificate.
+const CHECK_MODEL = Deno.env.get("ANTHROPIC_CHECK_MODEL") || "claude-sonnet-5-5";
+declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void } | undefined;
+const later = (p: Promise<unknown>) => { try { if (typeof EdgeRuntime !== "undefined" && EdgeRuntime?.waitUntil) { EdgeRuntime.waitUntil(p); return; } } catch { /* fall through */ } p.catch((e) => console.log("BACKGROUND FAILED: " + (e as Error).message)); };
+const domainOf = (u: string) => String(u || "").toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").split(/[\/?#]/)[0];
+const FREE_MAIL = ["gmail.com", "yahoo.com", "hotmail.com", "outlook.com", "aol.com", "icloud.com", "comcast.net", "msn.com", "live.com", "att.net", "me.com", "protonmail.com"];
+
+async function checkClaim(id: string) {
+  const sb = db();
+  const { data: f } = await sb.from("form_submissions").select("*").eq("id", id).maybeSingle();
+  if (!f || f.check_status === "done" || f.check_status === "running") return;
+  await sb.from("form_submissions").update({ check_status: "running" }).eq("id", f.id);
+  const d = f.data || {}, mold = d.service === "mold" || String(f.listing_id || f.territory_slug || "").startsWith("mold-");
+  // quick facts we can check ourselves
+  const facts: string[] = [];
+  let listing: any = null;
+  if (mold && f.listing_id) { const { data } = await sb.from("mold_contacts").select("company,phone,website,email").eq("listing_id", f.listing_id).maybeSingle(); listing = data; }
+  else if (f.listing_id) { try { const j = await (await fetch(SITE + "/data/listings.json")).json(); const x = j[f.listing_id]; if (x) listing = { company: x.n, page: SITE + x.u }; } catch { /* none */ } }
+  const ed = String(f.email || "").split("@")[1]?.toLowerCase() || "", wd = domainOf(f.website || listing?.website || "");
+  if (ed && wd) facts.push(ed === wd || wd.endsWith("." + ed) || ed.endsWith("." + wd) ? `Email domain matches the website (${ed}).` : FREE_MAIL.includes(ed) ? `Email is a free ${ed} address, not the company domain (${wd}).` : `Email domain ${ed} does NOT match the website ${wd}.`);
+  if (listing?.phone && f.phone) facts.push(digits(listing.phone) === digits(f.phone) ? "Phone matches the phone on the listing." : `Phone ${f.phone} differs from the listing phone ${listing.phone} (may just be a cell).`);
+  if (listing?.company && f.company) facts.push(`Listing name: "${listing.company}". Claimed as: "${f.company}".`);
+
+  let r: any = null, err = "";
+  if (!ANTHROPIC) err = "AI checking isn't set up (ANTHROPIC_API_KEY missing).";
+  else {
+    try {
+      const trade = mold ? "mold inspection / mold testing company" : "water damage restoration company";
+      const prompt = `You verify businesses that claim a free listing in the FixAFlood directory of ${mold ? "mold inspectors" : "water damage restoration companies"}. Use web search to check this claim the way a careful office manager would, in a few searches.\n\nClaim:\nCompany: ${f.company}\nPerson: ${f.name || ""}${d.title ? " (" + d.title + ")" : ""}\nEmail: ${f.email}\nPhone: ${f.phone || ""}\nWebsite: ${f.website || listing?.website || "(none given)"}\nCity: ${f.city || ""}, ${f.state || ""}\nLicense number given: ${d.license_number || "(none)"}\nCertification given: ${d.certification || "(none)"}\nInsurance given: ${d.insurance || "(none)"}\nYears in business given: ${d.years || "(none)"}\n${listing?.company ? "Directory listing name: " + listing.company + "\n" : ""}\nCheck:\n1. The business is real and operates as a ${trade} in or near that city (website, Google/Yelp/BBB, state business registry).\n2. Whether ${f.state || "that state"} requires a contractor or ${mold ? "mold assessor" : "contractor"} license for this work, and if so whether a matching active license appears on the state licensing board (use the number given if any).\n3. Certifications: ${mold ? "ACAC, IAC2, InterNACHI, IICRC or state mold assessor" : "IICRC firm certification (IICRC Global Locator)"}.\n4. Whether the person and email plausibly belong to this company.\n5. Red flags: lead-gen/marketing sites posing as a local company, a different company claiming someone else's listing, closed business, serious complaints.\n\nReply with JSON only, no other text:\n{"business_found": true/false, "business_note": "", "license": {"required": true/false/null, "found": true/false, "number": "", "status": "", "source_url": ""}, "certifications": [{"name": "", "found": true/false, "note": ""}], "person_matches": true/false/null, "red_flags": [""], "recommendation": "verify" or "needs_info" or "reject", "summary": "2-3 plain sentences for the owner", "ask_for": ["what to request from the company if anything is missing"], "sources": ["urls"]}`;
+      const res = await fetch("https://api.anthropic.com/v1/messages", {
+        method: "POST", headers: { "x-api-key": ANTHROPIC, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+        body: JSON.stringify({ model: CHECK_MODEL, max_tokens: 2000, tools: [{ type: "web_search_20250305", name: "web_search", max_uses: 6 }], messages: [{ role: "user", content: prompt }] }),
+      });
+      if (!res.ok) throw new Error("Claude " + res.status + ": " + (await res.text()).slice(0, 300));
+      const j = await res.json();
+      const txt = (j.content || []).filter((c: any) => c.type === "text").map((c: any) => c.text).join("\n");
+      r = JSON.parse(txt.slice(txt.indexOf("{"), txt.lastIndexOf("}") + 1));
+    } catch (e) { err = (e as Error).message; console.log("CLAIM CHECK FAILED: " + err); }
+  }
+  const verdict = r?.recommendation || "needs_info";
+  const lic = r?.license || {}, certs: any[] = Array.isArray(r?.certifications) ? r.certifications : [];
+  const patch: Record<string, unknown> = { check_status: "done", check_verdict: r ? verdict : "error", checked_at: new Date().toISOString(), check_report: { ...(r || {}), facts, error: err || undefined } };
+  if (r && lic.found && /active|current|valid|good standing/i.test(String(lic.status || ""))) patch.license_checked = true;
+  if (r && certs.some((c) => c.found && /iicrc|acac|iac2|internachi|assessor/i.test(String(c.name || "")))) patch.iicrc_checked = true;
+  await sb.from("form_submissions").update(patch).eq("id", f.id);
+
+  const btn = (a: string, label: string, bg: string) => `<a href="${SITE}/mold-inspectors/review/?t=claim&k=${f.review_token}&a=${a}" style="background:${bg};color:#fff;text-decoration:none;padding:11px 18px;border-radius:8px;font-weight:700;display:inline-block;margin:0 8px 8px 0">${label}</a>`;
+  const yes = (v: unknown) => v === true ? "&#10003; yes" : v === false ? "&#10007; no" : "unclear";
+  const color = verdict === "verify" ? "#15803d" : verdict === "reject" ? "#b42318" : "#b45309";
+  const body = `<h2 style="margin:0 0 6px">Claim check: ${esc(f.company)}</h2><p style="margin:0 0 14px;color:#6b7385">${mold ? "Mold inspector" : "Restoration"} claim, ${esc(f.city || "")}${f.state ? ", " + esc(f.state) : ""} &middot; ${esc(f.code)}</p>` +
+    (r ? `<p style="font-size:16px"><b style="color:${color}">Recommendation: ${verdict === "verify" ? "Verify" : verdict === "reject" ? "Reject" : "Needs more info"}</b></p><p>${esc(r.summary || "")}</p>` +
+      table({ "Business found": yes(r.business_found) + (r.business_note ? " (" + r.business_note + ")" : ""), "License required": yes(lic.required), "License found": yes(lic.found) + (lic.number ? " #" + lic.number : "") + (lic.status ? ", " + lic.status : ""),
+        "Certifications": certs.map((c) => c.name + ": " + (c.found ? "found" : "not found") + (c.note ? " (" + c.note + ")" : "")).join("; "), "Person matches": yes(r.person_matches) }) +
+      (Array.isArray(r.red_flags) && r.red_flags.filter(Boolean).length ? `<p><b>Red flags:</b></p><ul>${r.red_flags.filter(Boolean).map((x: string) => "<li>" + esc(x) + "</li>").join("")}</ul>` : "") +
+      (Array.isArray(r.ask_for) && r.ask_for.filter(Boolean).length ? `<p><b>Ask them for:</b></p><ul>${r.ask_for.filter(Boolean).map((x: string) => "<li>" + esc(x) + "</li>").join("")}</ul>` : "")
+      : `<p><b>The automatic check couldn't run:</b> ${esc(err)}. Check this one by hand.</p>`) +
+    (facts.length ? `<p><b>Quick checks:</b></p><ul>${facts.map((x) => "<li>" + esc(x) + "</li>").join("")}</ul>` : "") +
+    table({ Company: f.company, Name: f.name, Email: f.email, Phone: f.phone, Website: f.website, License: d.license_number, Certification: d.certification, Insurance: d.insurance }) +
+    `<p style="margin:20px 0 6px">${btn("verify", "Verify", "#15803d")}${btn("needs_info", "Needs info", "#b45309")}${btn("reject", "Reject", "#b42318")}</p>` +
+    `<p style="font-size:12px;color:#6b7385">Insurance can't be confirmed online: get the certificate before approving them in the <a href="${SITE}/admin/">admin dashboard</a> Onboarding tab.${r?.sources?.length ? " Sources: " + r.sources.slice(0, 6).map((u: string) => `<a href="${esc(u)}">${esc(domainOf(u))}</a>`).join(", ") : ""}</p>`;
+  await mail(PARTNERS, `Claim check: ${f.company} -> ${r ? (verdict === "verify" ? "VERIFY" : verdict === "reject" ? "REJECT" : "NEEDS INFO") : "CHECK BY HAND"}`, box(body), f.email || undefined);
 }
 
 const isOpen = (t: any) => t.status === "available" || (t.status === "pending" && (!t.pending_until || new Date(t.pending_until) < new Date()));
@@ -339,7 +408,11 @@ async function sweep(sb: any) {
     await sb.from("leads").update({ escalated_at: new Date().toISOString() }).in("lead_code", held.map((h: any) => h.lead_code));
     await mail(PARTNERS, `${held.length} request${held.length > 1 ? "s" : ""} still held for review`, box(`<p>These have waited over an hour. Open the "HELD for review" emails and click Send it out or Spam.</p><p>${held.map((h: any) => esc(h.lead_code)).join(", ")}</p>`));
   }
-  return { ok: true, escalated, held_reminders: held ? held.length : 0 };
+  // Claim checks that never ran (e.g. the function restarted): run up to 2 per sweep
+  const { data: unchecked } = await sb.from("form_submissions").select("id").eq("kind", "directory_claim").is("check_status", null)
+    .gte("received_at", new Date(Date.now() - 7 * 864e5).toISOString()).lt("received_at", new Date(Date.now() - 5 * 6e4).toISOString()).limit(2);
+  for (const u of unchecked || []) later(checkClaim(u.id));
+  return { ok: true, escalated, held_reminders: held ? held.length : 0, claims_checked: (unchecked || []).length };
 }
 
 // ===== Water damage (restoration) leads =====
@@ -498,12 +571,13 @@ Deno.serve(async (req) => {
       if (!b.city && b.territory_id) { const { data: tt } = await sb.from("territories").select("city,state").eq("slug", clip(b.territory_id, 80)).maybeSingle(); if (tt) { b.city = tt.city; b.st = tt.state; } }
       const data: Record<string, string> = { service: clip(b.service, 20) || "water", title: clip(b.title, 120), certification: clip(b.iicrc, 120), license_number: clip(b.license_number, 120), notes: clip(b.notes, 2000), page: clip(b.page_url, 500) };
       for (const k of ["program", "business_phone", "insurance", "years", "badge_page", "utm_source", "utm_campaign", "landing_page", "referrer"]) if (b[k]) data[k] = clip(b[k], 500);
-      const { error } = await sb.from("form_submissions").insert({ code, kind: "directory_claim", status: "New", company, name, email, phone: clip(b.phone, 40), website: clip(b.website, 300),
-        city: clip(b.city, 80), state: clip(b.st, 4), territory_slug: clip(b.territory_id, 80) || null, listing_id: b.listing_id && b.listing_id !== "new" ? clip(b.listing_id, 160) : null, data });
+      const { data: row, error } = await sb.from("form_submissions").insert({ code, kind: "directory_claim", status: "New", company, name, email, phone: clip(b.phone, 40), website: clip(b.website, 300),
+        city: clip(b.city, 80), state: clip(b.st, 4), territory_slug: clip(b.territory_id, 80) || null, listing_id: b.listing_id && b.listing_id !== "new" ? clip(b.listing_id, 160) : null, data }).select("id").single();
       if (error) throw new Error(error.message);
+      later(checkClaim(row.id));
       await mail(PARTNERS, (data.service === "mold" ? "Mold inspector claim: " : data.program ? "Verified badge application: " : "Directory claim: ") + company + (b.city ? " (" + clip(b.city, 80) + ")" : ""),
         box(`<h2 style="margin:0 0 10px">New ${data.service === "mold" ? "mold inspector" : "directory"} claim</h2>` + table({ Company: company, Name: name, Title: data.title, Email: email, Phone: b.phone, Website: b.website, City: b.city ? b.city + ", " + b.st : "", Listing: b.listing_id, Certification: data.certification, License: data.license_number, Notes: data.notes, Claim: code }) +
-          `<p>Check the details, then set the claim to Verified in the <a href="${SITE}/admin/">admin dashboard Inbox</a>.</p>`), email);
+          `<p>The claim checker is looking them up now; its report with Verify / Reject buttons follows in a minute or two.</p>`), email);
       return out({ ok: true, id: code });
     }
 
@@ -611,6 +685,20 @@ Deno.serve(async (req) => {
       }
       await routeWater(sb, lead);
       return out({ ok: true, leadId: code });
+    }
+
+    if (b.action === "claim_review") {
+      // Verify / Needs info / Reject buttons in the claim check email
+      const token = clip(b.k, 100), a = ["verify", "needs_info", "reject"].includes(b.a) ? b.a : "verify";
+      const { data: f } = await sb.from("form_submissions").select("*").eq("review_token", token).maybeSingle();
+      if (!f) return out({ error: "This link isn't valid." }, 404);
+      const status = a === "verify" ? "Verified" : a === "reject" ? "Rejected" : "Needs info";
+      if (f.status === status) return out({ ok: true, already: true, result: f.company + " is already " + status + "." });
+      await sb.from("form_submissions").update({ status }).eq("id", f.id);
+      const mold = (f.data || {}).service === "mold" || String(f.territory_slug || "").startsWith("mold-");
+      if (a === "verify" && f.email && okEmail(f.email))
+        await mail(f.email, "Your FixAFlood listing is Verified: " + f.company, box(`<h2 style="margin:0 0 10px">You're Verified, ${esc(String(f.name || "").split(" ")[0] || "")}</h2><p>${esc(f.company)} now shows as <b>Verified</b> in the FixAFlood ${mold ? "Mold Inspector Directory" : "directory"}${f.city ? " for " + esc(f.city) : ""}.</p><p>When a ${mold ? "homeowner in your city asks for a mold inspection" : "customer near you needs water damage help"} and nobody owns your city yet, the request is offered to verified companies like you. The first to accept gets it.</p><p>Want every request in your city to come only to you? Reply to this email and we'll walk you through owning it.</p>`), PARTNERS);
+      return out({ ok: true, result: f.company + (a === "verify" ? " is now Verified." + (f.email ? " We emailed them." : "") : a === "reject" ? " was rejected. Nobody was emailed." : " is marked Needs info. Reply to their email to ask for what's missing.") });
     }
 
     if (b.action === "review") {

@@ -143,14 +143,16 @@
   // Review page: partners@ decides on a request the screener held (button, so link scanners don't trigger it)
   var rv = document.getElementById("mreview");
   if (rv) {
-    var q = new URLSearchParams(location.search), rk = q.get("k"), ra = q.get("a") === "spam" ? "spam" : "release";
+    var q = new URLSearchParams(location.search), rk = q.get("k"), isClaim = q.get("t") === "claim", ra = q.get("a");
+    if (!isClaim) ra = ra === "spam" ? "spam" : "release";
+    var ask = isClaim ? { verify: ["Mark this company Verified and email them?", "Yes, verify"], needs_info: ["Mark this claim Needs info?", "Yes, needs info"], reject: ["Reject this claim? Nobody will be emailed.", "Yes, reject"] }[ra] || ["Mark this company Verified and email them?", "Yes, verify"]
+      : ra === "spam" ? ["Drop this request as spam? Nobody will be contacted.", "Yes, drop it"] : ["Send this request out now?", "Yes, send it out"];
     if (!rk) { rv.textContent = "This link isn't valid."; }
     else {
-      rv.innerHTML = (ra === "spam" ? "Drop this request as spam? Nobody will be contacted." : "Send this request out now?") +
-        '<br><button class="btn btn-call" id="mrvbtn" style="margin-top:14px">' + (ra === "spam" ? "Yes, drop it" : "Yes, send it out") + "</button>";
+      rv.innerHTML = ask[0] + '<br><button class="btn btn-call" id="mrvbtn" style="margin-top:14px">' + ask[1] + "</button>";
       document.getElementById("mrvbtn").onclick = function () {
         this.disabled = true; this.textContent = "Working...";
-        call({ action: "review", k: rk, a: ra }).then(function (j) {
+        call(isClaim ? { action: "claim_review", k: rk, a: ra } : { action: "review", k: rk, a: ra }).then(function (j) {
           rv.textContent = j.error ? j.error : j.already ? "Already handled: " + (j.result || "") : (j.result || "Done.");
         }).catch(function () { rv.textContent = "Something went wrong. Please try the link again."; });
       };
