@@ -18,5 +18,10 @@ window.FAF_FN = function (body) {
   var C = window.FAF_CONFIG || {};
   return fetch(String(C.SUPABASE_URL || "").replace(/\/$/, "") + "/functions/v1/directory", {
     method: "POST", headers: { "Content-Type": "application/json", apikey: C.SUPABASE_KEY || "" }, body: JSON.stringify(body)
-  }).then(function (r) { return r.json(); });
+  }).then(function (r) {
+    return r.json().catch(function () { return {}; }).then(function (j) {
+      if (!r.ok && !j.error) j.error = "Something went wrong (" + r.status + ").";
+      return j;
+    });
+  });
 };
