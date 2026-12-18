@@ -533,29 +533,25 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
   // ---------- Training videos (ready ones play here; the rest are the build queue, in order) ----------
   const TRAIN_READY = [
     ['Pro Portal training: start to finish', '3 min', 'Sign up, the pipeline, the nine job steps, invoices, the insurance claim package, DIY rentals and payouts.', '/assets/video/FixAFlood-Pro-Portal-Training.mp4', '/assets/video/FixAFlood-Pro-Portal-Training-poster.jpg', 'https://fixaflood.com/pros/training/'],
+    ['1. Leads and your pipeline', '1 min', 'Where leads come from, the pipeline, adding a lead, intake and insurance.', '/assets/video/tutorials/01-leads.mp4', '/assets/video/tutorials/01-leads.jpg', 'https://fixaflood.com/assets/video/tutorials/01-leads.mp4'],
+    ['2. Working a water job', '1 min', 'First visit, photos by room, moisture readings and the equipment log.', '/assets/video/tutorials/02-job.mp4', '/assets/video/tutorials/02-job.jpg', 'https://fixaflood.com/assets/video/tutorials/02-job.mp4'],
+    ['3. Estimates and e-signatures', '40 sec', 'Estimate from a template, check the total and get it signed.', '/assets/video/tutorials/03-estimates.mp4', '/assets/video/tutorials/03-estimates.jpg', 'https://fixaflood.com/assets/video/tutorials/03-estimates.mp4'],
+    ['4. Invoices, payments and the claim package', '45 sec', 'Invoice from the signed estimate, what is owed and late, and one link for the adjuster.', '/assets/video/tutorials/04-money.mp4', '/assets/video/tutorials/04-money.jpg', 'https://fixaflood.com/assets/video/tutorials/04-money.mp4'],
+    ['5. DIY rentals and payouts', '30 sec', 'DIY drying rental orders and payouts to your bank.', '/assets/video/tutorials/05-diy.mp4', '/assets/video/tutorials/05-diy.jpg', 'https://fixaflood.com/assets/video/tutorials/05-diy.mp4'],
+    ['6. Biz Dev and prospect lists', '40 sec', 'Your territory\'s prospect lists, adding accounts and logging touches.', '/assets/video/tutorials/06-bizdev.mp4', '/assets/video/tutorials/06-bizdev.jpg', 'https://fixaflood.com/assets/video/tutorials/06-bizdev.mp4'],
+    ['7. Game Plan and the Weekly Huddle', '75 sec', 'Scorecard, 90-day priorities, issues, to-dos, vision and planning meetings.', '/assets/video/tutorials/07-gameplan.mp4', '/assets/video/tutorials/07-gameplan.jpg', 'https://fixaflood.com/assets/video/tutorials/07-gameplan.mp4'],
+    ['8. Build your business plan', '40 sec', 'The big-picture numbers, AI section drafts and a print-ready plan.', '/assets/video/tutorials/08-bplan.mp4', '/assets/video/tutorials/08-bplan.jpg', 'https://fixaflood.com/assets/video/tutorials/08-bplan.mp4'],
+    ['9. Integrations', '35 sec', 'QuickBooks, Stripe, Zapier webhooks, API keys, calendar feed and CallRail.', '/assets/video/tutorials/09-integrations.mp4', '/assets/video/tutorials/09-integrations.jpg', 'https://fixaflood.com/assets/video/tutorials/09-integrations.mp4'],
+    ['10. Set up your company', '45 sec', 'Company profile, team, estimate templates and price list.', '/assets/video/tutorials/10-setup.mp4', '/assets/video/tutorials/10-setup.jpg', 'https://fixaflood.com/assets/video/tutorials/10-setup.mp4'],
     ['FixAFlood for pros: overview', '1.5 min', 'Leads, territories, Pro Portal features and plans. Good to share with a company you are bringing on.', '/assets/video/FixAFlood-for-Pros.mp4', '/assets/video/FixAFlood-for-Pros-poster.jpg', 'https://fixaflood.com/pros/video/']];
   const TRAIN_SOON = [
-    ['Owner', 'Set up your company: profile, logo, license, insurance and review links'],
-    ['Owner', 'Add your team and pick their roles'],
-    ['Owner', 'Your price list and estimate templates'],
     ['Owner', 'Document forms and e-signature settings'],
-    ['Owner', 'Connect QuickBooks and copy invoices over'],
-    ['Owner', 'Set up Stripe payouts for DIY rental orders'],
     ['Office', 'Working new leads fast: alerts, the speed timer and the answering agent'],
     ['Office', 'Calls and texts on the FixAFlood number'],
-    ['Office', 'Intake and insurance: carriers, adjusters and claim numbers'],
     ['Office', 'TPA program jobs (Sedgwick and CSAA rules)'],
-    ['Tech', 'The first visit, step by step on a phone'],
-    ['Tech', 'Moisture points, dry standards and daily readings'],
     ['Tech', 'Atmospheric readings and the drying report'],
-    ['Tech', 'Equipment: placing, logging and removing'],
-    ['Estimator', 'Estimates: templates, measurements and e-signature'],
     ['Estimator', 'Change orders and repair contracts'],
-    ['Billing', 'Invoices, recording payments and collections'],
-    ['Billing', 'The insurance claim package, ready for the adjuster'],
-    ['Billing', 'Certificate of satisfaction and review requests'],
-    ['Sales', 'Biz Dev: property managers, HOAs and other accounts'],
-    ['Rentals', 'DIY rental orders: accept, deliver and pick up']];
+    ['Billing', 'Certificate of satisfaction and review requests']];
   function loadTraining(){
     const r = $('#trainReady'); if (!r || r.dataset.done) return; r.dataset.done = '1';
     r.innerHTML = TRAIN_READY.map(v => '<div class="card"><b>'+esc(v[0])+'</b> <span class="tag">'+esc(v[1])+'</span><video controls playsinline preload="none" poster="'+v[4]+'"><source src="'+v[3]+'" type="video/mp4"></video>'
