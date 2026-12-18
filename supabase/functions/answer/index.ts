@@ -5,11 +5,17 @@
 // Web chat:  POST {action:"chat", session, message, page}  -> {reply, leadId?}
 // Texts:     Twilio Messaging webhook (A message comes in -> HTTP POST) to
 //            https://<project>.supabase.co/functions/v1/answer?channel=sms   (replies with TwiML)
+// Calls:     Twilio Voice webhook (A call comes in -> HTTP POST) to
+//            https://<project>.supabase.co/functions/v1/answer?channel=voice
+//            The caller keys in their ZIP; the call rings the exclusive provider for that area, else verified claimed
+//            listings, else unclaimed listings (one at a time, 20 seconds each), else CALL_FALLBACK_PHONE. Logged in call_log.
+//            Website "call" links can dial +1855...,,94952 so the ZIP is entered for them.
 //
 // Secrets (Supabase > Edge Functions > Secrets, shared with "directory"):
 //   ANTHROPIC_API_KEY (required), ANTHROPIC_ANSWER_MODEL (optional, default claude-haiku-5-5),
 //   TWILIO_AUTH_TOKEN (required for texts: checks every text really came from Twilio),
 //   ANSWER_PHONE (optional, the number shown to customers, default 1-855-349-2356).
+//   CALL_FALLBACK_PHONE (optional, rings when no provider answers or the ZIP has none).
 // Deploy with "Verify JWT" turned OFF (the website and Twilio call it without a login).
 import { createClient } from "npm:@supabase/supabase-js@2";
 
@@ -19,7 +25,9 @@ const ANTHROPIC = Deno.env.get("ANTHROPIC_API_KEY") || "";
 const MODEL = Deno.env.get("ANTHROPIC_ANSWER_MODEL") || "claude-haiku-5-5";
 const TW_TOKEN = Deno.env.get("TWILIO_AUTH_TOKEN") || "";
 const PHONE = Deno.env.get("ANSWER_PHONE") || "1-855-349-2356";
-const SMS_URL = URL_.replace(/\/$/, "") + "/functions/v1/answer?channel=sms";
+const FN_URL = URL_.replace(/\/$/, "") + "/functions/v1/answer";
+const SMS_URL = FN_URL + "?channel=sms";
+const FALLBACK = Deno.env.get("CALL_FALLBACK_PHONE") || "";
 const MAX_TURNS = 30;          // per conversation
 const MAX_NEW_PER_IP = 8;      // new chat conversations per connection per hour
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type", "Access-Control-Allow-Methods": "POST, OPTIONS" };
@@ -151,13 +159,89 @@ async function converse(channel: "chat" | "sms", key: string, msg: string, ip: s
 }
 
 // Twilio signs every webhook: base64(HMAC-SHA1(auth token, url + sorted key/value pairs)).
-async function twilioOk(sig: string, params: URLSearchParams) {
+async function twilioOk(sig: string, params: URLSearchParams, signedUrl = SMS_URL) {
   if (!TW_TOKEN || !sig) return false;
   const keys = [...new Set([...params.keys()])].sort();
-  const data = SMS_URL + keys.map((k) => k + params.getAll(k).join("")).join("");
+  const data = signedUrl + keys.map((k) => k + params.getAll(k).join("")).join("");
   const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(TW_TOKEN), { name: "HMAC", hash: "SHA-1" }, false, ["sign"]);
   const mac = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(data)));
   return btoa(String.fromCharCode(...mac)) === sig;
+}
+
+// ---------- Calls: ZIP -> exclusive provider, else claimed listings, else unclaimed listings ----------
+const e164 = (p: string) => { const d = digits(p); return d.length === 10 ? "+1" + d : ""; };
+const vr = (body: string) => new Response(`<?xml version="1.0" encoding="UTF-8"?><Response>${body}</Response>`, { headers: { "Content-Type": "text/xml" } });
+const say = (t: string) => `<Say voice="Polly.Joanna">${xml(t)}</Say>`;
+const vurl = (q: Record<string, string | number>) => xml(FN_URL + "?channel=voice&" + Object.entries(q).map(([k, v]) => k + "=" + encodeURIComponent(String(v))).join("&"));
+
+async function callTargets(sb: any, zip: string) {
+  const out: { company: string; phone: string; tier: string }[] = [];
+  const add = (company: string, phone: string, tier: string) => { const p = e164(phone); if (p && !out.some((x) => x.phone === p)) out.push({ company: company || "Provider", phone: p, tier }); };
+  const { data: zm } = await sb.from("zip3_territory").select("territory_slug,km").eq("zip3", zip.slice(0, 3)).maybeSingle();
+  const { data: t } = zm ? await sb.from("territories").select("*").eq("slug", zm.territory_slug).maybeSingle() : { data: null };
+  if (t && (t.status === "sold" || t.status === "house")) {
+    let phone = t.contact_phone || "";
+    if (!phone && t.exclusive_company_id) { const { data: co } = await sb.from("companies").select("*").eq("id", t.exclusive_company_id).maybeSingle(); phone = co?.phone || co?.business_phone || ""; }
+    add(t.company_name, phone, "exclusive");
+  }
+  if (!out.length && t && (zm?.km ?? 999) <= 100) {
+    const { data: claims } = await sb.from("form_submissions").select("company,phone,data").eq("kind", "directory_claim").eq("status", "Verified").eq("territory_slug", t.slug).limit(10);
+    for (const c of claims || []) if (c.data?.service !== "mold" && out.length < 3) add(c.company, c.data?.business_phone || c.phone, "claimed");
+  }
+  if (!out.length && t && (zm?.km ?? 999) <= 100) {
+    const { data: cs } = await sb.from("water_contacts").select("company,phone").eq("territory_slug", t.slug).not("phone", "is", null).is("unsubscribed_at", null).order("rank").limit(6);
+    for (const c of cs || []) if (out.length < 3) add(c.company, c.phone, "unclaimed");
+  }
+  return { slug: t?.slug || null, place: t ? t.city + ", " + t.state : "", targets: out };
+}
+
+function dialNext(log: any, i: number): string {
+  const targets = log.targets || [];
+  if (i < targets.length) {
+    const x = targets[i];
+    return (`<Dial timeout="20" action="${vurl({ step: "next", id: log.id, i: i + 1 })}"><Number url="${vurl({ step: "whisper", zip: log.zip || "" })}">${xml(x.phone)}</Number></Dial>`);
+  }
+  const fb = e164(FALLBACK);
+  if (fb && i === targets.length) return (`<Dial timeout="25" action="${vurl({ step: "next", id: log.id, i: i + 1 })}">${xml(fb)}</Dial>`);
+  return (say("Sorry, no one is available to take your call right now. Please text this number with your ZIP code and what happened, and we will get a local company to call you back. Goodbye.") + "<Hangup/>");
+}
+
+async function voice(sb: any, url: URL, p: URLSearchParams) {
+  const step = url.searchParams.get("step") || "start", sid = clip(p.get("CallSid"), 64);
+  if (step === "whisper") {
+    const z = (url.searchParams.get("zip") || "").split("").join(" ");
+    return vr(say("FixAFlood customer call" + (z ? ", ZIP code " + z : "") + ". Connecting now."));
+  }
+  if (step === "start") {
+    const tries = Number(url.searchParams.get("t") || 0);
+    if (tries >= 2) {
+      const { data: log } = await sb.from("call_log").insert({ call_sid: sid, caller: digits(p.get("From") || ""), tier: "none", targets: [], status: "no zip" }).select("*").single();
+      return vr(dialNext(log, 0));
+    }
+    return vr(`<Gather input="dtmf" numDigits="5" timeout="7" action="${vurl({ step: "zip" })}">${say(tries ? "Please enter the 5 digit ZIP code where the damage is." : "Thanks for calling FixAFlood, 24 hour water damage help. Please enter the 5 digit ZIP code where the damage is, and we'll connect you to a local restoration company.")}</Gather><Redirect>${vurl({ step: "start", t: tries + 1 })}</Redirect>`);
+  }
+  if (step === "zip") {
+    const zip = digits(p.get("Digits") || "").slice(0, 5);
+    if (zip.length !== 5) return vr(`<Redirect>${vurl({ step: "start", t: 1 })}</Redirect>`);
+    const r = await callTargets(sb, zip);
+    const { data: log } = await sb.from("call_log").insert({ call_sid: sid, caller: digits(p.get("From") || ""), zip, territory_slug: r.slug, tier: r.targets[0]?.tier || "none", targets: r.targets, status: r.targets.length ? "ringing" : "no provider" }).select("*").single();
+    const lead = r.targets.length ? say("Thanks. Connecting you to a local restoration company" + (r.place ? " near " + r.place : "") + " now. Please hold.") : "";
+    return vr(lead + dialNext(log, 0));
+  }
+  if (step === "next") {
+    const id = url.searchParams.get("id") || "", i = Number(url.searchParams.get("i") || 0), st = clip(p.get("DialCallStatus"), 30);
+    const { data: log } = await sb.from("call_log").select("*").eq("id", id).maybeSingle();
+    if (!log) return vr("<Hangup/>");
+    const prev = (log.targets || [])[i - 1] || { company: "Fallback line", phone: FALLBACK };
+    const attempts = [...(log.attempts || []), { company: prev.company, status: st, seconds: Number(p.get("DialCallDuration") || 0) }];
+    if (st === "completed") {
+      await sb.from("call_log").update({ attempts, status: "connected", connected_to: prev.company, updated_at: new Date().toISOString() }).eq("id", id);
+      return vr("<Hangup/>");
+    }
+    await sb.from("call_log").update({ attempts, status: i >= (log.targets || []).length + (e164(FALLBACK) ? 1 : 0) ? "missed" : "ringing", updated_at: new Date().toISOString() }).eq("id", id);
+    return vr(dialNext(log, i));
+  }
+  return vr("<Hangup/>");
 }
 
 Deno.serve(async (req) => {
@@ -165,6 +249,11 @@ Deno.serve(async (req) => {
   if (req.method !== "POST") return out({ error: "POST only" }, 405);
   const url = new URL(req.url);
   try {
+    if (url.searchParams.get("channel") === "voice") {
+      const params = new URLSearchParams(await req.text());
+      if (!(await twilioOk(req.headers.get("x-twilio-signature") || "", params, FN_URL + url.search))) { console.log("CALL REJECTED: bad or missing Twilio signature"); return new Response("Forbidden", { status: 403 }); }
+      return await voice(db(), url, params);
+    }
     if (url.searchParams.get("channel") === "sms") {
       const params = new URLSearchParams(await req.text());
       if (!(await twilioOk(req.headers.get("x-twilio-signature") || "", params))) { console.log("SMS REJECTED: bad or missing Twilio signature"); return new Response("Forbidden", { status: 403 }); }
@@ -183,6 +272,7 @@ Deno.serve(async (req) => {
   } catch (e) {
     console.log("ANSWER ERROR: " + (e as Error).message);
     const msg = `Sorry, something went wrong on our end. Please call ${PHONE} and we'll help you right away.`;
+    if (url.searchParams.get("channel") === "voice") return vr(e164(FALLBACK) ? `<Dial>${xml(e164(FALLBACK))}</Dial>` : say("Sorry, something went wrong. Please call back in a minute.") + "<Hangup/>");
     return url.searchParams.get("channel") === "sms" ? twiml(msg) : out({ reply: msg });
   }
 });
