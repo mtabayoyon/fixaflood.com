@@ -155,7 +155,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
   <div id="pendingBanner" class="card hide" style="border-color:#f3d9a4;background:#fff8e6"><strong>Your account is being verified.</strong>
     <p class="small" style="margin:6px 0 0">Set up your company profile now: logo, address, license, insurance and review links. Leads, estimates, documents and the rest of the portal open as soon as FixAFlood verifies your license, IICRC certification and insurance. Questions? Call (855) 349-2356 or email partners@fixaflood.com.</p></div>
   <div class="secs" id="secs"><button data-sec="sales" class="on">Sales</button><button data-sec="ops">Operations</button><button data-sec="acct">Accounting</button><button data-sec="company">Company</button><button data-sec="plan">Game Plan</button><button data-sec="payouts">Payouts</button><button data-sec="training">Training</button></div>
-  <div class="tabs"><button data-tab="board" class="on">Pipeline</button><button data-tab="list">All leads</button><button data-tab="customers">Customers</button><button data-tab="bizdev">Biz Dev</button><button data-tab="jobs">Jobs board</button><button data-tab="invoices">Invoices</button><button data-tab="tpls">Templates</button><button data-tab="forms">Forms</button><button data-tab="prices">Price list</button><button data-tab="profile">Company</button><button data-tab="payouts">Payouts</button><button data-tab="team">Team</button><button data-tab="gphuddle">Weekly Huddle</button><button data-tab="gpscore">Scorecard</button><button data-tab="gppri">Priorities</button><button data-tab="gpissues">Issues &amp; to-dos</button><button data-tab="gpvision">Vision</button><button data-tab="gpmeet">Meetings</button><button data-tab="training">Training</button></div>
+  <div class="tabs"><button data-tab="board" class="on">Pipeline</button><button data-tab="list">All leads</button><button data-tab="customers">Customers</button><button data-tab="bizdev">Biz Dev</button><button data-tab="jobs">Jobs board</button><button data-tab="invoices">Invoices</button><button data-tab="tpls">Templates</button><button data-tab="forms">Forms</button><button data-tab="prices">Price list</button><button data-tab="profile">Company</button><button data-tab="payouts">Payouts</button><button data-tab="team">Team</button><button data-tab="integrations">Integrations</button><button data-tab="gphuddle">Weekly Huddle</button><button data-tab="gpscore">Scorecard</button><button data-tab="gppri">Priorities</button><button data-tab="gpissues">Issues &amp; to-dos</button><button data-tab="gpvision">Vision</button><button data-tab="gpmeet">Meetings</button><button data-tab="training">Training</button></div>
   <div class="stats" id="stats"></div>
 
   <section id="tab-board">
@@ -260,6 +260,29 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
     <div class="card"><strong>Past meetings</strong><div class="scroll"><table><thead><tr><th>Date</th><th>Meeting</th><th>Rating</th><th>Notes</th></tr></thead><tbody id="gpMeetRows"></tbody></table></div></div>
   </section>
 
+  <section id="tab-integrations" class="hide">
+    <div id="intQboSlot"></div>
+    <div class="card"><div class="bar" style="margin:0"><strong>Stripe payouts</strong><span class="muted small">Card payments from customers and DIY rental payouts go to your bank through Stripe.</span><span style="margin-left:auto"></span><button class="act alt" id="intStripe">Open Payouts</button></div></div>
+    <div class="card"><div class="bar"><strong>Webhooks and Zapier</strong><span class="muted small">FixAFlood sends each event to your URL the moment it happens. In Zapier, use "Webhooks by Zapier" with "Catch Hook" and paste its URL here. Make, n8n and your own server work the same way.</span></div>
+      <div class="bar"><input id="whName" placeholder="Name, e.g. Zapier to Google Sheets" style="min-width:180px"><input id="whUrl" placeholder="https://hooks.zapier.com/..." style="flex:1;min-width:240px"></div>
+      <div class="bar small" id="whEvents"></div>
+      <div class="bar"><button class="act" id="whAdd">Add webhook</button></div>
+      <div class="scroll"><table><thead><tr><th>Webhook</th><th>Events</th><th>Last sent</th><th></th></tr></thead><tbody id="whRows"></tbody></table></div>
+      <p class="small muted">Each request is a JSON POST with the event, the time and the record under "data". The header X-FixAFlood-Signature is an HMAC-SHA256 of the body using that webhook's secret, so your server can check it came from FixAFlood.</p></div>
+    <div class="card"><div class="bar"><strong>API keys</strong><span class="muted small">For your developer or any tool that reads and adds leads, estimates and invoices. <a href="/pros/api/" target="_blank">API docs</a></span></div>
+      <div class="bar owner-only"><input id="akName" placeholder="Key name, e.g. Office dashboard" style="min-width:220px"><button class="act" id="akAdd">Make a key</button></div>
+      <div id="akNew"></div>
+      <div class="scroll"><table><thead><tr><th>Key</th><th>Made</th><th>Last used</th><th></th></tr></thead><tbody id="akRows"></tbody></table></div>
+      <p class="small muted">The full key shows once, when it's made. Keep it somewhere safe and never post it in public. Revoke a key and anything using it stops at once.</p></div>
+    <div class="card"><div class="bar"><strong>Calendar, CallRail and Google</strong></div>
+      <div class="gp-rhythm">
+        <div><b>Calendar feed</b><span>Every follow-up date shows up in Google Calendar, Outlook or Apple Calendar and updates by itself.</span><button class="act alt owner-only" style="margin-top:8px" data-mk="calendar">Make my calendar link</button></div>
+        <div><b>CallRail</b><span>Every new caller becomes a lead in your pipeline. In CallRail, add a Post-Call webhook with the link below.</span><button class="act alt owner-only" style="margin-top:8px" data-mk="callrail">Make my CallRail link</button></div>
+        <div><b>Google reviews</b><span>Review requests already send customers to your Google page. Set your Google review link under Company, then Company profile.</span><button class="act alt" style="margin-top:8px" id="intProfile">Open Company profile</button></div>
+      </div>
+      <div id="mkOut" style="margin-top:10px"></div></div>
+  </section>
+
   <section id="tab-training" class="hide">
     <div class="card"><div class="bar" style="margin:0"><strong>Training</strong><span class="muted small">Short videos for your team. New ones are added as features launch.</span></div></div>
     <div class="tvids" id="trainReady"></div>
@@ -281,6 +304,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
   </section>
 
   <section id="tab-invoices" class="hide">
+    <p class="small muted" style="margin:0 0 8px">QuickBooks, webhooks and API keys are under Company, then Integrations.</p>
     <div class="card" id="qboCard"><div class="bar" style="margin:0"><strong>QuickBooks Online</strong><span class="muted small" id="qboState">Checking...</span><span style="margin-left:auto"></span><span id="qboBtns"></span></div></div>
     <div class="card">
       <div class="bar"><strong>Invoices and receivables</strong><select id="invF"><option value="open">Open (balance due)</option><option value="overdue">Overdue</option><option value="paid">Paid</option><option value="all">All</option></select>
@@ -444,12 +468,13 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
 
   document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
     document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x===b));
-    ['board','list','customers','bizdev','jobs','invoices','tpls','forms','prices','profile','payouts','team','training','gphuddle','gpscore','gppri','gpissues','gpvision','gpmeet'].forEach(t => $('#tab-'+t).classList.toggle('hide', b.dataset.tab!==t));
+    ['board','list','customers','bizdev','jobs','invoices','tpls','forms','prices','profile','payouts','team','training','integrations','gphuddle','gpscore','gppri','gpissues','gpvision','gpmeet'].forEach(t => $('#tab-'+t).classList.toggle('hide', b.dataset.tab!==t));
     if (b.dataset.tab === 'customers') loadCustomers();
     if (b.dataset.tab === 'jobs') renderJobs();
     if (b.dataset.tab === 'invoices') { refreshMoney().then(renderInvoicesTab); loadQbo(); }
     curTab = b.dataset.tab; renderStats();
     if (b.dataset.tab === 'bizdev') loadBizDev();
+    if (b.dataset.tab === 'integrations') loadIntegrations();
     if (b.dataset.tab.startsWith('gp')) gpOpen(b.dataset.tab);
     if (b.dataset.tab === 'prices') loadPrices();
     if (b.dataset.tab === 'tpls') loadTemplates();
@@ -584,11 +609,12 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
     // Without the Pro Portal suite: leads, intake, team and profile only
     ['tpls','forms','prices','invoices'].forEach(t => { const b = document.querySelector('.tabs button[data-tab="'+t+'"]'); if (b) b.classList.toggle('hide', !hasSuite); });
     // Feature switches by plan (set in the admin dashboard). FixAFlood staff see everything.
-    const tabFeat = { bizdev: 'bizdev', jobs: 'jobs', training: 'training', payouts: 'payouts', gphuddle: 'game_plan', gpscore: 'game_plan', gppri: 'game_plan', gpissues: 'game_plan', gpvision: 'game_plan', gpmeet: 'game_plan' };
+    const tabFeat = { integrations: 'integrations', bizdev: 'bizdev', jobs: 'jobs', training: 'training', payouts: 'payouts', gphuddle: 'game_plan', gpscore: 'game_plan', gppri: 'game_plan', gpissues: 'game_plan', gpvision: 'game_plan', gpmeet: 'game_plan' };
     Object.entries(tabFeat).forEach(([t, f]) => { const b = document.querySelector('.tabs button[data-tab="'+t+'"]'); if (b && !featOn(f)) b.classList.add('hide'); });
     document.querySelectorAll('#secs button').forEach(b => { const tabs = SECTIONS[b.dataset.sec] || []; b.classList.toggle('hide', !tabs.some(t => { const tb = document.querySelector('.tabs button[data-tab="'+t+'"]'); return tb && !tb.classList.contains('hide'); })); });
     if (curSec && document.querySelector('#secs button[data-sec="'+curSec+'"]').classList.contains('hide')) curSec = 'sales';
     $('#qboCard').classList.toggle('hide', !featOn('quickbooks'));
+    if ($('#qboCard').parentNode.id !== 'intQboSlot') $('#intQboSlot').appendChild($('#qboCard'));
     showSection(curSec, true);
     document.querySelectorAll('.owner-only').forEach(el => el.classList.toggle('hide', !isOwner));
     $('#fStage').innerHTML = '<option value="">All stages</option>' + STAGES.map(s=>'<option value="'+s[0]+'">'+s[1]+'</option>').join('');
@@ -611,14 +637,14 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
   function renderAll(){ renderStats(); renderBoard(); renderList(); renderTeam(); if (curTab === 'jobs') renderJobs(); }
 
   // ---- Sections: Sales, Operations, Accounting and Company, each with its own tabs and dashboard ----
-  const SECTIONS = { sales: ['board','list','customers','bizdev'], ops: ['jobs','forms','tpls','prices'], acct: ['invoices'], company: ['profile','team'], plan: ['gphuddle','gpscore','gppri','gpissues','gpvision','gpmeet'], payouts: ['payouts'], training: ['training'] };
+  const SECTIONS = { sales: ['board','list','customers','bizdev'], ops: ['jobs','forms','tpls','prices'], acct: ['invoices'], company: ['profile','team','integrations'], plan: ['gphuddle','gpscore','gppri','gpissues','gpvision','gpmeet'], payouts: ['payouts'], training: ['training'] };
   function showSection(sec, keepTab){
     curSec = sec;
     document.querySelectorAll('#secs button').forEach(x => x.classList.toggle('on', x.dataset.sec === sec));
     document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('secoff', !SECTIONS[sec].includes(b.dataset.tab)));
     const first = [...document.querySelectorAll('.tabs button')].find(b => SECTIONS[sec].includes(b.dataset.tab) && !b.classList.contains('hide') && (!keepTab || b.dataset.tab === curTab))
       || [...document.querySelectorAll('.tabs button')].find(b => SECTIONS[sec].includes(b.dataset.tab) && !b.classList.contains('hide'));
-    if (first) first.click(); else { ['board','list','customers','bizdev','jobs','invoices','tpls','forms','prices','profile','payouts','team','training','gphuddle','gpscore','gppri','gpissues','gpvision','gpmeet'].forEach(t => $('#tab-'+t).classList.add('hide')); renderStats(); }
+    if (first) first.click(); else { ['board','list','customers','bizdev','jobs','invoices','tpls','forms','prices','profile','payouts','team','training','integrations','gphuddle','gpscore','gppri','gpissues','gpvision','gpmeet'].forEach(t => $('#tab-'+t).classList.add('hide')); renderStats(); }
   }
   document.querySelectorAll('#secs button').forEach(b => b.onclick = () => showSection(b.dataset.sec));
 
@@ -2076,6 +2102,57 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
   $('#cuRows').addEventListener('click', e => { const tr = e.target.closest('tr[data-id]'); if (tr) openCustomer(tr.dataset.id); });
   $('#cuAdd').onclick = () => openCustomer(null);
   // ---- Biz Dev: accounts by customer vertical, touches, follow-ups and the jobs each account brings ----
+  // ===== Integrations: QuickBooks, Stripe, webhooks and Zapier, API keys, calendar feed, CallRail =====
+  const API_BASE = String((window.FAF_CONFIG || {}).SUPABASE_URL || '').replace(/\/$/, '') + '/functions/v1/api/v1';
+  const WH_EV = [['lead.created','New lead'],['lead.stage_changed','Lead stage changed'],['estimate.signed','Estimate signed'],['invoice.sent','Invoice sent'],['invoice.paid','Invoice paid']];
+  let intHooks = [], intKeys = [];
+  async function loadIntegrations(){
+    if ($('#qboCard').parentNode.id !== 'intQboSlot') $('#intQboSlot').appendChild($('#qboCard'));
+    loadQbo();
+    $('#whEvents').innerHTML = WH_EV.map(([k,n]) => '<label><input type="checkbox" data-wev="'+k+'" checked> '+n+'</label>').join(' ');
+    const [h, k] = await Promise.all([db.from('company_webhooks').select('*').eq('company_id', co.id).order('created_at'), db.from('company_api_keys').select('id,name,prefix,created_at,last_used_at,revoked_at,created_by').eq('company_id', co.id).order('created_at', { ascending: false })]);
+    if (h.error) return flash('Integrations needs Script 76 in Supabase.', false);
+    intHooks = h.data || []; intKeys = (k.data || []).filter(x => !x.revoked_at); renderIntegrations();
+  }
+  function renderIntegrations(){
+    $('#whRows').innerHTML = intHooks.map(w => '<tr><td><b>'+esc(w.name || 'Webhook')+'</b><div class="small muted" style="word-break:break-all">'+esc(w.url)+'</div>'
+      + '<div class="small"><button class="link small" data-wsec="'+w.id+'">Show secret</button> <span class="muted" id="ws-'+w.id+'"></span></div></td>'
+      + '<td class="small">'+(w.events||[]).map(e => (WH_EV.find(x => x[0] === e)||[e,e])[1]).join(', ')+'</td>'
+      + '<td class="small">'+(w.last_sent_at ? new Date(w.last_sent_at).toLocaleString() + '<br><span class="muted">'+esc(w.last_event||'')+' &middot; '+w.sent_count+' sent</span>' : '<span class="muted">Never</span>')+'</td>'
+      + '<td><label class="small"><input type="checkbox" data-won="'+w.id+'"'+(w.active?' checked':'')+'> On</label><br><button class="link small" data-wtest="'+w.id+'">Send test</button> <button class="link small red" data-wdel="'+w.id+'">Delete</button></td></tr>').join('')
+      || '<tr><td colspan="4" class="muted">No webhooks yet.</td></tr>';
+    $('#akRows').innerHTML = intKeys.map(k => '<tr><td><b>'+esc(k.name)+'</b><div class="small muted">'+esc(k.prefix)+'&hellip;'+(k.name === 'Calendar feed' || k.name === 'CallRail' ? ' &middot; used by the '+esc(k.name)+' link' : '')+'</div></td>'
+      + '<td class="small">'+new Date(k.created_at).toLocaleDateString()+'<br><span class="muted">'+esc(k.created_by||'')+'</span></td><td class="small">'+(k.last_used_at ? new Date(k.last_used_at).toLocaleString() : '<span class="muted">Never</span>')+'</td>'
+      + '<td>'+(isOwner ? '<button class="link small red" data-krev="'+k.id+'">Revoke</button>' : '')+'</td></tr>').join('') || '<tr><td colspan="4" class="muted">No API keys yet.</td></tr>';
+  }
+  $('#whAdd').onclick = async () => {
+    const url = $('#whUrl').value.trim(), ev = [...document.querySelectorAll('[data-wev]:checked')].map(c => c.dataset.wev);
+    if (!/^https:\/\/\S+$/.test(url)) return flash('Paste the full https:// webhook URL.', false); if (!ev.length) return flash('Pick at least one event.', false);
+    const r = await db.from('company_webhooks').insert({ company_id: co.id, name: $('#whName').value.trim() || null, url, events: ev, created_by: me }).select().single();
+    if (r.error) return flash(r.error.message, false); intHooks.push(r.data); $('#whUrl').value = $('#whName').value = ''; renderIntegrations(); flash('Webhook added. Tap "Send test" to check it.', true); };
+  $('#whRows').addEventListener('click', async e => {
+    const t = e.target.closest('[data-wtest]'), d = e.target.closest('[data-wdel]'), s = e.target.closest('[data-wsec]');
+    if (t) { const r = await db.rpc('test_webhook', { hid: t.dataset.wtest }); if (r.error) return flash(r.error.message, false); flash('Test sent. Check your Zap or server.', true); setTimeout(loadIntegrations, 1500); }
+    if (d && confirm('Delete this webhook?')) { await db.from('company_webhooks').delete().eq('id', d.dataset.wdel); intHooks = intHooks.filter(x => x.id !== d.dataset.wdel); renderIntegrations(); }
+    if (s) { const w = intHooks.find(x => x.id === s.dataset.wsec); $('#ws-' + w.id).textContent = w.secret; }
+  });
+  $('#whRows').addEventListener('change', async e => { const c = e.target.closest('[data-won]'); if (!c) return; const r = await db.from('company_webhooks').update({ active: c.checked }).eq('id', c.dataset.won);
+    if (r.error) return flash(r.error.message, false); intHooks.find(x => x.id === c.dataset.won).active = c.checked; });
+  async function intMakeKey(name){ const r = await db.rpc('create_api_key', { cid: co.id, kname: name }); if (r.error) { flash(r.error.message, false); return null; } return r.data; }
+  const intCopyBox = (label, text, note) => '<div class="card soft" style="margin:8px 0"><b>'+esc(label)+'</b><div class="bar" style="margin:6px 0"><input readonly value="'+esc(text)+'" style="flex:1;min-width:240px;font-family:monospace;font-size:12px" onclick="this.select()"><button class="act alt" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.value);this.textContent=\'Copied\'">Copy</button></div><div class="small muted">'+note+'</div></div>';
+  $('#akAdd').onclick = async () => { const key = await intMakeKey($('#akName').value.trim() || 'API key'); if (!key) return; $('#akName').value = '';
+    $('#akNew').innerHTML = intCopyBox('Your new API key', key, 'Copy it now. It won\'t be shown again. Send it as the header Authorization: Bearer &lt;key&gt;.'); loadIntegrations(); };
+  $('#akRows').addEventListener('click', async e => { const b = e.target.closest('[data-krev]'); if (!b || !confirm('Revoke this key? Anything using it stops working.')) return;
+    const r = await db.rpc('revoke_api_key', { kid: b.dataset.krev }); if (r.error) return flash(r.error.message, false); flash('Key revoked.', true); loadIntegrations(); });
+  document.querySelectorAll('[data-mk]').forEach(b => b.onclick = async () => {
+    const cal = b.dataset.mk === 'calendar', key = await intMakeKey(cal ? 'Calendar feed' : 'CallRail'); if (!key) return;
+    $('#mkOut').innerHTML = cal
+      ? intCopyBox('Your calendar link', API_BASE + '/calendar.ics?key=' + key, 'Google Calendar: Other calendars, +, From URL, paste, Add calendar. Outlook: Add calendar, Subscribe from web. Copy it now; it won\'t be shown again.')
+      : intCopyBox('Your CallRail webhook link', API_BASE + '/inbound/callrail?key=' + key, 'In CallRail: Settings, Integrations, Webhooks, paste it under Post-Call. Callers who already have a lead this week aren\'t added twice. Copy it now; it won\'t be shown again.');
+    loadIntegrations(); });
+  $('#intStripe').onclick = () => showSection('payouts');
+  $('#intProfile').onclick = () => document.querySelector('.tabs button[data-tab="profile"]').click();
+
   // ===== Game Plan: vision, scorecard, 90-day priorities, issues, to-dos and the meeting rhythm =====
   const GP_AUTO = {
     leads_new: ['New leads', 'count', 'min'], est_signed: ['Jobs sold (signed estimates)', 'count', 'min'], est_signed_value: ['Sold ($)', 'money', 'min'],
