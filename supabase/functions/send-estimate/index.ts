@@ -9,6 +9,7 @@
 // action "send_agreement" / "agreement_signed": the Territory and Services Agreement between FixAFlood and a partner company.
 // Secrets (Supabase > Edge Functions > Secrets): RESEND_API_KEY (required), FROM_EMAIL, SITE_URL (optional).
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { PDFDocument, StandardFonts, rgb } from "npm:pdf-lib@1.17.1";
 
 const URL_ = Deno.env.get("SUPABASE_URL") || "";
 const SERVICE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
@@ -22,13 +23,80 @@ const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "
 const money = (n: unknown) => "$" + Number(n || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const okEmail = (e: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
 
-async function mail(to: string, subject: string, html: string, fromName: string, replyTo?: string) {
+async function mail(to: string, subject: string, html: string, fromName: string, replyTo?: string, attachments?: { filename: string; content: string }[]) {
   if (!RESEND) throw new Error("Email is not set up yet: add RESEND_API_KEY in Supabase Edge Function secrets.");
   const r = await fetch("https://api.resend.com/emails", {
     method: "POST", headers: { Authorization: "Bearer " + RESEND, "Content-Type": "application/json" },
-    body: JSON.stringify({ from: `${fromName.replace(/[<>"]/g, "")} <${FROM}>`, to: to.split(",").map((x) => x.trim()).filter(Boolean), subject, html, ...(replyTo ? { reply_to: replyTo } : {}) }),
+    body: JSON.stringify({ from: `${fromName.replace(/[<>"]/g, "")} <${FROM}>`, to: to.split(",").map((x) => x.trim()).filter(Boolean), subject, html, ...(replyTo ? { reply_to: replyTo } : {}), ...(attachments && attachments.length ? { attachments } : {}) }),
   });
   if (!r.ok) throw new Error("Email service error: " + (await r.text()).slice(0, 300));
+}
+
+// ---------- claim package PDF (attached to the package email) ----------
+const b64 = (u8: Uint8Array) => { let s = ""; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode(...u8.subarray(i, i + 0x8000)); return btoa(s); };
+const clean = (t: unknown) => String(t ?? "").replace(/[^\x20-\x7E\u00A0-\u00FF]/g, " ");
+async function packagePdf(admin: any, co: any, lead: any, title: string, note: string, invs: any[], ests: any[], docs: any[], photos: any[]) {
+  const pdf = await PDFDocument.create(); const f = await pdf.embedFont(StandardFonts.Helvetica), fb = await pdf.embedFont(StandardFonts.HelveticaBold);
+  const NAVY = rgb(0, 0.15, 0.3), GREY = rgb(0.4, 0.43, 0.5), W = 612, H = 792, M = 50;
+  let page = pdf.addPage([W, H]), y = H - M;
+  const np = () => { page = pdf.addPage([W, H]); y = H - M; };
+  const need = (h: number) => { if (y - h < M) np(); };
+  const wrapT = (t: string, font: any, size: number, maxW: number) => { const out: string[] = []; for (const para of clean(t).split(/\n/)) { let cur = ""; for (const w of para.split(/\s+/)) { const tt = cur ? cur + " " + w : w; if (font.widthOfTextAtSize(tt, size) > maxW && cur) { out.push(cur); cur = w; } else cur = tt; } out.push(cur); } return out; };
+  const text = (t: string, o: { font?: any; size?: number; color?: any; x?: number; w?: number } = {}) => { const font = o.font || f, size = o.size || 10, x = o.x ?? M;
+    for (const ln of wrapT(t, font, size, o.w || W - 2 * M - (x - M))) { need(size + 4); page.drawText(ln, { x, y: y - size, size, font, color: o.color || rgb(0.08, 0.13, 0.24) }); y -= size + 4; } };
+  const money2 = (n: number) => "$" + Number(n || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  // cover
+  text(co.name || "", { font: fb, size: 20, color: NAVY }); y -= 4;
+  text([co.phone, co.email, co.website].filter(Boolean).join("  |  "), { size: 9, color: GREY }); if (co.license_info) text(co.license_info, { size: 9, color: GREY });
+  y -= 20; text(title, { font: fb, size: 16 });
+  const rows: [string, string][] = [["Property", lead.address || ""], ["Customer", ((lead.first_name || "") + " " + (lead.last_name || "")).trim()], ["Claim number", lead.claim_number || ""], ["Insurance", lead.insurance_company || ""], ["Prepared", new Date().toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" })]];
+  y -= 6; for (const [k, v] of rows) if (v) { need(16); page.drawText(k, { x: M, y: y - 10, size: 10, font: fb, color: GREY }); page.drawText(clean(v).slice(0, 90), { x: M + 110, y: y - 10, size: 10, font: f }); y -= 16; }
+  if (note) { y -= 10; text(note, { size: 10 }); }
+  y -= 10; text("Contents", { font: fb, size: 12, color: NAVY });
+  for (const x of invs) text("- Invoice " + (x.invoice_no || "") + ": " + money2(x.total), { size: 10 });
+  for (const e of ests) text("- Estimate " + (e.estimate_no || "") + " " + (e.title || "") + ": " + money2(e.total), { size: 10 });
+  for (const d of docs) text("- " + d.title + (d.signed_at ? " (signed " + String(d.signed_at).slice(0, 10) + ")" : ""), { size: 10 });
+  if (photos.length) text("- " + photos.length + " photo" + (photos.length === 1 ? "" : "s"), { size: 10 });
+  // line-item sections
+  const lineTable = (heading: string, lines: any[], total: number, extra: [string, number][]) => {
+    np(); text(heading, { font: fb, size: 14, color: NAVY }); y -= 4;
+    const cols = [M, M + 300, M + 350, M + 400, M + 460];
+    need(16); ["Description", "Qty", "Unit", "Price", "Amount"].forEach((h, i) => page.drawText(h, { x: cols[i], y: y - 9, size: 9, font: fb, color: GREY })); y -= 16;
+    let sec = "";
+    for (const l of lines) {
+      if (l.section && l.section !== sec) { sec = l.section; y -= 2; text(sec, { font: fb, size: 10 }); }
+      const d = wrapT(l.description || "", f, 9, 290); need(d.length * 12 + 2);
+      const yy = y; d.forEach((ln, i) => page.drawText(ln, { x: cols[0], y: yy - 9 - i * 12, size: 9, font: f }));
+      page.drawText(String(Number(l.qty || 0)), { x: cols[1], y: yy - 9, size: 9, font: f }); page.drawText(clean(l.unit || ""), { x: cols[2], y: yy - 9, size: 9, font: f });
+      page.drawText(money2(l.unit_price), { x: cols[3], y: yy - 9, size: 9, font: f }); page.drawText(money2(Number(l.qty || 0) * Number(l.unit_price || 0)), { x: cols[4], y: yy - 9, size: 9, font: f });
+      y -= d.length * 12 + 2;
+    }
+    y -= 8; for (const [k, v] of extra) if (v) { need(14); page.drawText(k, { x: cols[3] - 40, y: y - 10, size: 10, font: f }); page.drawText(money2(v), { x: cols[4], y: y - 10, size: 10, font: f }); y -= 14; }
+    need(16); page.drawText("Total", { x: cols[3] - 40, y: y - 11, size: 11, font: fb }); page.drawText(money2(total), { x: cols[4], y: y - 11, size: 11, font: fb }); y -= 18;
+  };
+  for (const x of invs) { const { data: ln } = await admin.from("invoice_lines").select("*").eq("invoice_id", x.id).order("seq");
+    lineTable("Invoice " + (x.invoice_no || ""), ln || [], Number(x.total || 0), [["Subtotal", Number(x.subtotal || 0)], ["O&P", Number(x.op_amount || 0)], ["Tax", Number(x.tax_amount || 0)], ["Paid", -Number(x.amount_paid || 0)]]); }
+  for (const e of ests) { const { data: ln } = await admin.from("estimate_lines").select("*").eq("estimate_id", e.id).order("seq");
+    lineTable("Estimate " + (e.estimate_no || "") + (e.title ? ": " + e.title : ""), ln || [], Number(e.total || 0), [["Subtotal", Number(e.subtotal || 0)], ["O&P", Number(e.op_amount || 0)], ["Tax", Number(e.tax_amount || 0)]]); }
+  // photos, two per page
+  const ph = photos.slice(0, 40); let slot = 0;
+  for (const p of ph) {
+    try {
+      const { data: su } = await admin.storage.from("job-photos").createSignedUrl(p.path, 600, { transform: { width: 1000, quality: 70 } });
+      let r = su?.signedUrl ? await fetch(su.signedUrl) : null;
+      if (!r || !r.ok) { const { data: s2 } = await admin.storage.from("job-photos").createSignedUrl(p.path, 600); r = s2?.signedUrl ? await fetch(s2.signedUrl) : null; }
+      if (!r || !r.ok) continue; const bytes = new Uint8Array(await r.arrayBuffer()); if (bytes.length > 2_500_000) continue;
+      const img = bytes[0] === 0x89 ? await pdf.embedPng(bytes) : await pdf.embedJpg(bytes);
+      if (slot % 2 === 0) { np(); if (slot === 0) { text("Photos", { font: fb, size: 14, color: NAVY }); } }
+      const boxH = (H - 2 * M - 60) / 2, boxW = W - 2 * M, sc = Math.min(boxW / img.width, (boxH - 30) / img.height);
+      const iw = img.width * sc, ih = img.height * sc, top = slot % 2 === 0 ? y : H - M - 30 - boxH;
+      page.drawImage(img, { x: M + (boxW - iw) / 2, y: top - ih, width: iw, height: ih });
+      page.drawText(clean([p.room, p.caption, String(p.created_at || "").slice(0, 10)].filter(Boolean).join("  |  ")).slice(0, 110), { x: M, y: top - ih - 14, size: 9, font: f, color: GREY });
+      y = top - ih - 30; slot++;
+    } catch { /* skip a photo that can't be read */ }
+  }
+  const pages = pdf.getPages(); pages.forEach((pg, i) => pg.drawText(clean((co.name || "") + "  |  " + title + "  |  Page " + (i + 1) + " of " + pages.length), { x: M, y: 24, size: 8, font: f, color: GREY }));
+  return await pdf.save();
 }
 
 function shell(co: any, inner: string) {
@@ -315,17 +383,17 @@ Deno.serve(async (req) => {
       const userDb = createClient(URL_, ANON, { global: { headers: { Authorization: auth } }, auth: { persistSession: false } });
       const { data: u } = await userDb.auth.getUser(auth.slice(7));
       if (!u?.user) return out({ error: "Please sign in again." }, 401);
-      const { data: lead } = await userDb.from("leads").select("id,company_id,first_name,address,claim_number").eq("id", b.lead_id).maybeSingle();
+      const { data: lead } = await userDb.from("leads").select("*").eq("id", b.lead_id).maybeSingle();
       if (!lead) return out({ error: "Job not found, or you do not have access to it." }, 404);
       const docIds: string[] = Array.isArray(b.document_ids) ? b.document_ids.slice(0, 60) : [];
       const photoIds: string[] = Array.isArray(b.photo_ids) ? b.photo_ids.slice(0, 400) : [];
       const estIds: string[] = Array.isArray(b.estimate_ids) ? b.estimate_ids.slice(0, 30) : [];
       const invIds: string[] = Array.isArray(b.invoice_ids) ? b.invoice_ids.slice(0, 30) : [];
       if (!docIds.length && !photoIds.length && !estIds.length && !invIds.length) return out({ error: "Pick at least one invoice, estimate, document or photo." }, 400);
-      const { data: invs } = invIds.length ? await userDb.from("invoices").select("id,invoice_no,total,amount_paid,status").eq("lead_id", lead.id).neq("status", "void").in("id", invIds) : { data: [] as any[] };
-      const { data: ests } = estIds.length ? await userDb.from("estimates").select("id,title,estimate_no").eq("lead_id", lead.id).neq("status", "void").in("id", estIds) : { data: [] as any[] };
-      const { data: docs } = docIds.length ? await userDb.from("job_documents").select("id,title").eq("lead_id", lead.id).in("id", docIds) : { data: [] as any[] };
-      const { data: photos } = photoIds.length ? await userDb.from("job_photos").select("id").eq("lead_id", lead.id).in("id", photoIds) : { data: [] as any[] };
+      const { data: invs } = invIds.length ? await userDb.from("invoices").select("id,invoice_no,total,amount_paid,status,subtotal,op_amount,tax_amount").eq("lead_id", lead.id).neq("status", "void").in("id", invIds) : { data: [] as any[] };
+      const { data: ests } = estIds.length ? await userDb.from("estimates").select("id,title,estimate_no,total,subtotal,op_amount,tax_amount").eq("lead_id", lead.id).neq("status", "void").in("id", estIds) : { data: [] as any[] };
+      const { data: docs } = docIds.length ? await userDb.from("job_documents").select("id,title,signed_at").eq("lead_id", lead.id).in("id", docIds) : { data: [] as any[] };
+      const { data: photos } = photoIds.length ? await userDb.from("job_photos").select("id,path,room,caption,created_at").eq("lead_id", lead.id).in("id", photoIds) : { data: [] as any[] };
       const to = String(b.to || "").split(",").map((x) => x.trim().toLowerCase()).filter(Boolean).join(",");
       if (!to || !to.split(",").every(okEmail)) return out({ error: "Please enter a valid email. Separate several with commas." }, 400);
       const title = String(b.title || "Job documents").trim().slice(0, 120) || "Job documents";
@@ -341,8 +409,13 @@ Deno.serve(async (req) => {
         ${note ? `<p style="white-space:pre-wrap;background:#f4f6f9;padding:12px;border-radius:8px">${esc(note)}</p>` : ""}
         <p>Included:</p><ul>${list}</ul>${button(link, "View documents and photos")}
         <p style="font-size:13px;color:#6b7385">Each document can be printed or saved as a PDF from that page. The link works for 180 days. Questions? Reply to this email${co.phone ? " or call " + esc(co.phone) : ""}.</p>`);
-      await mail(to, `${title}: ${lead.address || co.name}`, html, co.name, co.email || undefined);
-      await admin.from("lead_activities").insert({ lead_id: lead.id, kind: "system", body: `${title} sent to ${to}: ${(invs || []).length} invoices, ${(ests || []).length} estimates, ${(docs || []).length} documents, ${(photos || []).length} photos`, author_email: u.user.email });
+      let att: { filename: string; content: string }[] = [];
+      if (b.attach_pdf !== false) { try { const bytes = await packagePdf(admin, co, lead, title, note, invs || [], ests || [], docs || [], photos || []);
+        if (bytes.length < 30_000_000) att = [{ filename: (title + (lead.claim_number ? " " + lead.claim_number : "")).replace(/[^A-Za-z0-9 _.-]+/g, "").trim().slice(0, 80) + ".pdf", content: b64(bytes) }];
+      } catch (e) { console.log("PACKAGE PDF FAILED " + (e as Error).message); } }
+      const html2 = att.length ? html.replace("Each document can be printed", "A PDF copy is attached. Each document can also be printed") : html;
+      await mail(to, `${title}: ${lead.address || co.name}`, html2, co.name, co.email || undefined, att);
+      await admin.from("lead_activities").insert({ lead_id: lead.id, kind: "system", body: `${title} sent to ${to}${att.length ? " with a PDF" : ""}: ${(invs || []).length} invoices, ${(ests || []).length} estimates, ${(docs || []).length} documents, ${(photos || []).length} photos`, author_email: u.user.email });
       return out({ ok: true, to, link });
     }
 
