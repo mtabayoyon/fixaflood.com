@@ -80,6 +80,6 @@ jobs:
             case "$fn" in _*) continue;; esac
             [ -f "supabase/functions/$fn/index.ts" ] || continue
             echo "Deploying $fn"
-            supabase functions deploy "$fn" --project-ref "$PROJECT_REF" --no-verify-jwt --use-api
+            supabase functions deploy "$fn" --project-ref "$PROJECT_REF" --no-verify-jwt --use-api --yes
           done
           [ -n "$fns" ] || echo "No function changes."
