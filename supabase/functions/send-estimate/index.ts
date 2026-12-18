@@ -63,7 +63,7 @@ async function packagePdf(admin: any, co: any, lead: any, title: string, note: s
     const cols = [M, M + 300, M + 350, M + 400, M + 460];
     need(16); ["Description", "Qty", "Unit", "Price", "Amount"].forEach((h, i) => page.drawText(h, { x: cols[i], y: y - 9, size: 9, font: fb, color: GREY })); y -= 16;
     let sec = "";
-    for (const l of lines) {
+    for (const l of lines.filter((l: any) => Number(l.qty || 0) !== 0 && !/^#/.test(String(l.description || "").trim()))) {
       if (l.section && l.section !== sec) { sec = l.section; y -= 2; text(sec, { font: fb, size: 10 }); }
       const d = wrapT(l.description || "", f, 9, 290); need(d.length * 12 + 2);
       const yy = y; d.forEach((ln, i) => page.drawText(ln, { x: cols[0], y: yy - 9 - i * 12, size: 9, font: f }));

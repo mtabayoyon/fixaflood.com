@@ -1619,7 +1619,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
       + '<label class="small" style="display:block;margin-top:12px;font-weight:600">Send to (separate several with commas)<input id="pkTo" type="email" multiple value="'+esc(to)+'" placeholder="customer@email.com, adjuster@carrier.com" style="width:100%;margin-top:4px"></label>'
       + '<label class="small" style="display:block;margin-top:8px;font-weight:600">Subject<input id="pkTitle" value="'+esc(claim ? claimSubj : 'Job documents and photos' + (l.address ? ' - ' + l.address : ''))+'" style="width:100%;margin-top:4px"></label>'
       + '<label class="small" style="display:block;margin-top:8px;font-weight:600">Message (optional)<textarea id="pkMsg" rows="3" style="width:100%;margin-top:4px" placeholder="Attached are the signed work authorization, drying report and photos for this claim.">'+(claim ? esc(claimMsg) : '')+'</textarea></label>'
-      + '<div class="bar" style="margin-top:10px"><button class="act" id="pkSend">Send package</button><span class="small muted">They get one link to view, print or save everything as a PDF. Documents in a package can\'t be signed from it.</span></div>';
+      + '<div class="bar" style="margin-top:10px"><button class="act" id="pkSend">Send package</button><span class="small muted">They get one link to view and print everything, plus a PDF copy attached to the email. Documents in a package can\'t be signed from it.</span></div>';
     const count = () => { const n = el.querySelectorAll('.pkP:checked').length; $('#pkgPc').textContent = n ? n + ' selected' : ''; };
     el.querySelectorAll('.pkP').forEach(x => x.onchange = count); count();
     $('#pkgClose').onclick = () => renderPackage(l, false);
