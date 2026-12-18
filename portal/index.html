@@ -62,6 +62,10 @@ html.drawer-open,html.drawer-open body{overflow:hidden;height:100%}
 .faf-qa{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin:14px 0 4px}.faf-qa .n{display:block;font-size:11px;font-weight:600;color:var(--muted);margin-bottom:2px}
 .faf-qa button{border:1px solid var(--line);background:#fff;border-radius:10px;padding:12px 6px;font-weight:700;color:var(--navy);cursor:pointer;font-size:13px;line-height:1.2;box-shadow:0 1px 2px rgba(0,0,0,.04)}
 .faf-qa button:hover,.faf-qa button:focus-visible{border-color:var(--aqua);background:#f3fbfd}
+.faf-qa button .st{display:block;font-size:11px;font-weight:600;margin-top:3px;color:var(--muted)}
+.faf-qa button.done{background:#eefaf3;border-color:#9fd8b5}.faf-qa button.done .st{color:#11804a}
+.faf-qa button.cur{border:2px solid var(--aqua);background:#f3fbfd}.faf-qa button.cur .st{color:var(--navy)}
+.card[data-step]{position:relative}.card[data-step]::before{content:attr(data-step);display:block;font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);margin-bottom:4px}
 @media (max-width:640px){.faf-qa{grid-template-columns:repeat(3,1fr)}}@media (max-width:420px){.faf-qa{grid-template-columns:repeat(2,1fr)}}
 .faf-next{border-left:4px solid var(--aqua)}
 .faf-more{margin-top:14px}.faf-more>summary{cursor:pointer;font-weight:700;color:var(--navy);padding:10px 0}
@@ -538,12 +542,14 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
   // ---- Job progress: every step from lead to paid, checked off from what has happened in the system ----
   async function renderFlow(l){
     const el = $('#flowCard'); if (!el) return;
-    const [docs, eq, pts, rds, inv] = await Promise.all([
+    const [docs, eq, pts, rds, inv, ph, es] = await Promise.all([
       db.from('job_documents').select('kind,status').eq('lead_id', l.id),
       db.from('job_equipment').select('removed_on').eq('lead_id', l.id),
       db.from('moisture_points').select('id,dry_standard').eq('lead_id', l.id).eq('archived', false),
       db.from('moisture_readings').select('point_id,reading,is_default,taken_at').eq('lead_id', l.id).eq('is_default', false).order('taken_at'),
-      db.from('invoices').select('status').eq('lead_id', l.id).neq('status', 'void')]);
+      db.from('invoices').select('status').eq('lead_id', l.id).neq('status', 'void'),
+      db.from('job_photos').select('id', { count: 'exact', head: true }).eq('lead_id', l.id),
+      db.from('estimates').select('status').eq('lead_id', l.id)]);
     const signed = k => (docs.data||[]).some(d => d.status === 'signed' && (Array.isArray(k) ? k.includes(d.kind) : d.kind === k));
     const last = {}; (rds.data||[]).forEach(r => last[r.point_id] = r);
     const ptsD = (pts.data||[]).filter(p => p.dry_standard != null), allDry = ptsD.length > 0 && ptsD.every(p => last[p.id] && Number(last[p.id].reading) <= Number(p.dry_standard));
@@ -567,6 +573,24 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
       + '<div class="wfbar" style="height:8px"><i style="width:'+Math.round(done/steps.length*100)+'%"></i></div>'
       + (l.stage === 'lost' ? '<p class="small muted">This job is marked Lost.</p>' : nextStep ? '<p class="small" style="margin:8px 0"><b>Next:</b> '+esc(nextStep[0])+'</p>' : '<p class="small ok" style="margin:8px 0"><b>Every step is done.</b></p>')
       + '<div class="steps">' + steps.map(s => '<div class="'+(s[1]?'ok':'')+'"><span>'+(s[1]?'&#10003;':'&#9675;')+'</span> '+esc(s[0])+'</div>').join('') + '</div>';
+    // The step buttons up top double as the job's checklist: done in green, the next one outlined.
+    const iv = l.intake || {}, ikDone = INTAKE.filter(f => iv[f[0]]).length, fv = l.first_visit || {}, fvDone = (fv.done || []).length;
+    const nPh = ph.count || 0, nEst = (es.data||[]).length, sentDocs = (docs.data||[]).filter(d => d.status === 'signed').length;
+    const ws = {
+      intake: [ikDone >= INTAKE.length / 2 && !!l.insurance_company, (ikDone ? ikDone+'/'+INTAKE.length+' answered' : 'Not started') + (l.insurance_company ? '' : ', no insurance')],
+      visit: [fvDone >= VISIT.length, fvDone ? fvDone+'/'+VISIT.length+' done' : 'Not started'],
+      photos: [nPh >= 4, nPh ? nPh+' photo'+(nPh>1?'s':'') : 'None yet'],
+      moisture: [days >= 1, (pts.data||[]).length ? (pts.data||[]).length+' points, '+days+' day'+(days===1?'':'s') : 'None yet'],
+      equip: [eqs.length > 0, eqs.length ? eqs.length+' placed' : 'None yet'],
+      est: [nEst > 0, nEst ? nEst+' estimate'+(nEst>1?'s':'') : 'None yet'],
+      docs: [signed(['eswa_residential','eswa_commercial','eswa_tpa']), sentDocs ? sentDocs+' signed' : 'None signed'],
+      inv: [invs.some(i => i.status !== 'draft'), invs.length ? (invs.every(i => i.status === 'paid') ? 'Paid' : invs.some(i => i.status !== 'draft') ? 'Sent' : 'Draft') : 'None yet'],
+      pkg: [false, 'Send when ready']};
+    let cur = false;
+    $('#drawer').querySelectorAll('.faf-qa [data-qa]').forEach(b => { const w = ws[b.dataset.qa]; if (!w) return;
+      b.querySelector('.st')?.remove(); b.insertAdjacentHTML('beforeend', '<span class="st">'+(w[0] ? '&#10003; ' : '')+esc(w[1])+'</span>');
+      b.classList.toggle('done', !!w[0]); b.classList.remove('cur');
+      if (!w[0] && !cur && b.dataset.qa !== 'pkg' && l.stage !== 'lost'){ cur = true; b.classList.add('cur'); } });
   }
   function workflowBits(l){
     if (l.stage === 'lost') return '';
@@ -641,13 +665,13 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
           .map((q, i) => '<button type="button" data-qa="'+q[0]+'">'+(q[0] !== 'note' ? '<span class="n">Step '+(i+1)+'</span>' : '<span class="n">Anytime</span>')+q[1]+'</button>').join('')+'</div>' : '<div class="faf-qa"><button type="button" data-qa="intake">Intake &amp; insurance</button><button type="button" data-qa="note">Add note</button></div>')
       + '<div class="card faf-next" id="flowCard"></div>'
       + (l.description||l.answers ? '<div class="card"><strong>What the customer told us</strong><pre class="small" style="margin-top:6px">'+esc(l.description||'')+(l.answers?'\n\n'+esc(l.answers):'')+'</pre></div>' : '')
-      + '<div class="card" id="intakeCard"></div>'
-      + '<div class="card" id="insCard"></div>'
-      + '<div class="card" id="jobCard"></div>'
-      + '<div class="card" id="estCard"></div>'
-      + '<div class="card" id="docCard"></div>'
-      + '<div class="card" id="invCard"></div>'
-      + '<div class="card" id="pkgCard"></div>'
+      + '<div class="card" id="intakeCard" data-step="Step 1 &middot; Intake"></div>'
+      + '<div class="card" id="insCard" data-step="Step 1 &middot; Insurance"></div>'
+      + '<div class="card" id="jobCard" data-step="Steps 2-5 &middot; First visit, photos, moisture, equipment"></div>'
+      + '<div class="card" id="estCard" data-step="Step 6 &middot; Estimate"></div>'
+      + '<div class="card" id="docCard" data-step="Step 7 &middot; Sign documents"></div>'
+      + '<div class="card" id="invCard" data-step="Step 8 &middot; Invoice"></div>'
+      + '<div class="card" id="pkgCard" data-step="Step 9 &middot; Job package"></div>'
       + '<div class="card"><strong>Activity</strong><div class="bar" style="margin-top:8px"><select id="aKind"><option value="note">Note</option><option value="call">Call</option><option value="text">Text</option><option value="email">Email</option></select>'
       + '<input id="aBody" placeholder="What happened?" style="flex:1"><button class="act alt" id="aAdd">Add</button></div>'
       + '<div class="tl">'+(acts||[]).map(a=>'<div><div class="k">'+esc(a.kind)+' &middot; '+esc(a.author_email||'')+' &middot; '+new Date(a.created_at).toLocaleString()+'</div>'+esc(a.body)+'</div>').join('')+'</div></div>'
