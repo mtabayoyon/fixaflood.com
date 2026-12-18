@@ -837,22 +837,31 @@ async function writeNote(kind: string, x: any): Promise<{ subject: string; body:
   const ask = W ? "water damage help" : "mold inspections", reqs = W ? "water damage leads" : "mold inspection requests";
   const dir = W ? "Water Damage Directory" : "Mold Inspector Directory", who = W ? "customer" : "homeowner";
   const fallback = {
-    intro: { subject: `${W ? "Property owners" : "Homeowners"} in ${x.city} are asking for ${ask}`, body: `Hi ${x.company} team,\n\n${W ? "Property owners" : "Homeowners"} in ${x.city} use FixAFlood to ask for ${ask}, and ${x.company} is already listed in our ${dir} for ${x.city}. The listing just isn't claimed yet.\n\nClaiming it is free. Once it's verified, new ${reqs} in ${x.city} are offered to you, and the first company to accept gets the ${who}'s name and phone number.\n\nIf you'd rather get every one in ${x.city} yourself, you can own the city for $${x.price} a month.` },
+    intro: { subject: `${W ? "Property owners" : "Homeowners"} in ${x.city} are asking for ${ask}`, body: `Hi ${x.company} team,\n\n${W ? "Property owners" : "Homeowners"} in ${x.city} use FixAFlood to ask for ${ask}, and ${x.company} is already listed in our ${dir} for ${x.city}. The listing just isn't claimed yet.\n\nClaiming it is free. Once it's verified, new ${reqs} in ${x.city} are offered to you, and the first company to accept gets the ${who}'s name and phone number.${x.exclusive ? `\n\nIf you'd rather get every one in ${x.city} yourself, you can own the city for $${x.price} a month.` : ""}` },
     followup: { subject: `Following up: ${reqs} in ${x.city}`, body: `Hi ${x.company} team,\n\nQuick follow-up on the ${x.city} ${W ? "water damage lead" : "mold inspection request"} we sent you${x.requests > 1 ? " (" + x.requests + " from " + x.city + " so far)" : ""}. Your listing on FixAFlood still isn't claimed, so we can't send them your way yet.\n\nClaiming takes about two minutes and is free. Verified companies get the next ones offered to them first.` },
     final: { subject: `Last note about your ${x.city} listing`, body: `Hi ${x.company} team,\n\nThis is my last note about your FixAFlood listing in ${x.city}. If ${reqs} from ${x.city} would be useful, claim the free listing below and we'll start offering them to you. If not, no problem, we won't email you about it again.` },
   }[kind]!;
   if (!ANTHROPIC) return fallback;
   try {
     const goal = kind === "intro" ? "a first, friendly introduction" : kind === "followup" ? "a short follow-up to the request email we sent a few days ago" : "a polite last note, saying we won't follow up again";
-    const prompt = `Write ${goal} from FixAFlood to a ${W ? "water damage restoration company" : "mold inspection company"}, to get them to claim their free listing in the FixAFlood ${dir}.\n\nFacts you may use (use only these, invent nothing):\n- Company: ${x.company}\n- City: ${x.city}, ${x.state}\n- Their listing rank on the ${x.city} page: #${x.rank}\n- ${W ? "Water damage leads from " + x.city + " property owners" : "Mold inspection requests from " + x.city + " homeowners"} in the last 60 days: ${x.requests}\n- Claiming is free. Verified companies get new ${reqs} in their city offered to them; the first to accept gets the ${who}'s name and phone${W ? " and photos" : ""}.\n- Optional upgrade: own the city for $${x.price}/month and get every one there.\n${x.exclusive ? "- Nobody owns " + x.city + " yet." : "- Someone already owns " + x.city + ", so do NOT mention owning the city."}\n\nRules: 60 to 110 words, plain and direct like a real person, no hype, no exclamation marks, no fake urgency, no "Re:" in the subject, don't claim we've talked before. Start the body with "Hi ${x.company} team,". Don't add a signature, link or unsubscribe line (they are added after). Reply with JSON only: {"subject": "...", "body": "..."}`;
+    const prompt = `Write ${goal} from FixAFlood to a ${W ? "water damage restoration company" : "mold inspection company"}, to get them to claim their free listing in the FixAFlood ${dir}.\n\nFacts you may use (use only these, invent nothing):\n- Company: ${x.company}\n- City: ${x.city}, ${x.state}\n- Their listing rank on the ${x.city} page: #${x.rank}\n- ${W ? "Water damage leads from " + x.city + " property owners" : "Mold inspection requests from " + x.city + " homeowners"} in the last 60 days: ${x.requests}\n- Claiming is free. Verified companies get new ${reqs} in their city offered to them; the first to accept gets the ${who}'s name and phone${W ? " and photos" : ""}.\n- Optional upgrade: own the city for $${x.price}/month and get every one there.\n${x.exclusive ? "- Nobody owns " + x.city + " yet." : "- Someone already owns " + x.city + ", so do NOT mention owning the city."}\n\nRules: 60 to 110 words, plain and direct like a real person, no hype, no exclamation marks, no fake urgency, no "Re:" in the subject, don't claim we've talked before. Start the body with "Hi ${x.company} team,". Don't add a signature, link or unsubscribe line (they are added after). Give the subject and body with the email tool.`;
     const r = await fetch("https://api.anthropic.com/v1/messages", {
       method: "POST", headers: { "x-api-key": ANTHROPIC, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-      body: JSON.stringify({ model: AI_MODEL, max_tokens: 500, messages: [{ role: "user", content: prompt }] }),
+      body: JSON.stringify({
+        model: AI_MODEL, max_tokens: 1000, messages: [{ role: "user", content: prompt }],
+        tools: [{ name: "email", description: "The email to send", input_schema: { type: "object", properties: { subject: { type: "string" }, body: { type: "string" } }, required: ["subject", "body"] } }],
+        tool_choice: { type: "tool", name: "email" },
+      }),
     });
-    if (!r.ok) throw new Error("Claude " + r.status);
+    if (!r.ok) throw new Error("Claude " + r.status + " " + (await r.text()).slice(0, 200));
     const j = await r.json();
-    const txt = (j.content || []).map((c: any) => c.text || "").join("");
-    const m = JSON.parse(txt.slice(txt.indexOf("{"), txt.lastIndexOf("}") + 1));
+    let m: any = (j.content || []).find((c: any) => c.type === "tool_use")?.input;
+    if (!m) {
+      const txt = (j.content || []).map((c: any) => c.text || "").join("");
+      const a = txt.indexOf("{"), z = txt.lastIndexOf("}");
+      if (a < 0 || z < a) throw new Error("no JSON, stop=" + j.stop_reason + " text=" + txt.slice(0, 150));
+      m = JSON.parse(txt.slice(a, z + 1));
+    }
     if (!m.subject || !m.body || /^re:/i.test(m.subject) || String(m.body).length > 1200) throw new Error("bad note");
     return { subject: String(m.subject).slice(0, 120), body: String(m.body) };
   } catch (e) { console.log("NOTE FALLBACK: " + (e as Error).message); return fallback; }
@@ -876,7 +885,7 @@ async function recruit(sb: any) {
       pool = pool.concat(fresh || []);
     }
     for (const c of pool) {
-      if (sent.length >= RECRUIT_MAX) break;
+      if (sent.length >= RECRUIT_MAX || (!W && sent.length >= Math.ceil(RECRUIT_MAX / 2))) break;
       const em = String(c.email).toLowerCase();
       if (seen.has(em) || !okEmail(em)) continue;
       seen.add(em);
@@ -1113,6 +1122,14 @@ Deno.serve(async (req) => {
       if (l.service === "mold") { const { data: t } = await sb.from("territories").select("*").eq("id", l.territory_id).single(); r = await routeMold(sb, l, t); }
       else r = await routeWater(sb, l);
       return out({ ok: true, result: "Sent out: " + r });
+    }
+
+    if (b.action === "recruit_preview") {
+      // Writes one sample note without sending anything (cron secret required)
+      const { data: sec } = await sb.from("app_secrets").select("value").eq("name", "cron_secret").maybeSingle();
+      if (!sec || req.headers.get("x-cron-secret") !== sec.value) return out({ error: "Not allowed" }, 403);
+      const W = b.svc === "water";
+      return out(await writeNote(b.kind || "intro", { svc: W ? "water" : "mold", company: clip(b.company, 120) || "Sample Co", city: clip(b.city, 60) || "San Francisco", state: clip(b.state, 4) || "CA", rank: 1, requests: 0, exclusive: !!b.exclusive, price: W ? 199 : 99 }));
     }
 
     if (b.action === "recruit") {
