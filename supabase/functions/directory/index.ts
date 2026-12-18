@@ -513,6 +513,25 @@ async function sms(to: string, body: string) {
   return r.ok;
 }
 
+// Toll-free texting stays off until Twilio approves the toll-free verification. This asks Twilio directly
+// (cached for an hour), so the call-notice texts start on their own the day the approval comes through.
+// CALL_NOTICE_SMS=off turns them off; =on skips the check.
+let tfCache = { at: 0, ok: false };
+async function tollfreeApproved() {
+  const sw = (Deno.env.get("CALL_NOTICE_SMS") || "auto").toLowerCase();
+  if (sw === "off" || !TW_SID || !TW_TOKEN || !TW_FROM) return false;
+  if (sw === "on") return true;
+  if (Date.now() - tfCache.at < 3600e3) return tfCache.ok;
+  let ok = false;
+  try {
+    const r = await fetch("https://messaging.twilio.com/v1/Tollfree/Verifications?PageSize=50", { headers: { Authorization: "Basic " + btoa(TW_SID + ":" + TW_TOKEN) } });
+    if (r.ok) ok = ((await r.json()).verifications || []).some((v: any) => v.status === "TWILIO_APPROVED");
+    else console.log("toll-free check failed " + r.status);
+  } catch (e) { console.log("toll-free check error: " + (e as Error).message); }
+  tfCache = { at: Date.now(), ok };
+  return ok;
+}
+
 // Screener agent. Hard rules catch the obvious junk; Claude judges the rest. If Claude is unavailable, the rules decide.
 async function screen(sb: any, x: any): Promise<{ verdict: string; reason: string; score: number; by: string }> {
   const flags: string[] = [];
@@ -1134,18 +1153,21 @@ Deno.serve(async (req) => {
     }
 
     if (b.action === "call_notice") {
-      // From the answer function: the phone line just rang an unclaimed water listing. Email that company
-      // (once a week at most) a link to its listing and a claim link. Cron secret required.
+      // From the answer function: the phone line just rang an unclaimed water listing. Tell that company
+      // (once a week at most) with a link to its listing and a claim link: by email now, and by text as
+      // soon as Twilio approves toll-free texting (checked automatically, see tollfreeApproved). Cron secret required.
       const { data: sec } = await sb.from("app_secrets").select("value").eq("name", "cron_secret").maybeSingle();
       if (!sec || req.headers.get("x-cron-secret") !== sec.value) return out({ error: "Not allowed" }, 403);
       const lid = clip(b.listing_id, 200), answered = b.status === "completed";
       const { data: c } = await sb.from("water_contacts").select("*").eq("listing_id", lid).maybeSingle();
-      if (!c?.email || c.unsubscribed_at || !okEmail(c.email)) return out({ sent: false, why: "no email" });
+      if (!c || c.unsubscribed_at) return out({ sent: false, why: "no listing or unsubscribed" });
       if (c.call_notice_at && Date.now() - new Date(c.call_notice_at).getTime() < 7 * 864e5) return out({ sent: false, why: "sent this week" });
-      const em = String(c.email).toLowerCase();
-      const { data: sameW } = await sb.from("water_contacts").select("unsubscribed_at").ilike("email", em);
-      const { data: sameM } = await sb.from("mold_contacts").select("unsubscribed_at").ilike("email", em);
-      if ((sameW || []).concat(sameM || []).some((r: any) => r.unsubscribed_at)) return out({ sent: false, why: "unsubscribed" });
+      const em = okEmail(String(c.email || "")) ? String(c.email).toLowerCase() : "";
+      if (em) {
+        const { data: sameW } = await sb.from("water_contacts").select("unsubscribed_at").ilike("email", em);
+        const { data: sameM } = await sb.from("mold_contacts").select("unsubscribed_at").ilike("email", em);
+        if ((sameW || []).concat(sameM || []).some((r: any) => r.unsubscribed_at)) return out({ sent: false, why: "unsubscribed" });
+      }
       const { data: cl } = await sb.from("form_submissions").select("id").eq("kind", "directory_claim").eq("listing_id", lid).limit(1);
       if (cl && cl.length) return out({ sent: false, why: "claimed" });
       const { data: t } = await sb.from("territories").select("city,state,status,price_monthly").eq("slug", c.territory_slug).maybeSingle();
@@ -1155,18 +1177,25 @@ Deno.serve(async (req) => {
       const listingUrl = `${SITE}/directory/${stName}/${citySlug}/${coSlug}/`;
       const claimUrl = `${SITE}/directory/claim/?l=${encodeURIComponent(lid)}`;
       const unsub = `${SITE}/mold-inspectors/unsubscribe/?k=${c.token}`;
-      const subject = answered ? `You just took a FixAFlood call in ${t.city}` : `You missed a FixAFlood call in ${t.city}`;
-      const html = box(`<h2 style="margin:0 0 10px">${answered ? "You just took a customer call from FixAFlood" : "You missed a customer call from FixAFlood"}</h2>` +
-        `<p>Hi ${esc(c.company)} team,</p>` +
-        `<p>A property owner${b.zip ? " in ZIP " + esc(clip(b.zip, 5)) : ""} called the FixAFlood water damage line, and we ${answered ? "connected them to you" : "rang your line, but it wasn't answered, so the call went to the next company"}. Calls come to you because ${esc(c.company)} is listed on FixAFlood for ${esc(t.city)}, ${esc(t.state)}.</p>` +
-        `<p><b>Your listing hasn't been claimed yet.</b> Claiming is free. Once it's verified you can update your info, get the right number on the listing, and get new ${esc(t.city)} water damage requests offered to you as they come in.</p>` +
-        `<p style="margin:20px 0"><a href="${claimUrl}" style="background:#1f6feb;color:#fff;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:bold">Claim your free listing</a></p>` +
-        `<p><a href="${listingUrl}">See your listing on FixAFlood</a></p>` +
-        `<p>FixAFlood Partners<br><a href="mailto:${PARTNERS}">${PARTNERS}</a></p>` +
-        `<hr style="border:0;border-top:1px solid #e3e9f0;margin:22px 0 12px"><p style="font-size:12px;color:#8a93a6">You're getting this because ${esc(c.company)} is listed on fixaflood.com for ${esc(t.city)}, ${esc(t.state)} and our phone line rang your number. <a href="${unsub}" style="color:#8a93a6">Unsubscribe</a> and we won't email you again.<br>FixAFlood, ${esc(ADDRESS)}</p>`);
-      await mail(c.email, subject, html, PARTNERS, { "List-Unsubscribe": `<${unsub}>` });
-      await sb.from("water_contacts").update({ call_notice_at: new Date().toISOString(), call_notices_sent: (c.call_notices_sent || 0) + 1 }).eq("listing_id", lid);
-      return out({ sent: true, to: c.email });
+      let emailed = false, texted = false;
+      if (em) {
+        const subject = answered ? `You just took a FixAFlood call in ${t.city}` : `You missed a FixAFlood call in ${t.city}`;
+        const html = box(`<h2 style="margin:0 0 10px">${answered ? "You just took a customer call from FixAFlood" : "You missed a customer call from FixAFlood"}</h2>` +
+          `<p>Hi ${esc(c.company)} team,</p>` +
+          `<p>A property owner${b.zip ? " in ZIP " + esc(clip(b.zip, 5)) : ""} called the FixAFlood water damage line, and we ${answered ? "connected them to you" : "rang your line, but it wasn't answered, so the call went to the next company"}. Calls come to you because ${esc(c.company)} is listed on FixAFlood for ${esc(t.city)}, ${esc(t.state)}.</p>` +
+          `<p><b>Your listing hasn't been claimed yet.</b> Claiming is free. Once it's verified you can update your info, get the right number on the listing, and get new ${esc(t.city)} water damage requests offered to you as they come in.</p>` +
+          `<p style="margin:20px 0"><a href="${claimUrl}" style="background:#1f6feb;color:#fff;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:bold">Claim your free listing</a></p>` +
+          `<p><a href="${listingUrl}">See your listing on FixAFlood</a></p>` +
+          `<p>FixAFlood Partners<br><a href="mailto:${PARTNERS}">${PARTNERS}</a></p>` +
+          `<hr style="border:0;border-top:1px solid #e3e9f0;margin:22px 0 12px"><p style="font-size:12px;color:#8a93a6">You're getting this because ${esc(c.company)} is listed on fixaflood.com for ${esc(t.city)}, ${esc(t.state)} and our phone line rang your number. <a href="${unsub}" style="color:#8a93a6">Unsubscribe</a> and we won't email you again.<br>FixAFlood, ${esc(ADDRESS)}</p>`);
+        await mail(em, subject, html, PARTNERS, { "List-Unsubscribe": `<${unsub}>` });
+        emailed = true;
+      }
+      if (c.phone && digits(c.phone).length === 10 && (await tollfreeApproved())) {
+        texted = await sms(c.phone, `FixAFlood: ${answered ? "we just connected" : "you missed"} a water damage customer call${b.zip ? " from ZIP " + clip(b.zip, 5) : ""} for ${c.company}. Your free ${t.city} listing isn't claimed yet. Claim it to get new requests: ${claimUrl} Reply STOP to opt out.`);
+      }
+      if (emailed || texted) await sb.from("water_contacts").update({ call_notice_at: new Date().toISOString(), call_notices_sent: (c.call_notices_sent || 0) + 1 }).eq("listing_id", lid);
+      return out({ sent: emailed || texted, emailed, texted });
     }
 
     if (b.action === "recruit") {

@@ -196,7 +196,7 @@ async function callTargets(sb: any, zip: string) {
 }
 
 // After the line rings an unclaimed listing, the directory function emails that company a link to its
-// listing and a claim link (at most once a week; texts later, once Twilio approves toll-free texting).
+// listing and a claim link (at most once a week), and texts it too once Twilio has approved toll-free texting.
 async function callNotice(sb: any, x: any, status: string, zip: string) {
   if (!x?.listing_id || x.tier !== "unclaimed") return;
   try {
