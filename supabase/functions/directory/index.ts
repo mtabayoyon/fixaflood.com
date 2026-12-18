@@ -823,7 +823,7 @@ async function routeWater(sb: any, l: any): Promise<string> {
   return label + (offered ? ` (${offered})` : "");
 }
 
-// ===== Recruiter agent =====
+// ===== Recruiter agent (mold and water split the daily cap) =====
 // Runs weekday mornings (pg_cron, Script 54). Covers mold_contacts and water_contacts (Script 56). Follows up with listed companies that got a teaser (or an intro) and
 // haven't claimed: a follow-up 3 days later and a last note 6 days after that, then it stops. Each note is written by
 // Claude around the company's city and how many requests came from there. Stops for anyone who claims or unsubscribes.
