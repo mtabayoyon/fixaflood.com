@@ -370,3 +370,10 @@
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", run); else run();
 })();
+
+// 24/7 chat + "Call a local pro" buttons on every public page except the homepage (it has its own assistant).
+(function () {
+  var p = location.pathname;
+  if (p === "/" || p === "/index.html" || /^\/(portal|admin|sign|invoice|worker|r|p)\//.test(p) || window.__fafChat) return;
+  var s = document.createElement("script"); s.src = "/assets/answer-chat.js"; s.defer = true; document.body.appendChild(s);
+})();
