@@ -1388,8 +1388,8 @@ Deno.serve(async (req) => {
     }
     if (b.action === "coaching") {
       if (clip(b.company_website)) return out({ ok: true });   // honeypot
-      const GOALS: Record<string, string> = { grow: "Grow an existing restoration business", start: "Start a restoration business" };
-      const goal = GOALS[clip(b.goal, 10)] ? clip(b.goal, 10) : "grow";
+      const GOALS: Record<string, string> = { grow: "Grow an existing restoration business", start: "Start a restoration business", consulting: "Business consulting", plan: "Game Plan setup (operating system, scorecard, weekly meeting)" };
+      const goal = GOALS[clip(b.goal, 20)] ? clip(b.goal, 20) : "grow";
       const name = clip(b.name, 120), email = clip(b.email, 200).toLowerCase(), phone = clip(b.phone, 40), company = clip(b.company, 200);
       if (!name || !okEmail(email)) return out({ error: "Please fill in your name and a valid email." }, 400);
       const code = "COACH-" + Date.now().toString(36).toUpperCase();
@@ -1397,7 +1397,7 @@ Deno.serve(async (req) => {
       await sb.from("form_submissions").insert({ code, kind: "coaching", status: "New", company: company || name, name, email, phone, website: clip(b.website, 300),
         city: clip(b.city, 80), state: clip(b.st, 4).toUpperCase(), data: d });
       const row = (k: string, v: string) => v ? "<tr><td style='padding:4px 12px 4px 0;color:#5b6676;vertical-align:top'>" + k + "</td><td style='padding:4px 0'><b>" + esc(v) + "</b></td></tr>" : "";
-      await mail(PARTNERS, "COACHING INTEREST: " + name + " (" + GOALS[goal] + ")",
+      await mail(PARTNERS, (goal === "consulting" || goal === "plan" ? "CONSULTING INTEREST: " : "COACHING INTEREST: ") + name + " (" + GOALS[goal] + ")",
         "<p>New coaching inquiry (" + code + ").</p><table>" + row("Goal", GOALS[goal]) + row("Name", name) + row("Company", company) + row("Email", email) + row("Phone", phone) +
         row("Location", [clip(b.city, 80), clip(b.st, 4).toUpperCase()].filter(Boolean).join(", ")) + row("Revenue", d.revenue) + row("Years in business", d.years) + row("Biggest challenge", d.challenge) + "</table>", email).catch(() => {});
       return out({ ok: true });
