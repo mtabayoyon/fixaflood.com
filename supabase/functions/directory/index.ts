@@ -1115,8 +1115,15 @@ Deno.serve(async (req) => {
       if (b.action === "connect_status") {
         if (!acct) return out({ ok: true, connected: false, ready: false });
         const a = await stripe("GET", "accounts/" + acct);
-        let ready = !!(a.capabilities?.transfers === "active" && (a.payouts_enabled || a.details_submitted));
-        if (!ready) { try { const v2 = await stripeV2("GET", "core/accounts/" + acct + "?include=configuration.recipient"); ready = v2?.configuration?.recipient?.capabilities?.stripe_balance?.stripe_transfers?.status === "active"; } catch (_) { /* v1 view only */ } }
+        const v1cap = a.capabilities?.transfers || a.capabilities?.stripe_transfers || "";
+        let v2status = "", due: string[] = [];
+        try {
+          const v2 = await stripeV2("GET", "core/accounts/" + acct + "?include=configuration.recipient&include=requirements");
+          v2status = v2?.configuration?.recipient?.capabilities?.stripe_balance?.stripe_transfers?.status || "";
+          due = (v2?.requirements?.entries || []).filter((r: any) => r?.minimum_deadline?.status === "currently_due" || r?.minimum_deadline?.status === "past_due").map((r: any) => r.description || r.awaiting_action_from || "info");
+        } catch (e) { console.log("v2 account read failed: " + (e as Error).message); }
+        const ready = v1cap === "active" || v2status === "active" || (!!a.details_submitted && !(a.requirements?.currently_due || []).length && !due.length && v1cap !== "inactive");
+        const why = ready ? "" : "Stripe status: transfers " + (v2status || v1cap || "not requested") + (due.length ? "; still needed: " + due.slice(0, 3).join(", ") : (a.requirements?.currently_due || []).length ? "; still needed: " + a.requirements.currently_due.slice(0, 3).join(", ") : "");
         if (ready !== pc.co.stripe_ready) await sb.from("companies").update({ stripe_ready: ready }).eq("id", pc.co.id);
         let sent = 0;
         if (ready) {
@@ -1124,7 +1131,7 @@ Deno.serve(async (req) => {
           for (const w of waiting || []) if ((await diyPayout(sb, w.id)) === "paid") sent++;
         }
         const { data: orders } = await sb.from("diy_orders").select("code,customer_total,provider_payout,payout_status,accepted_at").eq("accepted_company_id", pc.co.id).order("accepted_at", { ascending: false }).limit(20);
-        return out({ ok: true, connected: true, ready, sent, orders: orders || [] });
+        return out({ ok: true, connected: true, ready, why, sent, orders: orders || [] });
       }
       if (!pc.owner) return out({ error: "Only a company owner or admin can set up payouts. Ask your company owner to do this." }, 403);
       if (!acct) {

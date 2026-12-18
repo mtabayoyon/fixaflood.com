@@ -372,7 +372,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
       if (!j || !j.ok) { el.textContent = (j && j.error) || 'Could not check payouts.'; return; }
       el.innerHTML = !j.connected ? 'Not set up yet. Takes about 5 minutes: Stripe asks for your business details and bank account.'
         : j.ready ? '<b style="color:#137333">Payouts are on.</b> Your share of each accepted DIY order is sent to your bank automatically.' + (j.sent ? ' Just sent ' + j.sent + ' waiting payout' + (j.sent>1?'s':'') + '.' : '')
-        : 'Started but not finished. Click below to finish with Stripe.';
+        : 'Started but not finished. Click below to finish with Stripe.' + (j.why ? '<br><span class="muted">' + esc(j.why) + '</span>' : '');
       $('#payGo').textContent = !j.connected ? 'Set up payouts with Stripe' : j.ready ? 'Update payout details' : 'Finish payout setup';
       const o = j.orders || [];
       $('#payOrders').innerHTML = o.length ? '<table class="mini"><thead><tr><th>Order</th><th>Customer paid</th><th>Your payout</th><th>Status</th></tr></thead><tbody>' + o.map(r => '<tr><td>'+esc(r.code)+'</td><td>$'+Number(r.customer_total).toFixed(2)+'</td><td>$'+Number(r.provider_payout).toFixed(2)+'</td><td>'+esc({paid:'Sent',pending_connect:'Waiting for payout setup',failed:'Problem, we are on it',none:'Not paid yet'}[r.payout_status]||r.payout_status)+'</td></tr>').join('') + '</tbody></table>' : '';
