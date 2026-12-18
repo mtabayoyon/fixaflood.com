@@ -1257,18 +1257,41 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
       show(l.insurance_company);
       const inp = el.querySelector('[data-ins="insurance_company"]'); if (inp) inp.addEventListener('input', () => show(inp.value));
     });
-    // Adjusters shared with every Pro user, plus the company's own (Script 068): pick an email and the name and phone fill in.
-    db.from('insurance_contacts').select('carrier,name,title,email,phone').order('carrier').order('name').limit(1000).then(({ data: ac, error }) => {
-      if (error || !ac || !ac.length) return;
-      const em = el.querySelector('[data-ins="adjuster_email"]'); if (!em) return;
-      em.setAttribute('list', 'adjList');
+    // Adjusters shared with every Pro user, plus the company's own (Script 068).
+    // Pick the insurance company and its adjusters show as buttons: one tap fills name, email and phone.
+    // Typing an adjuster email or name also fills the rest. New adjusters are saved to the company's own list.
+    let ac = [];
+    const fld = k => el.querySelector('[data-ins="'+k+'"]');
+    const fillAdj = (a, force) => { if (!a) return;
+      const set = (k, v) => { const i = fld(k); if (i && v && (force || !i.value)) i.value = v; };
+      set('adjuster_name', a.name); set('adjuster_email', a.email); set('adjuster_phone', a.phone);
+      const ic = fld('insurance_company'); if (ic && !ic.value && a.carrier) { ic.value = a.carrier; ic.dispatchEvent(new Event('input')); } };
+    const forCarrier = name => { const c = matchCarrier(name), n = String(name||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+      if (!c) return n.length < 3 ? [] : ac.filter(a => String(a.carrier||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').includes(n));
+      return ac.filter(a => { const m = matchCarrier(a.carrier); return m && m.name === c.name; }); };
+    const showAdj = () => { const box = $('#adjPick'); if (!box) return; const ic = fld('insurance_company'); const list = forCarrier(ic ? ic.value : '');
+      box.innerHTML = list.length ? '<div class="small muted" style="margin:8px 0 4px">'+list.length+' adjuster'+(list.length>1?'s':'')+' on file for this carrier. Tap one to fill in the adjuster:</div><div style="display:flex;flex-wrap:wrap;gap:6px">'
+        + list.map((a,i) => '<button type="button" class="link" data-adj="'+i+'" style="border:1px solid #cfd9e6;border-radius:16px;padding:4px 10px">'+esc(a.name)+(a.title?' <span class="muted">('+esc(a.title)+')</span>':'')+'</button>').join('')+'</div>' : '';
+      box.querySelectorAll('[data-adj]').forEach(b => b.onclick = () => { fillAdj(list[+b.dataset.adj], true); flash('Adjuster filled in. Tap Save to keep it.', true); }); };
+    const form = $('#insForm'); if (form) form.insertAdjacentHTML('afterbegin', '<div id="adjPick"></div>');
+    db.from('insurance_contacts').select('carrier,name,title,email,phone').order('carrier').order('name').limit(1000).then(({ data, error }) => {
+      if (error || !data) return; ac = data;
+      const em = fld('adjuster_email'), nm = fld('adjuster_name'); if (!em || !nm) return;
+      em.setAttribute('list', 'adjList'); nm.setAttribute('list', 'adjNames'); em.setAttribute('autocomplete', 'off'); nm.setAttribute('autocomplete', 'off');
       em.insertAdjacentHTML('afterend', '<datalist id="adjList">' + ac.filter(a => a.email).map(a => '<option value="'+esc(a.email)+'">'+esc(a.name+' - '+(a.carrier||'')+(a.title?' ('+a.title+')':''))+'</option>').join('') + '</datalist>');
-      em.addEventListener('change', () => { const a = ac.find(x => (x.email||'').toLowerCase() === em.value.trim().toLowerCase()); if (!a) return;
-        const nm = el.querySelector('[data-ins="adjuster_name"]'), pn = el.querySelector('[data-ins="adjuster_phone"]'), ic = el.querySelector('[data-ins="insurance_company"]');
-        if (nm && !nm.value) nm.value = a.name; if (pn && !pn.value && a.phone) pn.value = a.phone; if (ic && !ic.value && a.carrier) { ic.value = a.carrier; ic.dispatchEvent(new Event('input')); } });
+      nm.insertAdjacentHTML('afterend', '<datalist id="adjNames">' + ac.map(a => '<option value="'+esc(a.name)+'">'+esc((a.carrier||'')+(a.email?' - '+a.email:''))+'</option>').join('') + '</datalist>');
+      em.addEventListener('change', () => fillAdj(ac.find(x => (x.email||'').toLowerCase() === em.value.trim().toLowerCase())));
+      nm.addEventListener('change', () => { const ic = fld('insurance_company'); const pool = forCarrier(ic ? ic.value : '').length ? forCarrier(ic.value) : ac;
+        fillAdj(pool.find(x => x.name.toLowerCase() === nm.value.trim().toLowerCase())); });
+      loadCarriers().then(() => { showAdj(); const ic = fld('insurance_company'); if (ic) ic.addEventListener('input', showAdj); });
     });
+    const learnAdj = async () => { const email = (fld('adjuster_email')?.value || '').trim(), name = (fld('adjuster_name')?.value || '').trim();
+      if (!name || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || ac.some(a => (a.email||'').toLowerCase() === email.toLowerCase())) return;
+      const c = matchCarrier(fld('insurance_company')?.value || '');
+      const row = { company_id: co.id, carrier: c ? c.name : (fld('insurance_company')?.value || null), name, email, phone: fld('adjuster_phone')?.value || null, source: 'Added from a job' };
+      const { error } = await db.from('insurance_contacts').insert(row); if (!error) ac.push(row); };
     $('#insSave').onclick = async () => { const patch = {}; el.querySelectorAll('[data-ins]').forEach(i => patch[i.dataset.ins] = i.value || null);
-      if (await saveLead(l.id, patch)) flash('Insurance details saved.', true); };
+      if (await saveLead(l.id, patch)) { flash('Insurance details saved.', true); learnAdj().catch(() => {}); } };
   }
 
   // ================= Documents on a lead =================
