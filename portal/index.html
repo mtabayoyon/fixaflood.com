@@ -46,6 +46,7 @@ button.link.on{font-weight:800;text-decoration:underline}
 .lc{background:#fff;border:1px solid var(--line);border-radius:8px;padding:9px 10px;margin-bottom:8px;cursor:pointer}
 .lc:hover{border-color:var(--aqua)}.lc b{display:block;color:var(--navy)}.lc .m{color:var(--muted);font-size:12px}
 .lc.hot{border-left:4px solid var(--red)}.lc.due{border-left:4px solid #f59e0b}
+.chip{border:1px solid #d5dceb;background:#fff;border-radius:999px;padding:4px 10px;font-size:12px;cursor:pointer;margin:0 4px 4px 0}.chip.on{background:var(--navy);color:#fff;border-color:var(--navy)}
 .tag{display:inline-block;padding:1px 7px;border-radius:999px;font-size:11px;font-weight:600;background:#eef4fb;color:var(--navy);margin-right:4px}
 table{width:100%;border-collapse:collapse;background:#fff}
 th,td{padding:8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
@@ -257,6 +258,14 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
 
   <section id="tab-bizdev" class="hide">
     <div class="stats" id="bdStats"></div>
+    <div class="card" id="bpCard">
+      <div class="bar"><strong>Prospect lists for your market</strong><select id="bpTerr"></select><select id="bpVert"><option value="">All verticals</option></select>
+        <input id="bpQ" placeholder="Search name or address" style="min-width:180px"><label class="small"><input type="checkbox" id="bpNew" checked> Hide ones I added</label></div>
+      <div class="chips" id="bpChips" style="margin:6px 0"></div>
+      <div class="scroll"><table><thead><tr><th>Business</th><th>Vertical</th><th>Google</th><th>Phone</th><th>Website</th><th></th></tr></thead><tbody id="bpRows"></tbody></table></div>
+      <div class="pager" id="bpPager"></div>
+      <p class="small muted">FixAFlood pre-fills your territory with the businesses that send water damage work: property managers, HOAs, apartment communities, plumbers, insurance agents, realtors, roofers, contractors, home inspectors and HVAC companies. Tap "Add to my accounts" to start working one. It moves to Accounts below, where you log calls and visits and set follow-ups.</p>
+    </div>
     <div class="card">
       <div class="bar"><strong>Accounts</strong><input id="bdQ" placeholder="Search name, contact, phone" style="min-width:200px">
         <select id="bdStatus"><option value="">All statuses</option><option value="prospect">Prospect</option><option value="contacted">Contacted</option><option value="meeting">Meeting set</option><option value="active">Active account</option><option value="inactive">Inactive</option></select>
@@ -1996,7 +2005,51 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
   $('#cuRows').addEventListener('click', e => { const tr = e.target.closest('tr[data-id]'); if (tr) openCustomer(tr.dataset.id); });
   $('#cuAdd').onclick = () => openCustomer(null);
   // ---- Biz Dev: accounts by customer vertical, touches, follow-ups and the jobs each account brings ----
-  const BD_CATS = ['Property management','HOA / community management','Multi-family','Commercial / facilities','Hospitality','Healthcare','Education','Government','Retail','Insurance agent','Adjuster / TPA','Plumber','Realtor','Contractor','Other'];
+  const BD_CATS = ['Property management','HOA / community management','Multi-family','Commercial / facilities','Hospitality','Healthcare','Education','Government','Retail','Insurance agent','Adjuster / TPA','Plumber','Realtor','Contractor','Roofer','Home inspector','HVAC','Other'];
+  const BP_V = { pm: 'Property management', hoa: 'HOA / community management', apartments: 'Multi-family', plumber: 'Plumber', insurance: 'Insurance agent', realtor: 'Realtor', roofer: 'Roofer', gc: 'Contractor', inspector: 'Home inspector', hvac: 'HVAC' };
+  const BP_ORDER = ['pm','hoa','apartments','plumber','insurance','realtor','roofer','gc','inspector','hvac'];
+  let bpRowsAll = [], bpTerrs = [], bpCo = null;
+  async function loadProspects(){
+    if (bpCo !== co.id) { bpCo = co.id; bpTerrs = []; bpRowsAll = []; }
+    if (!bpTerrs.length) {
+      const t = await db.from('territories').select('slug,city,state').eq('exclusive_company_id', co.id).order('state').order('city');
+      bpTerrs = t.data || [];
+      $('#bpTerr').innerHTML = (bpTerrs.length > 1 ? '<option value="">All my territories</option>' : '') + bpTerrs.map(x => '<option value="'+esc(x.slug)+'">'+esc(x.city)+', '+esc(x.state)+'</option>').join('');
+      $('#bpVert').innerHTML = '<option value="">All verticals</option>' + BP_ORDER.map(v => '<option value="'+v+'">'+esc(BP_V[v])+'</option>').join('');
+    }
+    if (!bpTerrs.length) { $('#bpCard').classList.add('hide'); return; }
+    if (bpRowsAll.length) return renderProspects();
+    const r = await fetchAll(() => db.from('bd_prospects').select('id,territory_slug,vertical,name,category,rating,reviews,website,phone,address').in('territory_slug', bpTerrs.map(x => x.slug)).order('reviews', { ascending: false, nullsFirst: false }).order('id'));
+    if (r.error) { $('#bpCard').classList.add('hide'); return; }
+    bpRowsAll = r.data || []; $('#bpCard').classList.toggle('hide', !bpRowsAll.length); renderProspects();
+  }
+  function renderProspects(){
+    const terr = $('#bpTerr').value, vert = $('#bpVert').value, q = $('#bpQ').value.trim().toLowerCase(), hide = $('#bpNew').checked;
+    const added = new Set(bdPartners.map(p => p.prospect_id).filter(Boolean));
+    const base = bpRowsAll.filter(x => (!terr || x.territory_slug === terr) && (!hide || !added.has(x.id)));
+    const seen = new Set(), uniq = base.filter(x => { const k = x.name.toLowerCase() + '|' + (x.phone||''); if (!terr && seen.has(k)) return false; seen.add(k); return true; });
+    const counts = {}; uniq.forEach(x => counts[x.vertical] = (counts[x.vertical]||0) + 1);
+    $('#bpChips').innerHTML = BP_ORDER.filter(v => counts[v]).map(v => '<button class="chip'+(v===vert?' on':'')+'" data-v="'+v+'">'+esc(BP_V[v])+' <b>'+counts[v]+'</b></button>').join(' ');
+    const list = uniq.filter(x => (!vert || x.vertical === vert) && (!q || (x.name + ' ' + (x.address||'')).toLowerCase().includes(q)));
+    const [f, t] = pager('bp', list.length, renderProspects);
+    $('#bpRows').innerHTML = list.slice(f, t).map(x => '<tr><td><b>'+esc(x.name)+'</b><div class="small muted">'+esc(x.address||'')+'</div></td><td class="small">'+esc(BP_V[x.vertical]||x.vertical)+'</td>'
+      + '<td class="small">'+(x.rating ? x.rating + '&#9733; ' : '')+(x.reviews ? '<span class="muted">('+x.reviews+')</span>' : '')+'</td>'
+      + '<td class="small">'+(x.phone ? '<a href="tel:'+esc(x.phone)+'">'+esc(fmtPhone(x.phone))+'</a>' : '')+'</td>'
+      + '<td class="small">'+(x.website ? '<a href="https://'+esc(x.website.replace(/^https?:\/\//,''))+'" target="_blank" rel="noopener">'+esc(x.website.replace(/^https?:\/\/(www\.)?/,'').slice(0,28))+'</a>' : '')+'</td>'
+      + '<td>'+(added.has(x.id) ? '<span class="tag">In my accounts</span>' : '<button class="act alt" data-bp="'+x.id+'">Add to my accounts</button>')+'</td></tr>').join('')
+      || '<tr><td colspan="6" class="muted">Nothing here. Try another vertical or untick "Hide ones I added".</td></tr>';
+  }
+  function fmtPhone(p){ const d = String(p).replace(/\D/g,'').replace(/^1(?=\d{10}$)/,''); return d.length === 10 ? '('+d.slice(0,3)+') '+d.slice(3,6)+'-'+d.slice(6) : p; }
+  $('#bpChips').addEventListener('click', e => { const b = e.target.closest('button[data-v]'); if (!b) return; $('#bpVert').value = $('#bpVert').value === b.dataset.v ? '' : b.dataset.v; resetPage('bp'); renderProspects(); });
+  ['#bpTerr','#bpVert','#bpQ','#bpNew'].forEach(sel => $(sel).addEventListener('input', () => { resetPage('bp'); renderProspects(); }));
+  $('#bpRows').addEventListener('click', async e => {
+    const b = e.target.closest('button[data-bp]'); if (!b) return; const x = bpRowsAll.find(r => r.id === b.dataset.bp); if (!x) return;
+    b.disabled = true;
+    const r = await db.from('referral_partners').insert({ company_id: co.id, created_by: me, owner_email: me, prospect_id: x.id, name: x.name, category: BP_V[x.vertical] || 'Other', status: 'prospect',
+      phone: x.phone ? fmtPhone(x.phone) : null, address: x.address || null, website: x.website || null, notes: x.category ? 'From FixAFlood prospect list (' + x.category + (x.reviews ? ', ' + x.reviews + ' Google reviews' : '') + ')' : null });
+    if (r.error) { b.disabled = false; return flash(r.error.message, false); }
+    flash(x.name + ' added to your accounts.', true); await loadBizDev();
+  });
   const BD_ST = { prospect: 'Prospect', contacted: 'Contacted', meeting: 'Meeting set', active: 'Active account', inactive: 'Inactive' };
   const BD_KINDS = ['Visit','Call','Email','Text','Lunch-and-learn','Meeting','Gift / thank-you','Other'];
   let bdPartners = [], bdStats = {};
@@ -2011,7 +2064,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
           rev = Object.values(bdStats).reduce((a,r) => a + Number(r.revenue||0), 0), t90 = Object.values(bdStats).reduce((a,r) => a + (r.touches_90d||0), 0);
     $('#bdStats').innerHTML = [['Accounts', bdPartners.length], ['Active accounts', active], ['Follow-ups due', due.length], ['Touches, last 90 days', t90], ['Jobs from accounts', sent], ['Revenue from accounts', money(rev)]]
       .map(([k,v]) => '<div class="stat"><b>'+v+'</b><span>'+k+'</span></div>').join('');
-    renderBizDev();
+    renderBizDev(); loadProspects();
   }
   function renderBizDev(){
     const q = $('#bdQ').value.trim().toLowerCase(), st = $('#bdStatus').value, cat = $('#bdCat').value, dueOnly = $('#bdDue').checked, t = today();
