@@ -543,15 +543,15 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
     ['8. Build your business plan', '40 sec', 'The big-picture numbers, AI section drafts and a print-ready plan.', '/assets/video/tutorials/08-bplan.mp4', '/assets/video/tutorials/08-bplan.jpg', 'https://fixaflood.com/assets/video/tutorials/08-bplan.mp4'],
     ['9. Integrations', '35 sec', 'QuickBooks, Stripe, Zapier webhooks, API keys, calendar feed and CallRail.', '/assets/video/tutorials/09-integrations.mp4', '/assets/video/tutorials/09-integrations.jpg', 'https://fixaflood.com/assets/video/tutorials/09-integrations.mp4'],
     ['10. Set up your company', '45 sec', 'Company profile, team, estimate templates and price list.', '/assets/video/tutorials/10-setup.mp4', '/assets/video/tutorials/10-setup.jpg', 'https://fixaflood.com/assets/video/tutorials/10-setup.mp4'],
+    ['11. Document forms and e-signatures', '40 sec', 'The forms customers sign, editing the wording, and sending one for signature.', '/assets/video/tutorials/11-forms.mp4', '/assets/video/tutorials/11-forms.jpg', 'https://fixaflood.com/assets/video/tutorials/11-forms.mp4'],
+    ['12. Working new leads fast', '35 sec', 'The pipeline timer, one-tap call, text and email, and the 24/7 answering agent.', '/assets/video/tutorials/12-speed.mp4', '/assets/video/tutorials/12-speed.jpg', 'https://fixaflood.com/assets/video/tutorials/12-speed.mp4'],
+    ['13. Calls on the FixAFlood number', '30 sec', 'How "Call a local pro" rings your company first, and calling from the portal.', '/assets/video/tutorials/13-calls.mp4', '/assets/video/tutorials/13-calls.jpg', 'https://fixaflood.com/assets/video/tutorials/13-calls.mp4'],
+    ['14. Moisture, atmosphere and the drying report', '40 sec', 'Daily moisture and atmospheric readings, GPP and the drying report.', '/assets/video/tutorials/14-drying.mp4', '/assets/video/tutorials/14-drying.jpg', 'https://fixaflood.com/assets/video/tutorials/14-drying.mp4'],
+    ['15. Change orders and repair contracts', '25 sec', 'Getting extra work and repairs signed before you start.', '/assets/video/tutorials/15-changes.mp4', '/assets/video/tutorials/15-changes.jpg', 'https://fixaflood.com/assets/video/tutorials/15-changes.mp4'],
+    ['16. Certificate of satisfaction and reviews', '30 sec', 'Closing the job with a signed certificate and review requests.', '/assets/video/tutorials/16-reviews.mp4', '/assets/video/tutorials/16-reviews.jpg', 'https://fixaflood.com/assets/video/tutorials/16-reviews.mp4'],
     ['FixAFlood for pros: overview', '1.5 min', 'Leads, territories, Pro Portal features and plans. Good to share with a company you are bringing on.', '/assets/video/FixAFlood-for-Pros.mp4', '/assets/video/FixAFlood-for-Pros-poster.jpg', 'https://fixaflood.com/pros/video/']];
   const TRAIN_SOON = [
-    ['Owner', 'Document forms and e-signature settings'],
-    ['Office', 'Working new leads fast: alerts, the speed timer and the answering agent'],
-    ['Office', 'Calls and texts on the FixAFlood number'],
-    ['Office', 'TPA program jobs (Sedgwick and CSAA rules)'],
-    ['Tech', 'Atmospheric readings and the drying report'],
-    ['Estimator', 'Change orders and repair contracts'],
-    ['Billing', 'Certificate of satisfaction and review requests']];
+    ['Office', 'TPA program jobs (kept for signed-in Allied users only)']];
   function loadTraining(){
     const r = $('#trainReady'); if (!r || r.dataset.done) return; r.dataset.done = '1';
     r.innerHTML = TRAIN_READY.map(v => '<div class="card"><b>'+esc(v[0])+'</b> <span class="tag">'+esc(v[1])+'</span><video controls playsinline preload="none" poster="'+v[4]+'"><source src="'+v[3]+'" type="video/mp4"></video>'
