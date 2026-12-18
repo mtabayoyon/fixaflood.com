@@ -8,11 +8,11 @@
 //   disconnect                  -> {ok}
 //   sync_invoice {invoice_id}   -> {ok, qbo_id, doc_number}   creates or updates the invoice, then its payments
 //   sync_all                    -> {ok, synced, failed}       every non-draft, non-void invoice not yet in QuickBooks
-// Intuit redirect (GET): https://<project>.supabase.co/functions/v1/quickbooks?cb=1&code=..&state=..&realmId=..
+// Intuit redirect (GET): https://<project>.supabase.co/functions/v1/quickbooks/callback?code=..&state=..&realmId=..
 //
 // Secrets: QBO_CLIENT_ID, QBO_CLIENT_SECRET (from the Intuit developer app), QBO_ENV ("sandbox" or "production", default sandbox).
 // The app's Redirect URI in the Intuit developer portal must be exactly:
-//   https://ndmpnrolasnmififwhah.supabase.co/functions/v1/quickbooks?cb=1
+//   https://ndmpnrolasnmififwhah.supabase.co/functions/v1/quickbooks/callback
 // Deploy with "Verify JWT" turned OFF (Intuit calls the callback without a login).
 import { createClient } from "npm:@supabase/supabase-js@2";
 
@@ -22,7 +22,7 @@ const CID = Deno.env.get("QBO_CLIENT_ID") || "";
 const CSECRET = Deno.env.get("QBO_CLIENT_SECRET") || "";
 const ENV = (Deno.env.get("QBO_ENV") || "sandbox").toLowerCase() === "production" ? "production" : "sandbox";
 const API = ENV === "production" ? "https://quickbooks.api.intuit.com" : "https://sandbox-quickbooks.api.intuit.com";
-const REDIRECT = URL_ + "/functions/v1/quickbooks?cb=1";
+const REDIRECT = URL_ + "/functions/v1/quickbooks/callback";
 const PORTAL = "https://fixaflood.com/portal/";
 const MINOR = "minorversion=75";
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type", "Access-Control-Allow-Methods": "POST, GET, OPTIONS" };
@@ -200,7 +200,7 @@ async function callback(url: URL) {
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   const url = new URL(req.url);
-  if (req.method === "GET" && url.searchParams.get("cb")) return await callback(url);
+  if (req.method === "GET" && (url.pathname.endsWith("/callback") || url.searchParams.get("cb"))) return await callback(url);
   if (req.method !== "POST") return out({ error: "POST only" }, 405);
   const b = await req.json().catch(() => ({}));
   const sb = db();
