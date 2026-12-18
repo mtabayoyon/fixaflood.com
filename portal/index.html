@@ -581,8 +581,8 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
     const month = new Date(); month.setDate(1); month.setHours(0,0,0,0);
     const ms = month.toISOString().slice(0,10), card2 = ([k,v,red]) => '<div class="stat"><b'+(red?' style="color:#d00519"':'')+'>'+v+'</b><span>'+k+'</span></div>';
     const rank = l => flowIdx(l.stage), wonIdx = flowIdx('won');
-    $('#stats').classList.toggle('hide', curSec === 'training');
-    if (curSec === 'training') return;
+    if (curSec === 'training') { $('#stats').classList.add('hide'); return; }
+    { const pb = $('#pendingBanner'); if (!pb || pb.classList.contains('hide')) $('#stats').classList.remove('hide'); }
     if (curSec === 'ops'){
       const act = leads.filter(l => ['won','drying','dry','repairs','completed','in_progress'].includes(l.stage));
       const stuck = act.filter(l => daysIn(l) > (FLOW[l.stage]||['',9999])[1]);
