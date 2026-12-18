@@ -126,8 +126,8 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
 <div id="pwSetView" class="card login hide">
   <h1>Set your password</h1>
   <p class="muted">Use at least 8 characters. After this you can sign in on any computer with your email and password.</p>
-  <input id="pw1" type="password" autocomplete="new-password" placeholder="New password" style="width:100%;margin-top:6px">
-  <input id="pw2" type="password" autocomplete="new-password" placeholder="Type it again" style="width:100%;margin-top:8px">
+  <input id="pw1" type="text" autocomplete="new-password" placeholder="New password" style="width:100%;margin-top:6px">
+  <input id="pw2" type="text" autocomplete="new-password" placeholder="Type it again" style="width:100%;margin-top:8px">
   <div class="bar" style="margin-top:12px"><button class="act" id="pwSave">Save password</button><button class="link" id="pwCancel">Cancel</button></div>
   <div id="pwMsg" class="msg"></div>
 </div>
@@ -344,9 +344,10 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
     const { error } = await db.auth.resetPasswordForEmail(email, { redirectTo: location.origin + '/portal/' });
     lmsg(error ? error.message : 'Check your email for a link to set your password.', !error);
   };
-  function showPwSet(){ ['loginView','pwSetView'].forEach(id => $('#'+id).classList.toggle('hide', id !== 'pwSetView')); $('#pw1').focus(); }
+  function showPwSet(){ ['loginView','pwSetView'].forEach(id => $('#'+id).classList.toggle('hide', id !== 'pwSetView')); $('#pw1').type = $('#pw2').type = 'password'; $('#pw1').focus(); }
+  // The new-password boxes stay plain text boxes while hidden, so the page has no password field until it's needed.
   $('#setPwBtn').onclick = showPwSet;
-  $('#pwCancel').onclick = () => { $('#pwSetView').classList.add('hide'); };
+  $('#pwCancel').onclick = () => { $('#pw1').value = $('#pw2').value = ''; $('#pw1').type = $('#pw2').type = 'text'; $('#pwSetView').classList.add('hide'); };
   $('#pwSave').onclick = async () => {
     const a = $('#pw1').value, b = $('#pw2').value, m = $('#pwMsg');
     const say = (t, ok) => { m.textContent = t; m.className = 'msg ' + (ok ? 'ok' : 'err'); };
@@ -355,7 +356,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
     const { error } = await db.auth.updateUser({ password: a });
     if (error) return say(error.message, false);
     say('Password saved. You can now sign in with your email and password on any computer.', true);
-    $('#pw1').value = $('#pw2').value = ''; setTimeout(() => { $('#pwSetView').classList.add('hide'); start(); }, 1800);
+    $('#pw1').value = $('#pw2').value = ''; $('#pw1').type = $('#pw2').type = 'text'; setTimeout(() => { $('#pwSetView').classList.add('hide'); start(); }, 1800);
   };
   if (/type=(recovery|invite)/.test(location.hash)) setTimeout(showPwSet, 400);
   $('#logout').onclick = async () => { await db.auth.signOut(); location.reload(); };
