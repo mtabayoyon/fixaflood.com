@@ -118,7 +118,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
 <div id="loginView" class="card login hide">
   <h1>Sign in to your FixAFlood portal</h1>
   <label class="small muted" style="display:block;margin-top:12px;font-weight:600">Email<input id="email" type="email" autocomplete="username" placeholder="you@yourcompany.com" style="width:100%;margin-top:4px"></label>
-  <label class="small muted" style="display:block;margin-top:10px;font-weight:600">Password<input id="pw" type="password" autocomplete="current-password" style="width:100%;margin-top:4px"></label>
+  <label class="small muted" style="display:block;margin-top:10px;font-weight:600">Password<input id="pw" type="text" data-pw="1" autocomplete="current-password" style="width:100%;margin-top:4px"></label>
   <div class="bar" style="margin-top:12px"><button class="act" id="pwLogin">Sign in</button></div>
   <div class="bar"><button class="link" id="forgot">Set up or reset my password</button><button class="link" id="sendLink">Email me a sign-in link instead</button></div>
   <div id="loginMsg" class="msg"></div>
@@ -302,7 +302,8 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
 
   async function start(){
     const { data: { session } } = await db.auth.getSession();
-    if (!session){ $('#loginView').classList.remove('hide'); return; }
+    // The sign-in box becomes a password box only when the sign-in form is actually shown, so a signed-in page never has one.
+    if (!session){ const pw = $('#pw'); if (pw) pw.type = 'password'; $('#loginView').classList.remove('hide'); return; }
     if (started) return; started = true; $('#loginView').classList.add('hide');
     // Signed in: take the sign-in password box off the page so no password sits in a hidden field.
     { const pw = $('#pw'); if (pw) { pw.value = ''; pw.removeAttribute('id'); pw.remove(); } }
