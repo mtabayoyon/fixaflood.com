@@ -304,6 +304,8 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
     const { data: { session } } = await db.auth.getSession();
     if (!session){ $('#loginView').classList.remove('hide'); return; }
     if (started) return; started = true; $('#loginView').classList.add('hide');
+    // Signed in: take the sign-in password box off the page so no password sits in a hidden field.
+    { const pw = $('#pw'); if (pw) { pw.value = ''; pw.removeAttribute('id'); pw.remove(); } }
     me = session.user.email.toLowerCase();
     $('#who').textContent = me; $('#logout').classList.remove('hide'); $('#setPwBtn').classList.remove('hide');
     const { data: ids } = await db.rpc('my_company_ids');
@@ -329,14 +331,14 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
   };
   const lmsg = (t, ok) => { const m = $('#loginMsg'); m.textContent = t; m.className = 'msg ' + (ok ? 'ok' : 'err'); };
   $('#pwLogin').onclick = async () => {
-    const email = $('#email').value.trim(), password = $('#pw').value;
+    const email = $('#email').value.trim(), password = ($('#pw') || {}).value;
     if (!email || !password) return lmsg('Enter your email and password.', false);
     $('#pwLogin').disabled = true;
     const { error } = await db.auth.signInWithPassword({ email, password });
     $('#pwLogin').disabled = false;
     if (error) return lmsg(/invalid/i.test(error.message) ? 'Wrong email or password. First time here? Tap "Set up or reset my password".' : error.message, false);
   };
-  $('#pw').addEventListener('keydown', e => { if (e.key === 'Enter') $('#pwLogin').click(); });
+  $('#pw')?.addEventListener('keydown', e => { if (e.key === 'Enter') $('#pwLogin').click(); });
   $('#forgot').onclick = async () => {
     const email = $('#email').value.trim(); if (!email) return lmsg('Type your email first.', false);
     const { error } = await db.auth.resetPasswordForEmail(email, { redirectTo: location.origin + '/portal/' });
@@ -569,7 +571,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
       ['Paid in full', invs.length > 0 && invs.every(i => i.status === 'paid') || past('paid')],
       ['Review requested', past('review_requested')]];
     const done = steps.filter(s => s[1]).length, nextStep = steps.find(s => !s[1] && !s[2]);
-    el.innerHTML = '<div class="bar" style="margin:0 0 6px"><strong>Job progress</strong><span class="small muted" style="margin-left:auto">'+done+' of '+steps.length+' steps &middot; '+stageName(l.stage)+' for '+(daysIn(l) < 1 ? Math.max(1, Math.round(daysIn(l)*24))+' hours' : Math.floor(daysIn(l))+' days')+'</span></div>'
+    el.innerHTML = '<div class="bar" style="margin:0 0 6px"><strong>Job progress</strong><span class="small muted" style="margin-left:auto">'+done+' of '+steps.length+' steps &middot; '+stageName(l.stage)+' for '+(daysIn(l) < 1 ? (h => h + (h === 1 ? ' hour' : ' hours'))(Math.max(1, Math.round(daysIn(l)*24))) : (d => d + (d === 1 ? ' day' : ' days'))(Math.floor(daysIn(l))))+'</span></div>'
       + '<div class="wfbar" style="height:8px"><i style="width:'+Math.round(done/steps.length*100)+'%"></i></div>'
       + (l.stage === 'lost' ? '<p class="small muted">This job is marked Lost.</p>' : nextStep ? '<p class="small" style="margin:8px 0"><b>Next:</b> '+esc(nextStep[0])+'</p>' : '<p class="small ok" style="margin:8px 0"><b>Every step is done.</b></p>')
       + '<div class="steps">' + steps.map(s => '<div class="'+(s[1]?'ok':'')+'"><span>'+(s[1]?'&#10003;':'&#9675;')+'</span> '+esc(s[0])+'</div>').join('') + '</div>';
@@ -1690,7 +1692,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
       + f('nlAddr','Street address','text','',true) + f('nlZip','ZIP','text')
       + '<label>Damage type<select id="nlDmg"><option>Water</option><option>Sewage</option><option>Mold</option><option>Fire &amp; smoke</option><option>DIY drying rental</option><option>Other</option></select></label>'
       + '<label>How they found you<select id="nlSrc"><option value="phone">Phone call</option><option value="referral">Referral</option><option value="insurance">Insurance / TPA assignment</option><option value="walk_in">Walk-in</option><option value="manual">Other</option></select></label>'
-      + '<label style="grid-column:1/-1">What happened<textarea id="nlDesc" rows="3" placeholder="Where is the water coming from, which rooms, how long ago?"></textarea></label>'
+      + '<label style="grid-column:1/-1">What happened<textarea id="nlDesc" rows="3" style="display:block;width:100%;margin-top:4px" placeholder="Where is the water coming from, which rooms, how long ago?"></textarea></label>'
       + '</div><div class="bar" style="margin-top:10px;margin-bottom:0"><button class="act" id="nlSave">Create lead</button></div></div>';
     $('#drawer').classList.add('open'); document.documentElement.classList.add('drawer-open');
     $('#nlClose').onclick = closeDrawer; setTimeout(() => $('#nlFirst').focus(), 50);
