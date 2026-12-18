@@ -96,7 +96,7 @@ tr.sec td{background:#f3f7fb;font-weight:700;color:var(--navy)}
 
   <div class="card noprint">
     <div class="bar">
-      <select id="tpl" style="min-width:280px"><option value="">Start from a template...</option></select>
+      <select id="tpl" style="min-width:280px"><option value="">Start from a template...</option></select> <select id="plist" title="Price list for this estimate"><option value="">My default price list</option></select>
       <button class="act alt hide" id="applyTpl">Add these lines again</button>
       <span class="muted small" id="tplDesc"></span>
     </div>
@@ -202,7 +202,24 @@ tr.sec td{background:#f3f7fb;font-weight:700;color:var(--navy)}
   const adjPrice = v => r2((Number(v)||0) * ADJ());
 
   // ---- price list + templates for this company
-  prices = (await db.from('price_items').select('*').eq('company_id', lead.company_id).eq('active', true).order('category').order('description').limit(5000)).data || [];
+  const basePrices = (await db.from('price_items').select('*').eq('company_id', lead.company_id).eq('active', true).order('category').order('description').limit(5000)).data || [];
+  prices = basePrices;
+  // ---- saved price lists (TPA list, cash list...): default list x (1 + list %), with per-item prices
+  const plists = (await db.from('price_lists').select('*').eq('company_id', lead.company_id).order('name')).data || [];
+  $('#plist').innerHTML = '<option value="">My default price list</option>' + plists.map(l=>'<option value="'+l.id+'">'+esc(l.name)+' ('+(l.adjust_pct>0?'+':'')+l.adjust_pct+'%)</option>').join('');
+  if (!plists.length) $('#plist').classList.add('hide');
+  async function usePriceList(id, reprice){
+    const L = plists.find(l=>l.id===id) || null; est.price_list_id = L ? L.id : null;
+    if (!L) prices = basePrices;
+    else {
+      const over = {}; ((await db.from('price_list_items').select('item_code,price').eq('list_id', L.id).limit(5000)).data || []).forEach(r => over[r.item_code] = Number(r.price));
+      prices = basePrices.map(p => Object.assign({}, p, { price: over[p.item_code] != null ? over[p.item_code] : Math.round(Number(p.price) * (1 + (Number(L.adjust_pct)||0)/100) * 100) / 100 }));
+    }
+    if (reprice){ let n = 0; lines.forEach(l => { if (l.item_code && !l.is_section){ const p = priceFor(l.item_code); if (p){ l.unit_price = adjPrice(p.price); n++; } } });
+      if (n){ dirty = true; renderLines(); flash(n + ' line' + (n===1?'':'s') + ' repriced from ' + (L ? L.name : 'your default list') + '.', true); } }
+  }
+  if (est.price_list_id && plists.some(l=>l.id===est.price_list_id)){ $('#plist').value = est.price_list_id; await usePriceList(est.price_list_id, false); }
+  $('#plist').onchange = () => usePriceList($('#plist').value, true);
   templates = (await db.from('estimate_templates').select('*, estimate_template_lines(*)').eq('company_id', lead.company_id).eq('archived', false).order('sort').order('profit_center').order('name')).data || [];
   const pcs = [...new Set(templates.map(t=>t.profit_center))];
   $('#tpl').innerHTML = '<option value="">Start from a template...</option>' + pcs.map(pc => '<optgroup label="'+esc(pc)+'">' + templates.filter(t=>t.profit_center===pc)
@@ -364,7 +381,7 @@ tr.sec td{background:#f3f7fb;font-weight:700;color:var(--navy)}
       measures: est.measures, op_pct: Number($('#op').value)||0, tax_pct: Number($('#tax').value)||0, minimum: Number($('#min').value)||0,
       subtotal: t.subtotal, op_amount: t.op, tax_amount: t.tax, total: t.total, cost: t.costedCount ? t.cost : null, gross_margin: t.margin,
       notes: $('#notes').value || null, terms: $('#terms').value || null,
-      price_adjust_pct: Number(est.price_adjust_pct)||0, price_territory: est.price_territory || null };
+      price_adjust_pct: Number(est.price_adjust_pct)||0, price_territory: est.price_territory || null, price_list_id: est.price_list_id || null };
     if ($('#status').value==='sent' && !est.sent_at) row.sent_at = new Date().toISOString();
     let r;
     if (est.id) r = await db.from('estimates').update(row).eq('id', est.id).select().single();

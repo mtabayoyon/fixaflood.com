@@ -106,10 +106,17 @@ tr.dirty td{background:#fff8e6}
         <input id="bulkAdj" class="num" type="number" step="0.5" placeholder="+5 or -3" style="width:90px">
         <button class="act alt" id="applyAdj">Apply to shown</button>
       </div>
+      <div class="bar">
+        <span class="muted" title="Each territory's estimate prices = FixAFlood base list (Bay Area = 1.00) x its market multiplier (BEA cost of living 2025). Bay Area held at 1.00.">Base price list for every company:</span>
+        <input id="bumpPct" class="num" type="number" step="0.1" placeholder="3.0" style="width:80px"><span class="muted small">%</span>
+        <button class="act alt" id="bumpBase">Raise base prices (inflation)</button>
+        <button class="link" id="rebuildAll">Rebuild all company lists</button>
+        <span class="muted small">Prices a company changed by hand stay as they are.</span>
+      </div>
       <div class="scroll"><table>
         <thead><tr>
           <th data-k="city">City</th><th data-k="state">State</th><th data-k="tier">Tier</th><th data-k="status">Status</th>
-          <th data-k="price_monthly">$/month</th><th data-k="price_annual">$/year</th><th data-k="price_adjust_pct" title="Raises or lowers the estimate price list for jobs in this territory">Est. price adj %</th><th data-k="company_name">Buyer</th><th>Exclusive company</th><th>Lead email</th><th>ZIP3s</th><th>Notes</th>
+          <th data-k="price_monthly">$/month</th><th data-k="price_annual">$/year</th><th data-k="mult" title="Market multiplier on the FixAFlood base price list (Bay Area = 1.00), from BEA cost of living by metro area">Market x</th><th data-k="price_adjust_pct" title="Raises or lowers the estimate price list for jobs in this territory">Est. price adj %</th><th data-k="company_name">Buyer</th><th>Exclusive company</th><th>Lead email</th><th>ZIP3s</th><th>Notes</th>
         </tr></thead>
         <tbody id="rows"></tbody>
       </table></div>
@@ -361,12 +368,15 @@ tr.dirty td{background:#fff8e6}
   });
 
   async function loadAll(){
-    const [t, c, p] = await Promise.all([
+    const [t, c, p, ci] = await Promise.all([
       db.from('territories').select('*').order('state').order('city'),
       db.from('companies').select('*').order('name'),
-      db.from('plans').select('*').order('sort')
+      db.from('plans').select('*').order('sort'),
+      db.from('territory_cost_index').select('slug,multiplier,area,rpp')
     ]);
     if (t.error) return flash($('#msg'), t.error.message, false);
+    const ciMap = {}; (ci.data||[]).forEach(x => ciMap[x.slug] = x);
+    (t.data||[]).forEach(r => { const x = ciMap[r.slug.replace(/^mold-/, '')]; r.mult = x ? Number(x.multiplier) : null; r.mult_area = x ? x.area + ', cost of living ' + Number(x.rpp).toFixed(1) : ''; });
     loadFeats();
     terr = t.data; companies = c.data || []; cos = companies.map(x => ({...x})); plans = p.data || []; dirty.clear(); coDirty.clear();
     fillFilters(); render(); renderPlans(); renderCos();
@@ -395,6 +405,7 @@ tr.dirty td{background:#fff8e6}
       + '<td><select data-f="status">'+STATUSES.map(s=>'<option'+(s===r.status?' selected':'')+'>'+s+'</option>').join('')+'</select> <span class="badge s-'+r.status+'">'+r.status+'</span></td>'
       + '<td><input class="num" type="number" min="0" data-f="price_monthly" value="'+(r.price_monthly??'')+'"></td>'
       + '<td><input class="num" type="number" min="0" data-f="price_annual" value="'+(r.price_annual??'')+'"></td>'
+      + '<td class="small" title="'+esc(r.mult_area||'')+'">'+(r.mult!=null?Number(r.mult).toFixed(3):'<span class="muted">-</span>')+'</td>'
       + '<td><input class="num" type="number" step="0.5" data-f="price_adjust_pct" value="'+(r.price_adjust_pct??0)+'" style="width:70px"></td>'
       + '<td class="small">'+(r.company_name?esc(r.company_name)+(r.contact_email?'<br><span class="muted">'+esc(r.contact_email)+'</span>':'')+(r.renews_on?'<br><span class="muted">Renews '+r.renews_on.slice(0,10)+'</span>':''):'<span class="muted">-</span>')+'</td>'
       + '<td><select data-f="exclusive_company_id">'+coOpts(r.exclusive_company_id)+'</select></td>'
@@ -473,6 +484,13 @@ tr.dirty td{background:#fff8e6}
     list.forEach(r => { r.price_adjust_pct = Number(v); dirty.add(r.id); });
     render();
   };
+  $('#bumpBase').onclick = async () => {
+    const v = Number($('#bumpPct').value); if (!v) return flash($('#msg'), 'Enter a % first, for example 3.', false);
+    if (!confirm('Raise the FixAFlood base price list by ' + v + '% and update every company\'s default list? Prices companies changed by hand stay as they are.')) return;
+    const r = await db.rpc('bump_base_prices', { p: v }); if (r.error) return flash($('#msg'), r.error.message, false);
+    flash($('#msg'), 'Base list ' + (v>0?'+':'') + v + '%: ' + r.data.items + ' items, ' + r.data.companies + ' companies updated.', true); };
+  $('#rebuildAll').onclick = async () => { const r = await db.rpc('rebuild_all_prices'); if (r.error) return flash($('#msg'), r.error.message, false);
+    flash($('#msg'), r.data.companies + ' company price lists rebuilt from the base list.', true); };
   $('#saveAll').onclick = async () => {
     const btn = $('#saveAll'); btn.disabled = true; btn.textContent = 'Saving...';
     const rows = terr.filter(r=>dirty.has(r.id)).map(r=>({ id:r.id, slug:r.slug, city:r.city, state:r.state, tier:r.tier, status:r.status, price_monthly:r.price_monthly, price_annual:r.price_annual, exclusive_company_id:r.exclusive_company_id, notes:r.notes, lead_email:r.lead_email||null, zip3:r.zip3||null, price_adjust_pct:Number(r.price_adjust_pct)||0 }));

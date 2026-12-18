@@ -190,13 +190,16 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
   </section>
 
   <section id="tab-prices" class="hide">
+    <div class="card" id="pMarket" style="margin-bottom:12px"></div>
     <div class="card">
+      <div class="bar"><select id="pList" title="Which price list"><option value="">My default list</option></select><button class="link" id="pNewList">+ New saved list</button><button class="link red hide" id="pDelList">Delete this list</button></div>
+      <p class="muted small hide" id="pListNote" style="margin:4px 0 8px"></p>
       <div class="bar"><input id="pq" placeholder="Search items" style="min-width:240px"><select id="pCat"><option value="">All categories</option></select>
         <span class="muted" id="pCount"></span><span style="margin-left:auto"></span><button class="act" id="pSave" disabled>Save changes</button></div>
-      <div style="max-height:62vh;overflow:auto"><table><thead><tr><th>Code</th><th>Category</th><th>Description</th><th>Unit</th><th>Price</th><th>Your cost</th><th>Active</th></tr></thead><tbody id="pRows"></tbody></table></div>
+      <div style="max-height:62vh;overflow:auto"><table><thead><tr><th>Code</th><th>Category</th><th>Description</th><th>Unit</th><th>Price</th><th>Market</th><th>Your cost</th><th>Active</th></tr></thead><tbody id="pRows"></tbody></table></div>
       <div class="bar" style="margin-top:12px"><input id="npCode" placeholder="Code" style="width:110px"><input id="npCat" placeholder="Category" style="width:140px"><input id="npDesc" placeholder="Description" style="flex:1">
         <input id="npUnit" placeholder="Unit" style="width:70px"><input id="npPrice" type="number" step="0.01" placeholder="Price" style="width:100px"><input id="npCost" type="number" step="0.01" placeholder="Cost" style="width:90px"><button class="act alt" id="npAdd">Add item</button></div>
-      <p class="muted small">Your cost is private to your team and is used to show gross margin on estimates. Customers never see it.</p>
+      <p class="muted small">Your cost is private to your team and is used to show gross margin on estimates. Customers never see it. Prices you change by hand are marked <b>custom</b> and stay put when market prices update. <b>Reset</b> puts an item back on the market price.</p>
     </div>
   </section>
 
@@ -1853,32 +1856,99 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
   }
 
   // ================= Price list =================
+  // Default list = FixAFlood base list x this company's market multiplier x its whole-list %. Saved lists = default x (1 + list %), with optional per-item prices.
+  let pLists = [], pListItems = {}, pMkt = null;
   async function loadPrices(){
-    const { data, error } = await db.from('price_items').select('*').eq('company_id', co.id).order('category').order('description').limit(5000);
-    if (error) return flash(error.message, false);
-    priceRows = data || []; priceDirty.clear();
+    const [items, lists, cmp] = await Promise.all([
+      db.from('price_items').select('*').eq('company_id', co.id).order('category').order('description').limit(5000),
+      db.from('price_lists').select('*').eq('company_id', co.id).order('name'),
+      db.from('companies').select('price_list_pct,price_multiplier,home_territory_id').eq('id', co.id).single()]);
+    if (items.error) return flash(items.error.message, false);
+    priceRows = items.data || []; priceDirty.clear(); pLists = lists.data || [];
+    const mult = (await db.rpc('company_price_multiplier', { cid: co.id })).data;
+    let area = null;
+    const { data: terrs } = await db.from('territories').select('slug,city,state').or('exclusive_company_id.eq.'+co.id + (cmp.data && cmp.data.home_territory_id ? ',id.eq.'+cmp.data.home_territory_id : '')).limit(20);
+    if (terrs && terrs.length){ const { data: ci } = await db.from('territory_cost_index').select('*').in('slug', terrs.map(t=>t.slug)); area = (ci||[])[0] || null; }
+    pMkt = { mult: Number(mult)||1, pct: Number(cmp.data && cmp.data.price_list_pct)||0, area, own: cmp.data && cmp.data.price_multiplier != null };
+    renderMarket();
+    const cur = $('#pList').value;
+    $('#pList').innerHTML = '<option value="">My default list</option>' + pLists.map(l=>'<option value="'+l.id+'">'+esc(l.name)+' ('+(l.adjust_pct>0?'+':'')+l.adjust_pct+'%)</option>').join('');
+    if (pLists.some(l=>l.id===cur)) $('#pList').value = cur;
     $('#pCat').innerHTML = '<option value="">All categories</option>' + [...new Set(priceRows.map(p=>p.category).filter(Boolean))].sort().map(c=>'<option>'+esc(c)+'</option>').join('');
-    renderPrices();
+    await loadListItems(); renderPrices();
   }
+  function renderMarket(){
+    const m = pMkt; if (!m) return;
+    const nCustom = priceRows.filter(p=>p.custom).length, nAhead = priceRows.filter(p=>p.custom && p.market_price!=null && Number(p.market_price) > Number(p.price)).length;
+    $('#pMarket').innerHTML = '<div class="bar"><strong>Market pricing</strong><span class="muted small">'
+      + (m.own ? 'Set for your company by FixAFlood' : m.area ? esc(m.area.area) + ', cost of living ' + Number(m.area.rpp).toFixed(1) + ' (U.S. = 100, BEA ' + (m.area.year||2025) + ')' : 'San Francisco Bay Area')
+      + '</span></div><p style="margin:6px 0">Your default list is the FixAFlood base list (San Francisco Bay Area = 1.00) &times; <b>' + m.mult.toFixed(3) + '</b> for your market'
+      + (m.pct ? ', then ' + (m.pct>0?'+':'') + m.pct + '% for your company' : '') + '.</p>'
+      + '<div class="bar owner-edit"><label class="small">Raise or lower your whole default list <input id="pPct" type="number" step="0.5" value="' + m.pct + '" style="width:80px"> %</label><button class="act alt" id="pPctGo">Apply</button>'
+      + '<span class="muted small">Items you changed by hand keep your price.</span></div>'
+      + (nCustom ? '<p class="muted small" style="margin:6px 0 0">' + nCustom + ' custom item' + (nCustom===1?'':'s') + (nAhead ? ', ' + nAhead + ' now below the market price' : '') + '. <button class="link" id="pShowCustom">Show them</button></p>' : '');
+    $('#pPctGo').onclick = async () => { const v = Number($('#pPct').value)||0;
+      if (!confirm('Set your whole default list to ' + (v>0?'+':'') + v + '% from the market price? Items you changed by hand stay as they are.')) return;
+      const r = await db.rpc('set_price_list_pct', { cid: co.id, p: v }); if (r.error) return flash(r.error.message, false);
+      flash('Default list updated: ' + r.data.updated + ' items.', true); loadPrices(); };
+    if ($('#pShowCustom')) $('#pShowCustom').onclick = () => { $('#pq').value = ''; $('#pCat').value = ''; pOnlyCustom = true; renderPrices(); };
+  }
+  let pOnlyCustom = false;
+  const curList = () => pLists.find(l=>l.id===$('#pList').value) || null;
+  async function loadListItems(){
+    const L = curList(); $('#pDelList').classList.toggle('hide', !L); $('#pListNote').classList.toggle('hide', !L);
+    if (!L) return;
+    const { data } = await db.from('price_list_items').select('item_code,price').eq('list_id', L.id).limit(5000);
+    pListItems = {}; (data||[]).forEach(r => pListItems[r.item_code] = Number(r.price));
+    $('#pListNote').innerHTML = 'Saved list <b>' + esc(L.name) + '</b>: your default list ' + (L.adjust_pct>0?'+':'') + L.adjust_pct + '%. Change any price here to set it just for this list. Pick this list on an estimate to use it. '
+      + '<label class="small">List %: <input id="plPct" type="number" step="0.5" value="' + L.adjust_pct + '" style="width:70px"></label> <button class="link" id="plPctGo">Save %</button>';
+    $('#plPctGo').onclick = async () => { const { error } = await db.from('price_lists').update({ adjust_pct: Number($('#plPct').value)||0 }).eq('id', L.id); if (error) return flash(error.message, false); flash('List updated.', true); loadPrices(); };
+  }
+  const listPrice = (p, L) => pListItems[p.item_code] != null ? pListItems[p.item_code] : Math.round(Number(p.price) * (1 + (Number(L.adjust_pct)||0)/100) * 100) / 100;
   function renderPrices(){
-    const qq = $('#pq').value.toLowerCase(), cat = $('#pCat').value;
-    const list = priceRows.filter(p => (!cat || p.category===cat) && (!qq || (p.item_code+' '+p.description+' '+(p.category||'')).toLowerCase().includes(qq)));
-    $('#pRows').innerHTML = list.slice(0, 600).map(p => '<tr data-id="'+p.id+'"><td class="small">'+esc(p.item_code)+'</td><td class="small">'+esc(p.category)+'</td>'
-      + '<td><input data-f="description" value="'+esc(p.description)+'" style="width:100%;min-width:220px"></td><td><input data-f="unit" value="'+esc(p.unit)+'" style="width:60px"></td>'
-      + '<td><input data-f="price" type="number" step="0.01" value="'+p.price+'" style="width:95px"></td><td><input data-f="unit_cost" type="number" step="0.01" value="'+(p.unit_cost??'')+'" style="width:85px"></td>'
-      + '<td><input type="checkbox" data-f="active"'+(p.active?' checked':'')+'></td></tr>').join('') || '<tr><td colspan="7" class="muted">No items yet.</td></tr>';
-    $('#pCount').textContent = list.length + ' item' + (list.length===1?'':'s') + (list.length>600?' (showing 600, search to narrow)':'');
+    const qq = $('#pq').value.toLowerCase(), cat = $('#pCat').value, L = curList();
+    const list = priceRows.filter(p => (!pOnlyCustom || p.custom) && (!cat || p.category===cat) && (!qq || (p.item_code+' '+p.description+' '+(p.category||'')).toLowerCase().includes(qq)));
+    $('#pRows').innerHTML = list.slice(0, 600).map(p => {
+      const mk = p.market_price!=null ? Number(p.market_price) : null, ro = L ? ' disabled' : '';
+      const mkCell = L ? '<td class="small muted">'+money(p.price)+' default'+(pListItems[p.item_code]!=null?' <button class="link" data-plreset="'+esc(p.item_code)+'">use list %</button>':'')+'</td>'
+        : '<td class="small">'+(mk==null?'<span class="muted">your item</span>':money(mk))+(p.custom?' <span style="background:#fff3d6;color:#8a5a00;border-radius:10px;padding:1px 7px;font-size:11px" title="You set this price by hand. It stays put when market prices update.">custom</span> <button class="link" data-preset="'+p.id+'">Reset</button>':'')+'</td>';
+      return '<tr data-id="'+p.id+'"><td class="small">'+esc(p.item_code)+'</td><td class="small">'+esc(p.category)+'</td>'
+      + '<td><input data-f="description" value="'+esc(p.description)+'" style="width:100%;min-width:220px"'+ro+'></td><td><input data-f="unit" value="'+esc(p.unit)+'" style="width:60px"'+ro+'></td>'
+      + '<td><input data-f="price" type="number" step="0.01" value="'+(L ? listPrice(p, L) : p.price)+'" style="width:95px"></td>' + mkCell
+      + '<td><input data-f="unit_cost" type="number" step="0.01" value="'+(p.unit_cost??'')+'" style="width:85px"'+ro+'></td>'
+      + '<td><input type="checkbox" data-f="active"'+(p.active?' checked':'')+ro+'></td></tr>'; }).join('') || '<tr><td colspan="8" class="muted">No items yet.</td></tr>';
+    $('#pCount').textContent = list.length + ' item' + (list.length===1?'':'s') + (list.length>600?' (showing 600, search to narrow)':'') + (pOnlyCustom?' (custom only)':'');
     $('#pSave').disabled = !priceDirty.size;
   }
-  ['#pq','#pCat'].forEach(sel => $(sel).addEventListener('input', renderPrices));
+  ['#pq','#pCat'].forEach(sel => $(sel).addEventListener('input', () => { pOnlyCustom = false; renderPrices(); }));
+  $('#pList').onchange = async () => { priceDirty.clear(); await loadListItems(); renderPrices(); };
   $('#pRows').addEventListener('input', e => { const f = e.target.dataset.f; if (!f) return; const p = priceRows.find(x=>x.id===e.target.closest('tr').dataset.id);
+    if (curList()) { if (f==='price') { p._lp = e.target.value===''?null:Number(e.target.value); priceDirty.add(p.id); e.target.closest('tr').style.background='#fff8e6'; $('#pSave').disabled = false; } return; }
     p[f] = e.target.type==='checkbox' ? e.target.checked : (f==='price'||f==='unit_cost') ? (e.target.value===''?null:Number(e.target.value)) : e.target.value;
     priceDirty.add(p.id); e.target.closest('tr').style.background='#fff8e6'; $('#pSave').disabled = false; });
+  $('#pRows').addEventListener('click', async e => {
+    if (e.target.dataset.preset){ const r = await db.rpc('reset_price_item', { pid: e.target.dataset.preset }); if (r.error) return flash(r.error.message, false); flash('Back on the market price.', true); loadPrices(); }
+    if (e.target.dataset.plreset){ const L = curList(); await db.from('price_list_items').delete().eq('list_id', L.id).eq('item_code', e.target.dataset.plreset); await loadListItems(); renderPrices(); }
+  });
   $('#pSave').onclick = async () => {
+    const L = curList();
+    if (L) {
+      const rows = priceRows.filter(p=>priceDirty.has(p.id) && p._lp!=null).map(p => ({ list_id: L.id, item_code: p.item_code, price: p._lp }));
+      const { error } = await db.from('price_list_items').upsert(rows); if (error) return flash(error.message, false);
+      flash(rows.length + ' price' + (rows.length===1?'':'s') + ' saved to ' + L.name + '.', true); priceDirty.clear(); await loadListItems(); return renderPrices();
+    }
     const rows = priceRows.filter(p=>priceDirty.has(p.id)).map(({ id, company_id, item_code, category, description, unit, price, unit_cost, source, notes, active }) =>
       ({ id, company_id, item_code, category, description, unit, price: price ?? 0, unit_cost, source, notes, active }));
     const { error } = await db.from('price_items').upsert(rows); if (error) return flash(error.message, false);
     flash(rows.length + ' item' + (rows.length===1?'':'s') + ' saved.', true); loadPrices(); };
+  $('#pNewList').onclick = async () => {
+    const name = (prompt('Name for the new price list (for example: TPA list, Cash jobs):')||'').trim(); if (!name) return;
+    const pct = Number(prompt('How much up or down from your default list, in % (for example -10 or 5)? You can change single items after.', '0'));
+    if (!Number.isFinite(pct)) return flash('Enter a number for the %.', false);
+    const { data, error } = await db.from('price_lists').insert({ company_id: co.id, name, adjust_pct: pct }).select().single(); if (error) return flash(error.message, false);
+    flash(name + ' created.', true); await loadPrices(); $('#pList').value = data.id; await loadListItems(); renderPrices(); };
+  $('#pDelList').onclick = async () => { const L = curList(); if (!L || !confirm('Delete the "' + L.name + '" list? Estimates that used it keep their prices.')) return;
+    const { error } = await db.from('price_lists').delete().eq('id', L.id); if (error) return flash(error.message, false); $('#pList').value = ''; loadPrices(); };
   $('#npAdd').onclick = async () => {
     const desc = $('#npDesc').value.trim(); if (!desc) return flash('Enter a description.', false);
     const code = $('#npCode').value.trim() || ('ITEM-' + Date.now().toString(36).toUpperCase());
