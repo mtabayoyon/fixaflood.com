@@ -155,7 +155,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
   <div id="pendingBanner" class="card hide" style="border-color:#f3d9a4;background:#fff8e6"><strong>Your account is being verified.</strong>
     <p class="small" style="margin:6px 0 0">Set up your company profile now: logo, address, license, insurance and review links. Leads, estimates, documents and the rest of the portal open as soon as FixAFlood verifies your license, IICRC certification and insurance. Questions? Call (855) 349-2356 or email partners@fixaflood.com.</p></div>
   <div class="secs" id="secs"><button data-sec="sales" class="on">Sales</button><button data-sec="ops">Operations</button><button data-sec="acct">Accounting</button><button data-sec="company">Company</button><button data-sec="plan">Game Plan</button><button data-sec="payouts">Payouts</button><button data-sec="training">Training</button></div>
-  <div class="tabs"><button data-tab="board" class="on">Pipeline</button><button data-tab="list">All leads</button><button data-tab="customers">Customers</button><button data-tab="bizdev">Biz Dev</button><button data-tab="jobs">Jobs board</button><button data-tab="invoices">Invoices</button><button data-tab="tpls">Templates</button><button data-tab="forms">Forms</button><button data-tab="prices">Price list</button><button data-tab="profile">Company</button><button data-tab="payouts">Payouts</button><button data-tab="team">Team</button><button data-tab="integrations">Integrations</button><button data-tab="gphuddle">Weekly Huddle</button><button data-tab="gpscore">Scorecard</button><button data-tab="gppri">Priorities</button><button data-tab="gpissues">Issues &amp; to-dos</button><button data-tab="gpvision">Vision</button><button data-tab="gpmeet">Meetings</button><button data-tab="training">Training</button></div>
+  <div class="tabs"><button data-tab="board" class="on">Pipeline</button><button data-tab="list">All leads</button><button data-tab="customers">Customers</button><button data-tab="bizdev">Biz Dev</button><button data-tab="jobs">Jobs board</button><button data-tab="invoices">Invoices</button><button data-tab="tpls">Templates</button><button data-tab="forms">Forms</button><button data-tab="prices">Price list</button><button data-tab="profile">Company</button><button data-tab="payouts">Payouts</button><button data-tab="team">Team</button><button data-tab="integrations">Integrations</button><button data-tab="gphuddle">Weekly Huddle</button><button data-tab="gpscore">Scorecard</button><button data-tab="gppri">Priorities</button><button data-tab="gpissues">Issues &amp; to-dos</button><button data-tab="gpvision">Vision</button><button data-tab="gpbplan">Business plan</button><button data-tab="gpmeet">Meetings</button><button data-tab="training">Training</button></div>
   <div class="stats" id="stats"></div>
 
   <section id="tab-board">
@@ -281,6 +281,15 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
         <div><b>Google reviews</b><span>Review requests already send customers to your Google page. Set your Google review link under Company, then Company profile.</span><button class="act alt" style="margin-top:8px" id="intProfile">Open Company profile</button></div>
       </div>
       <div id="mkOut" style="margin-top:10px"></div></div>
+  </section>
+
+  <section id="tab-gpbplan" class="hide">
+    <div class="card"><div class="bar"><strong>Business plan</strong><span class="muted small">Pulls in your numbers, your Vision page and this quarter's priorities, walks you through the rest, and prints as one finished plan for your team, a lender or a partner.</span>
+      <span style="margin-left:auto"></span><button class="act alt" id="bpSave">Save</button><button class="act" id="bpPrint">Preview and print</button></div>
+      <h3 style="margin:10px 0 6px;font-size:15px">The big picture (last 12 months, from the portal)</h3><div class="stats" id="bpStats"></div></div>
+    <div class="card"><div class="bar"><strong>1. Answer a few questions</strong><span class="muted small">Short answers are fine. They feed the drafts below.</span></div><div class="gp-vis" id="bpQs"></div></div>
+    <div class="card"><div class="bar"><strong>2. Write each section</strong><span class="muted small">Tap "Draft it for me" to get a first draft from your numbers and answers, then make it yours.</span>
+      <span style="margin-left:auto"></span><button class="act alt" id="bpDraftAll">Draft every empty section</button></div><div id="bpSecs"></div></div>
   </section>
 
   <section id="tab-training" class="hide">
@@ -468,7 +477,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
 
   document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
     document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x===b));
-    ['board','list','customers','bizdev','jobs','invoices','tpls','forms','prices','profile','payouts','team','training','integrations','gphuddle','gpscore','gppri','gpissues','gpvision','gpmeet'].forEach(t => $('#tab-'+t).classList.toggle('hide', b.dataset.tab!==t));
+    ['board','list','customers','bizdev','jobs','invoices','tpls','forms','prices','profile','payouts','team','training','integrations','gphuddle','gpscore','gppri','gpissues','gpvision','gpbplan','gpmeet'].forEach(t => $('#tab-'+t).classList.toggle('hide', b.dataset.tab!==t));
     if (b.dataset.tab === 'customers') loadCustomers();
     if (b.dataset.tab === 'jobs') renderJobs();
     if (b.dataset.tab === 'invoices') { refreshMoney().then(renderInvoicesTab); loadQbo(); }
@@ -609,7 +618,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
     // Without the Pro Portal suite: leads, intake, team and profile only
     ['tpls','forms','prices','invoices'].forEach(t => { const b = document.querySelector('.tabs button[data-tab="'+t+'"]'); if (b) b.classList.toggle('hide', !hasSuite); });
     // Feature switches by plan (set in the admin dashboard). FixAFlood staff see everything.
-    const tabFeat = { integrations: 'integrations', bizdev: 'bizdev', jobs: 'jobs', training: 'training', payouts: 'payouts', gphuddle: 'game_plan', gpscore: 'game_plan', gppri: 'game_plan', gpissues: 'game_plan', gpvision: 'game_plan', gpmeet: 'game_plan' };
+    const tabFeat = { integrations: 'integrations', bizdev: 'bizdev', jobs: 'jobs', training: 'training', payouts: 'payouts', gphuddle: 'game_plan', gpscore: 'game_plan', gppri: 'game_plan', gpissues: 'game_plan', gpvision: 'game_plan', gpbplan: 'game_plan', gpmeet: 'game_plan' };
     Object.entries(tabFeat).forEach(([t, f]) => { const b = document.querySelector('.tabs button[data-tab="'+t+'"]'); if (b && !featOn(f)) b.classList.add('hide'); });
     document.querySelectorAll('#secs button').forEach(b => { const tabs = SECTIONS[b.dataset.sec] || []; b.classList.toggle('hide', !tabs.some(t => { const tb = document.querySelector('.tabs button[data-tab="'+t+'"]'); return tb && !tb.classList.contains('hide'); })); });
     if (curSec && document.querySelector('#secs button[data-sec="'+curSec+'"]').classList.contains('hide')) curSec = 'sales';
@@ -637,14 +646,14 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
   function renderAll(){ renderStats(); renderBoard(); renderList(); renderTeam(); if (curTab === 'jobs') renderJobs(); }
 
   // ---- Sections: Sales, Operations, Accounting and Company, each with its own tabs and dashboard ----
-  const SECTIONS = { sales: ['board','list','customers','bizdev'], ops: ['jobs','forms','tpls','prices'], acct: ['invoices'], company: ['profile','team','integrations'], plan: ['gphuddle','gpscore','gppri','gpissues','gpvision','gpmeet'], payouts: ['payouts'], training: ['training'] };
+  const SECTIONS = { sales: ['board','list','customers','bizdev'], ops: ['jobs','forms','tpls','prices'], acct: ['invoices'], company: ['profile','team','integrations'], plan: ['gphuddle','gpscore','gppri','gpissues','gpvision','gpbplan','gpmeet'], payouts: ['payouts'], training: ['training'] };
   function showSection(sec, keepTab){
     curSec = sec;
     document.querySelectorAll('#secs button').forEach(x => x.classList.toggle('on', x.dataset.sec === sec));
     document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('secoff', !SECTIONS[sec].includes(b.dataset.tab)));
     const first = [...document.querySelectorAll('.tabs button')].find(b => SECTIONS[sec].includes(b.dataset.tab) && !b.classList.contains('hide') && (!keepTab || b.dataset.tab === curTab))
       || [...document.querySelectorAll('.tabs button')].find(b => SECTIONS[sec].includes(b.dataset.tab) && !b.classList.contains('hide'));
-    if (first) first.click(); else { ['board','list','customers','bizdev','jobs','invoices','tpls','forms','prices','profile','payouts','team','training','integrations','gphuddle','gpscore','gppri','gpissues','gpvision','gpmeet'].forEach(t => $('#tab-'+t).classList.add('hide')); renderStats(); }
+    if (first) first.click(); else { ['board','list','customers','bizdev','jobs','invoices','tpls','forms','prices','profile','payouts','team','training','integrations','gphuddle','gpscore','gppri','gpissues','gpvision','gpbplan','gpmeet'].forEach(t => $('#tab-'+t).classList.add('hide')); renderStats(); }
   }
   document.querySelectorAll('#secs button').forEach(b => b.onclick = () => showSection(b.dataset.sec));
 
@@ -2153,6 +2162,75 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
   $('#intStripe').onclick = () => showSection('payouts');
   $('#intProfile').onclick = () => document.querySelector('.tabs button[data-tab="profile"]').click();
 
+  // ===== Business plan creator (Game Plan) =====
+  const BP_QS = [['started','Year started and history','When and how the company started, milestones since'],['licenses','Licenses and certifications','State license numbers, IICRC firm and tech certifications, insurance'],
+    ['services','Services and profit centers','Water mitigation, mold, reconstruction, contents, DIY rentals...'],['area','Service area','Cities and counties you cover'],
+    ['ideal','Ideal customer','Who you serve best: homeowners, property managers, commercial, insurance programs'],['referrals','Top referral sources','Plumbers, property managers, agents, adjusters, programs'],
+    ['competitors','Competition','Who you compete with locally and how they win work'],['different','What makes you different','Your 3 differences and your guarantee'],
+    ['team','Team today','People and seats: owner, operations, estimators, techs, admin'],['hires','Hires planned','Seats you add this year and when'],
+    ['rev1','Revenue target, next 12 months','e.g. $2,400,000'],['profit1','Profit target, next 12 months','e.g. 15% or $360,000'],['rev3','Revenue target, 3 years out',''],['profit3','Profit target, 3 years out',''],
+    ['funding','Funding or equipment needs','Line of credit, trucks, equipment, a second location'],['risks','Biggest risks','What could knock the plan off course']];
+  const BP_SECS = [['summary','Executive summary'],['company','Company overview'],['market','Market and customers'],['marketing','Marketing and sales plan'],['operations','Operations plan'],['team','Team and organization'],['financial','Financial plan'],['risks','Risks and how we handle them']];
+  let bpData = null, bpBig = null;
+  async function gpBplan(){
+    bpData = Object.assign({ answers: {}, sections: {} }, (gp.plan && gp.plan.bplan) || {});
+    const t = await db.from('territories').select('city,state').eq('exclusive_company_id', co.id); 
+    const yr = gpAdd(gpLocal(new Date()), -365), inYr = d => d && gpLocal(d) >= yr;
+    const l12 = leads.filter(l => inYr(l.received_at)), signed = (gp.est||[]).filter(e => inYr(e.signed_at));
+    const inv = allInvoices.filter(i => i.status !== 'draft' && i.issued_on >= yr), invT = inv.reduce((a, i) => a + Number(i.total||0), 0);
+    const col = allPayments.filter(p => p.paid_on >= yr).reduce((a, p) => a + Number(p.amount||0), 0), sT = signed.reduce((a, e) => a + Number(e.total||0), 0);
+    bpBig = { company: co.name, territories: (t.data||[]).map(x => x.city + ', ' + x.state).join('; '), leads_12mo: l12.length, jobs_sold_12mo: signed.length, sold_12mo: Math.round(sT),
+      invoiced_12mo: Math.round(invT), collected_12mo: Math.round(col), close_rate: l12.length ? Math.round(100 * signed.length / l12.length) + '%' : '', avg_job: signed.length ? Math.round(sT / signed.length) : null,
+      owed_now: Math.round(allInvoices.filter(i => i.status !== 'draft').reduce((a, i) => a + bal(i), 0)), team_size: members.length };
+    $('#bpStats').innerHTML = [['Leads', bpBig.leads_12mo], ['Jobs sold', bpBig.jobs_sold_12mo], ['Close rate', bpBig.close_rate || '-'], ['Average job', money(bpBig.avg_job) || '-'], ['Sold', money(bpBig.sold_12mo)],
+      ['Invoiced', money(bpBig.invoiced_12mo)], ['Collected', money(bpBig.collected_12mo)], ['Owed to us now', money(bpBig.owed_now)], ['Team', bpBig.team_size], ['Territories', (t.data||[]).length]]
+      .map(([k,v]) => '<div class="stat"><b>'+v+'</b><span>'+k+'</span></div>').join('');
+    $('#bpQs').innerHTML = BP_QS.map(([k,n,h]) => '<label>'+n+(h?'<span>'+esc(h)+'</span>':'')+'<textarea data-bq="'+k+'" style="min-height:'+(/^(rev|profit)/.test(k)?'40':'70')+'px">'+esc(bpData.answers[k]||'')+'</textarea></label>').join('');
+    $('#bpSecs').innerHTML = BP_SECS.map(([k,n]) => '<div style="margin:12px 0"><div class="bar" style="margin:0 0 4px"><b>'+n+'</b><span style="margin-left:auto"></span><button class="act alt" data-bdraft="'+k+'">Draft it for me</button></div>'
+      + '<textarea data-bs="'+k+'" style="width:100%;min-height:120px">'+esc(bpData.sections[k]||'')+'</textarea></div>').join('');
+  }
+  function bpCollect(){ document.querySelectorAll('[data-bq]').forEach(t => bpData.answers[t.dataset.bq] = t.value.trim()); document.querySelectorAll('[data-bs]').forEach(t => bpData.sections[t.dataset.bs] = t.value.trim()); }
+  async function bpSave(quiet){ bpCollect(); const r = await db.from('gp_plan').upsert({ company_id: co.id, bplan: bpData, updated_by: me }); if (r.error) { flash(r.error.message, false); return false; }
+    gp.plan.bplan = bpData; if (!quiet) flash('Business plan saved.', true); return true; }
+  $('#bpSave').onclick = () => bpSave(false);
+  function bpFacts(){ bpCollect(); const v = {}; GP_VIS.forEach(([k,n]) => { if (gp.plan[k]) v[n] = gp.plan[k]; });
+    return { numbers_last_12_months: bpBig, answers: bpData.answers, vision: v, this_quarter_priorities: gp.pri.filter(p => p.quarter === gpQtr(0)).map(p => p.title), scorecard: gp.meas.map(m => m.name + (m.goal!=null ? ' (weekly goal ' + m.goal + ')' : '')) }; }
+  async function bpDraft(k, btn){
+    if (btn) { btn.disabled = true; btn.textContent = 'Drafting...'; }
+    try { const { data: { session } } = await db.auth.getSession();
+      const r = await fetch(String((window.FAF_CONFIG || {}).SUPABASE_URL || '').replace(/\/$/, '') + '/functions/v1/gameplan', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: (window.FAF_CONFIG || {}).SUPABASE_KEY || '' },
+        body: JSON.stringify({ access_token: session ? session.access_token : '', company_id: co.id, section: k, facts: bpFacts() }) });
+      const j = await r.json().catch(() => ({})); if (!j.text) { flash(j.error || 'The draft didn\'t come back.', false); return; }
+      document.querySelector('[data-bs="'+k+'"]').value = j.text; await bpSave(true);
+    } finally { if (btn) { btn.disabled = false; btn.textContent = 'Draft it for me'; } }
+  }
+  $('#bpSecs').addEventListener('click', e => { const b = e.target.closest('[data-bdraft]'); if (!b) return;
+    const ta = document.querySelector('[data-bs="'+b.dataset.bdraft+'"]'); if (ta.value.trim() && !confirm('Replace what you wrote with a new draft?')) return; bpDraft(b.dataset.bdraft, b); });
+  $('#bpDraftAll').onclick = async () => { const btn = $('#bpDraftAll'); btn.disabled = true;
+    for (const [k] of BP_SECS) { const ta = document.querySelector('[data-bs="'+k+'"]'); if (!ta.value.trim()) { btn.textContent = 'Drafting ' + k + '...'; await bpDraft(k, null); } }
+    btn.disabled = false; btn.textContent = 'Draft every empty section'; flash('Drafts are in. Read them over and make them yours.', true); };
+  $('#bpPrint').onclick = async () => {
+    await bpSave(true); const a = bpData.answers, P = s => esc(s||'').split(/\n{2,}/).map(p => '<p>' + p.replace(/\n/g, '<br>') + '</p>').join('');
+    const big = bpBig, pri = gp.pri.filter(p => p.quarter === gpQtr(0));
+    const rows = [['Leads', big.leads_12mo], ['Jobs sold', big.jobs_sold_12mo], ['Close rate', big.close_rate], ['Average job', money(big.avg_job)], ['Sold', money(big.sold_12mo)], ['Invoiced', money(big.invoiced_12mo)], ['Collected', money(big.collected_12mo)], ['Owed to us now', money(big.owed_now)]];
+    const html = '<!doctype html><html><head><meta charset="utf-8"><title>' + esc(co.name) + ' business plan</title><style>body{font-family:Georgia,serif;color:#14213d;max-width:760px;margin:40px auto;padding:0 24px;line-height:1.55;font-size:15px}'
+      + 'h1{font-size:30px;margin:0}h2{font-family:Arial,sans-serif;font-size:18px;color:#00264d;border-bottom:2px solid #00264d;padding-bottom:4px;margin:30px 0 10px;page-break-after:avoid}'
+      + 'table{border-collapse:collapse;width:100%}td{border-bottom:1px solid #dfe4ec;padding:5px 8px;font-size:14px}.cover{text-align:center;padding:160px 0;page-break-after:always}.muted{color:#5b6676}'
+      + '.vis td:first-child{width:180px;font-weight:bold;vertical-align:top}@media print{.noprint{display:none}}</style></head><body>'
+      + '<div class="noprint" style="text-align:right"><button onclick="print()">Print or save as PDF</button></div>'
+      + '<div class="cover"><h1>' + esc(co.name) + '</h1><p style="font-size:20px">Business plan</p><p class="muted">' + new Date().toLocaleDateString(undefined, { year: 'numeric', month: 'long' }) + '</p></div>'
+      + BP_SECS.filter(([k]) => k === 'summary').map(([k,n]) => '<h2>' + n + '</h2>' + P(bpData.sections[k])).join('')
+      + '<h2>Vision</h2><table class="vis">' + GP_VIS.filter(([k]) => gp.plan[k]).map(([k,n]) => '<tr><td>' + n + '</td><td>' + esc(gp.plan[k]).replace(/\n/g, '<br>') + '</td></tr>').join('') + '</table>'
+      + BP_SECS.filter(([k]) => k !== 'summary' && k !== 'financial' && k !== 'risks').map(([k,n]) => '<h2>' + n + '</h2>' + P(bpData.sections[k])).join('')
+      + '<h2>Financial plan</h2>' + P(bpData.sections.financial) + '<h3 style="font-family:Arial;font-size:15px">Last 12 months</h3><table>' + rows.map(([k,v]) => '<tr><td>' + k + '</td><td><b>' + (v ?? '') + '</b></td></tr>').join('') + '</table>'
+      + '<h3 style="font-family:Arial;font-size:15px">Targets</h3><table><tr><td>Next 12 months</td><td>Revenue <b>' + esc(a.rev1||'') + '</b> &middot; Profit <b>' + esc(a.profit1||'') + '</b></td></tr><tr><td>3 years out</td><td>Revenue <b>' + esc(a.rev3||'') + '</b> &middot; Profit <b>' + esc(a.profit3||'') + '</b></td></tr>' + (a.funding ? '<tr><td>Funding and equipment</td><td>' + esc(a.funding) + '</td></tr>' : '') + '</table>'
+      + (pri.length ? '<h2>This quarter\'s priorities (' + gpQtr(0) + ')</h2><table>' + pri.map(p => '<tr><td>' + esc(p.title) + '</td><td class="muted">' + esc(gpWho(p.owner_email)) + '</td></tr>').join('') + '</table>' : '')
+      + (gp.meas.length ? '<h2>Weekly scorecard</h2><table>' + gp.meas.map(m => '<tr><td>' + esc(m.name) + '</td><td class="muted">' + (m.goal != null ? (m.goal_dir === 'max' ? 'at most ' : 'at least ') + gpFmt(m.unit, m.goal) + ' a week' : '') + '</td></tr>').join('') + '</table>' : '')
+      + '<h2>Risks and how we handle them</h2>' + P(bpData.sections.risks)
+      + '</body></html>';
+    const w = window.open('', '_blank'); if (!w) return flash('Allow pop-ups to open the plan.', false); w.document.write(html); w.document.close();
+  };
+
   // ===== Game Plan: vision, scorecard, 90-day priorities, issues, to-dos and the meeting rhythm =====
   const GP_AUTO = {
     leads_new: ['New leads', 'count', 'min'], est_signed: ['Jobs sold (signed estimates)', 'count', 'min'], est_signed_value: ['Sold ($)', 'money', 'min'],
@@ -2229,6 +2307,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
     if (tab === 'gppri') gpPri();
     if (tab === 'gpissues') gpIssues();
     if (tab === 'gpvision') gpVision();
+    if (tab === 'gpbplan') gpBplan();
     if (tab === 'gpmeet') gpMeet();
   }
   // ---- scorecard
