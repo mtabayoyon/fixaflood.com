@@ -1682,13 +1682,27 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
 
   function closeDrawer(){ openId = null; $('#drawer').classList.remove('open'); document.documentElement.classList.remove('drawer-open'); }
 
-  $('#newLead').onclick = async () => {
-    const first = prompt('Customer first name'); if (first===null) return;
-    const phone = prompt('Phone number') || null, zip = prompt('ZIP code') || null, dmg = prompt('Damage type (water, fire, mold, sewage...)') || null;
-    const { data, error } = await db.from('leads').insert({ company_id: co.id, first_name: first || null, phone, zip, damage_type: dmg, source: 'manual',
-      lead_code: 'MAN-' + Date.now().toString(36).toUpperCase() }).select().single();
-    if (error) return flash(error.message, false);
-    leads.unshift(data); renderAll(); openLead(data.id);
+  // ---- Add lead: a phone call, walk-in or referral, entered by hand in the drawer ----
+  $('#newLead').onclick = () => {
+    const f = (id, label, type, ph, full) => '<label'+(full?' style="grid-column:1/-1"':'')+'>'+label+'<input id="'+id+'" type="'+(type||'text')+'"'+(ph?' placeholder="'+ph+'"':'')+'></label>';
+    $('#drawer').innerHTML = '<div class="bar"><button class="link" id="nlClose">&larr; Close</button></div><h2>Add a lead</h2><p class="muted small" style="margin:0 0 10px">For a phone call, walk-in or referral. Website, chat, text and phone-routing leads come in on their own.</p>'
+      + '<div class="card"><div class="grid2">' + f('nlFirst','First name') + f('nlLast','Last name') + f('nlPhone','Phone','tel') + f('nlEmail','Email','email')
+      + f('nlAddr','Street address','text','',true) + f('nlZip','ZIP','text')
+      + '<label>Damage type<select id="nlDmg"><option>Water</option><option>Sewage</option><option>Mold</option><option>Fire &amp; smoke</option><option>DIY drying rental</option><option>Other</option></select></label>'
+      + '<label>How they found you<select id="nlSrc"><option value="phone">Phone call</option><option value="referral">Referral</option><option value="insurance">Insurance / TPA assignment</option><option value="walk_in">Walk-in</option><option value="manual">Other</option></select></label>'
+      + '<label style="grid-column:1/-1">What happened<textarea id="nlDesc" rows="3" placeholder="Where is the water coming from, which rooms, how long ago?"></textarea></label>'
+      + '</div><div class="bar" style="margin-top:10px;margin-bottom:0"><button class="act" id="nlSave">Create lead</button></div></div>';
+    $('#drawer').classList.add('open'); document.documentElement.classList.add('drawer-open');
+    $('#nlClose').onclick = closeDrawer; setTimeout(() => $('#nlFirst').focus(), 50);
+    $('#nlSave').onclick = async () => {
+      const v = id => ($('#'+id).value || '').trim() || null;
+      if (!v('nlFirst') && !v('nlPhone')) return flash('Add at least a name or a phone number.', false);
+      const { data, error } = await db.from('leads').insert({ company_id: co.id, first_name: v('nlFirst'), last_name: v('nlLast'), phone: v('nlPhone'), email: v('nlEmail'),
+        address: v('nlAddr'), zip: v('nlZip'), damage_type: v('nlDmg'), source: v('nlSrc') || 'manual', description: v('nlDesc'),
+        lead_code: 'MAN-' + Date.now().toString(36).toUpperCase() }).select().single();
+      if (error) return flash(error.message, false);
+      leads.unshift(data); renderAll(); openLead(data.id); flash('Lead created.', true);
+    };
   };
 
   // ---- Customers: one row per customer, imported from QuickBooks, HubSpot, JobSight or any CSV ----
