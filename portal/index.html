@@ -373,7 +373,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
 
   document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
     document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x===b));
-    ['board','list','customers','bizdev','jobs','invoices','tpls','forms','prices','profile','payouts','team'].forEach(t => $('#tab-'+t).classList.toggle('hide', b.dataset.tab!==t));
+    ['board','list','customers','bizdev','jobs','invoices','tpls','forms','prices','profile','payouts','team','training'].forEach(t => $('#tab-'+t).classList.toggle('hide', b.dataset.tab!==t));
     if (b.dataset.tab === 'customers') loadCustomers();
     if (b.dataset.tab === 'jobs') renderJobs();
     if (b.dataset.tab === 'invoices') { refreshMoney().then(renderInvoicesTab); loadQbo(); }
@@ -538,7 +538,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
     document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('secoff', !SECTIONS[sec].includes(b.dataset.tab)));
     const first = [...document.querySelectorAll('.tabs button')].find(b => SECTIONS[sec].includes(b.dataset.tab) && !b.classList.contains('hide') && (!keepTab || b.dataset.tab === curTab))
       || [...document.querySelectorAll('.tabs button')].find(b => SECTIONS[sec].includes(b.dataset.tab) && !b.classList.contains('hide'));
-    if (first) first.click(); else { ['board','list','customers','bizdev','jobs','invoices','tpls','forms','prices','profile','payouts','team'].forEach(t => $('#tab-'+t).classList.add('hide')); renderStats(); }
+    if (first) first.click(); else { ['board','list','customers','bizdev','jobs','invoices','tpls','forms','prices','profile','payouts','team','training'].forEach(t => $('#tab-'+t).classList.add('hide')); renderStats(); }
   }
   document.querySelectorAll('#secs button').forEach(b => b.onclick = () => showSection(b.dataset.sec));
 
@@ -581,6 +581,8 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
     const month = new Date(); month.setDate(1); month.setHours(0,0,0,0);
     const ms = month.toISOString().slice(0,10), card2 = ([k,v,red]) => '<div class="stat"><b'+(red?' style="color:#d00519"':'')+'>'+v+'</b><span>'+k+'</span></div>';
     const rank = l => flowIdx(l.stage), wonIdx = flowIdx('won');
+    $('#stats').classList.toggle('hide', curSec === 'training');
+    if (curSec === 'training') return;
     if (curSec === 'ops'){
       const act = leads.filter(l => ['won','drying','dry','repairs','completed','in_progress'].includes(l.stage));
       const stuck = act.filter(l => daysIn(l) > (FLOW[l.stage]||['',9999])[1]);
