@@ -145,6 +145,12 @@ tr.dirty td{background:#fff8e6}
         <thead><tr><th>Company</th><th>Territory</th><th>Email</th><th>Phone</th><th>Tier</th><th>Claimed</th><th>Verified</th><th>Portal suite</th><th>Suite $/mo</th><th>PPC mgmt</th><th>PPC $/mo min</th><th>PPC % of spend</th><th>Has login</th><th>Added</th></tr></thead>
         <tbody id="coRows"></tbody>
       </table></div>
+      <div id="featPanel" class="hide" style="margin-top:12px"></div>
+    </div>
+    <div class="card">
+      <div class="bar"><strong>Features by plan</strong><span class="muted small">Which plan includes each Pro Portal feature. A company gets a feature when its plan includes it, unless you switch it on or off for that company (tap "Features" next to its name above).</span></div>
+      <div class="scroll"><table><thead><tr><th>Feature</th><th>What it covers</th><th>Included from</th></tr></thead><tbody id="featPlanRows"></tbody></table></div>
+      <p class="muted small">Plans: Starter is free with any exclusive territory. Pro turns on with the portal suite. Business is the top plan. FixAFlood's own (house) markets get everything.</p>
     </div>
     <div class="card">
       <strong>Add a company</strong>
@@ -361,6 +367,7 @@ tr.dirty td{background:#fff8e6}
       db.from('plans').select('*').order('sort')
     ]);
     if (t.error) return flash($('#msg'), t.error.message, false);
+    loadFeats();
     terr = t.data; companies = c.data || []; cos = companies.map(x => ({...x})); plans = p.data || []; dirty.clear(); coDirty.clear();
     fillFilters(); render(); renderPlans(); renderCos();
     $('#ncTerr').innerHTML = '<option value="">No territory</option>' + terr.map(r=>'<option value="'+r.id+'">'+esc(r.city)+', '+esc(r.state)+'</option>').join('');
@@ -750,7 +757,7 @@ tr.dirty td{background:#fff8e6}
     const q = $('#cq').value.toLowerCase(), ti = $('#cTier').value, ve = $('#cVer').value;
     const list = cos.filter(c => (!q || [c.name,c.email,c.phone].join(' ').toLowerCase().includes(q)) && (!ti || c.listing_tier===ti) && (!ve || String(c.verified?1:0)===ve));
     $('#coRows').innerHTML = list.map(c => '<tr data-id="'+c.id+'"'+(coDirty.has(c.id)?' class="dirty"':'')+'>'
-      + '<td><input data-f="name" value="'+esc(c.name)+'" style="min-width:180px"></td>'
+      + '<td><input data-f="name" value="'+esc(c.name)+'" style="min-width:180px"><button class="link small" type="button" data-feat="'+c.id+'">Features'+(c.feature_overrides && Object.keys(c.feature_overrides).length ? ' ('+Object.keys(c.feature_overrides).length+' changed)' : '')+'</button></td>'
       + '<td class="small">'+esc(terrName(c.home_territory_id))+'</td>'
       + '<td><input data-f="email" value="'+esc(c.email)+'"></td>'
       + '<td><input data-f="phone" value="'+esc(c.phone)+'" style="width:130px"></td>'
@@ -769,6 +776,32 @@ tr.dirty td{background:#fff8e6}
     $('#saveCos').disabled = !coDirty.size;
   }
   ['#cq','#cTier','#cVer'].forEach(sel => $(sel).addEventListener('input', renderCos));
+  // ---------- Feature switches ----------
+  let feats = [];
+  const PLAN_N = { starter: 'Starter', pro: 'Pro', business: 'Business' };
+  async function loadFeats(){
+    const r = await db.from('portal_features').select('*').order('sort'); if (r.error) return; feats = r.data || [];
+    $('#featPlanRows').innerHTML = feats.map(f => '<tr><td><b>'+esc(f.name)+'</b></td><td class="small">'+esc(f.description||'')+'</td><td><select data-fp="'+f.key+'">'+Object.entries(PLAN_N).map(([k,n]) => '<option value="'+k+'"'+(k===f.min_plan?' selected':'')+'>'+n+'</option>').join('')+'</select></td></tr>').join('');
+  }
+  $('#featPlanRows').addEventListener('change', async e => { const s = e.target.closest('[data-fp]'); if (!s) return;
+    const { error } = await db.from('portal_features').update({ min_plan: s.value }).eq('key', s.dataset.fp); flash($('#msg'), error ? error.message : 'Saved. Every company on a plan below ' + PLAN_N[s.value] + ' loses it unless switched on for them.', !error); if (!error) loadFeats(); });
+  $('#coRows').addEventListener('click', async e => { const b = e.target.closest('[data-feat]'); if (!b) return; openFeats(b.dataset.feat); });
+  async function openFeats(cid){
+    if (!feats.length) await loadFeats();
+    const c = cos.find(x => x.id === cid), el = $('#featPanel'); el.classList.remove('hide');
+    const { data: plan } = await db.rpc('company_features', { cid }); const eff = (plan && plan._plan) || 'starter', rk = { starter: 1, pro: 2, business: 3 };
+    const ov = Object.assign({}, c.feature_overrides || {});
+    el.innerHTML = '<div class="card soft" style="margin:0"><div class="bar"><strong>Features for '+esc(c.name)+'</strong><span class="muted small">Plan: '+PLAN_N[eff]+(c.portal_plan ? '' : ' (from its territory or the suite switch)')+'</span><span style="margin-left:auto"></span><button class="link" id="ftClose">Close</button></div>'
+      + '<table><thead><tr><th>Feature</th><th>From the plan</th><th>For this company</th></tr></thead><tbody>' + feats.map(f => { const byPlan = rk[eff] >= rk[f.min_plan], cur = f.key in ov ? (ov[f.key] ? 'on' : 'off') : '';
+        return '<tr><td><b>'+esc(f.name)+'</b><div class="small muted">'+esc(f.description||'')+'</div></td><td>'+(byPlan ? 'On' : '<span class="muted">Off ('+PLAN_N[f.min_plan]+' and up)</span>')+'</td>'
+          + '<td><select data-fo="'+f.key+'"><option value=""'+(cur===''?' selected':'')+'>Follow the plan ('+(byPlan?'on':'off')+')</option><option value="on"'+(cur==='on'?' selected':'')+'>Always on</option><option value="off"'+(cur==='off'?' selected':'')+'>Always off</option></select></td></tr>'; }).join('')
+      + '</tbody></table><div class="bar" style="margin-top:8px"><button class="act" id="ftSave">Save feature switches</button></div></div>';
+    el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    $('#ftClose').onclick = () => el.classList.add('hide');
+    $('#ftSave').onclick = async () => { const o = {}; el.querySelectorAll('[data-fo]').forEach(s => { if (s.value) o[s.dataset.fo] = s.value === 'on'; });
+      const { error } = await db.from('companies').update({ feature_overrides: o }).eq('id', cid); if (error) return flash($('#msg'), error.message, false);
+      c.feature_overrides = o; const orig = companies.find(x => x.id === cid); if (orig) orig.feature_overrides = o; flash($('#msg'), 'Feature switches saved for ' + c.name + '.', true); renderCos(); el.classList.add('hide'); };
+  }
   $('#coRows').addEventListener('input', e => {
     const f = e.target.dataset.f; if (!f) return; const tr = e.target.closest('tr'); const c = cos.find(x=>x.id===tr.dataset.id);
     c[f] = e.target.type === 'checkbox' ? e.target.checked : e.target.value;

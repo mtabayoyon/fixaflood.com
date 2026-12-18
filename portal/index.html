@@ -47,6 +47,22 @@ button.link.on{font-weight:800;text-decoration:underline}
 .lc:hover{border-color:var(--aqua)}.lc b{display:block;color:var(--navy)}.lc .m{color:var(--muted);font-size:12px}
 .lc.hot{border-left:4px solid var(--red)}.lc.due{border-left:4px solid #f59e0b}
 .chip{border:1px solid #d5dceb;background:#fff;border-radius:999px;padding:4px 10px;font-size:12px;cursor:pointer;margin:0 4px 4px 0}.chip.on{background:var(--navy);color:#fff;border-color:var(--navy)}
+.gp-clock{font-weight:800;font-variant-numeric:tabular-nums;color:var(--navy);margin-right:8px}
+.gp-agenda{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:6px;margin-top:10px}
+.gp-agenda button{text-align:left;border:1px solid #d5dceb;background:#fff;border-radius:10px;padding:8px 10px;cursor:pointer;font:inherit;font-size:13px}
+.gp-agenda button b{display:block}.gp-agenda button span{font-size:11px;color:#5b6676}
+.gp-agenda button.on{border-color:var(--navy);background:#eef4fb}.gp-agenda button.over span{color:#d00519;font-weight:700}
+.gp-sc th,.gp-sc td{white-space:nowrap;text-align:center}.gp-sc td:first-child,.gp-sc th:first-child{text-align:left}
+.gp-sc input{width:78px;text-align:right;padding:4px 6px}.gp-g{background:#e7f6ec}.gp-r{background:#fdecee}
+.gp-vis{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px;margin-top:8px}
+.gp-vis label{display:block;font-weight:700;font-size:13px;color:var(--navy)}.gp-vis label span{display:block;font-weight:400;color:#5b6676;font-size:12px;margin:2px 0 4px}
+.gp-vis textarea{width:100%;box-sizing:border-box;min-height:90px}
+.gp-rhythm{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px;margin-top:8px}
+.gp-rhythm div{border:1px solid #e3e7ee;border-radius:10px;padding:10px}.gp-rhythm span{display:block;font-size:12px;color:#5b6676;margin-top:3px}
+.gp-iss{border:1px solid #e3e7ee;border-radius:10px;padding:8px 10px;margin:6px 0;display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap}
+.gp-iss .rk{min-width:26px;height:26px;border-radius:50%;border:1px solid #d5dceb;background:#fff;cursor:pointer;font-weight:800}
+.gp-iss .rk.on{background:var(--navy);color:#fff;border-color:var(--navy)}
+.gp-chk label{display:block;padding:5px 0;border-bottom:1px solid #f0f2f6}
 .tag{display:inline-block;padding:1px 7px;border-radius:999px;font-size:11px;font-weight:600;background:#eef4fb;color:var(--navy);margin-right:4px}
 table{width:100%;border-collapse:collapse;background:#fff}
 th,td{padding:8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
@@ -138,8 +154,8 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
   <div id="msg" class="msg"></div>
   <div id="pendingBanner" class="card hide" style="border-color:#f3d9a4;background:#fff8e6"><strong>Your account is being verified.</strong>
     <p class="small" style="margin:6px 0 0">Set up your company profile now: logo, address, license, insurance and review links. Leads, estimates, documents and the rest of the portal open as soon as FixAFlood verifies your license, IICRC certification and insurance. Questions? Call (855) 349-2356 or email partners@fixaflood.com.</p></div>
-  <div class="secs" id="secs"><button data-sec="sales" class="on">Sales</button><button data-sec="ops">Operations</button><button data-sec="acct">Accounting</button><button data-sec="company">Company</button><button data-sec="payouts">Payouts</button><button data-sec="training">Training</button></div>
-  <div class="tabs"><button data-tab="board" class="on">Pipeline</button><button data-tab="list">All leads</button><button data-tab="customers">Customers</button><button data-tab="bizdev">Biz Dev</button><button data-tab="jobs">Jobs board</button><button data-tab="invoices">Invoices</button><button data-tab="tpls">Templates</button><button data-tab="forms">Forms</button><button data-tab="prices">Price list</button><button data-tab="profile">Company</button><button data-tab="payouts">Payouts</button><button data-tab="team">Team</button><button data-tab="training">Training</button></div>
+  <div class="secs" id="secs"><button data-sec="sales" class="on">Sales</button><button data-sec="ops">Operations</button><button data-sec="acct">Accounting</button><button data-sec="company">Company</button><button data-sec="plan">Game Plan</button><button data-sec="payouts">Payouts</button><button data-sec="training">Training</button></div>
+  <div class="tabs"><button data-tab="board" class="on">Pipeline</button><button data-tab="list">All leads</button><button data-tab="customers">Customers</button><button data-tab="bizdev">Biz Dev</button><button data-tab="jobs">Jobs board</button><button data-tab="invoices">Invoices</button><button data-tab="tpls">Templates</button><button data-tab="forms">Forms</button><button data-tab="prices">Price list</button><button data-tab="profile">Company</button><button data-tab="payouts">Payouts</button><button data-tab="team">Team</button><button data-tab="gphuddle">Weekly Huddle</button><button data-tab="gpscore">Scorecard</button><button data-tab="gppri">Priorities</button><button data-tab="gpissues">Issues &amp; to-dos</button><button data-tab="gpvision">Vision</button><button data-tab="gpmeet">Meetings</button><button data-tab="training">Training</button></div>
   <div class="stats" id="stats"></div>
 
   <section id="tab-board">
@@ -199,6 +215,51 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
       <p class="muted small" id="profNote"></p>
     </div>
   </section>
+  <section id="tab-gphuddle" class="hide">
+    <div class="card"><div class="bar"><strong>Weekly Huddle</strong><span class="small muted" id="gpWeekLbl"></span><span style="margin-left:auto"></span>
+      <span class="gp-clock" id="gpClock">0:00</span><button class="act" id="gpStart">Start the huddle</button></div>
+      <p class="small muted" style="margin:4px 0 0">Same day, same time, every week, 90 minutes. Work down the agenda. Spend most of the time on issues.</p>
+      <div class="gp-agenda" id="gpAgenda"></div></div>
+    <div class="card" id="gpStep"></div>
+  </section>
+  <section id="tab-gpscore" class="hide">
+    <div class="card"><div class="bar"><strong>Scorecard</strong><span class="small muted">The 5 to 7 numbers that tell you each week if the business is on track. Green meets the goal, red misses.</span>
+      <span style="margin-left:auto"></span><button class="act alt" id="gpSaveWk">Save this week's numbers</button><button class="act" id="gpAddM">+ Add a number</button></div>
+      <div class="scroll"><table class="gp-sc" id="gpScore"></table></div>
+      <div id="gpMEdit"></div>
+      <p class="small muted">Numbers marked "auto" fill in from your leads, estimates, invoices and payments. Type in any week to override it. "Save this week's numbers" locks in the snapshot numbers (money owed, active jobs) for this week.</p></div>
+  </section>
+  <section id="tab-gppri" class="hide">
+    <div class="card"><div class="bar"><strong>90-day priorities</strong><select id="gpQtr"></select><span class="small muted" id="gpPriSum"></span></div>
+      <p class="small muted" style="margin:4px 0 8px">3 to 7 company priorities each quarter, each with one owner. Each person can have their own too. In the huddle, each one is just "on track" or "off track". Off track goes to the issues list.</p>
+      <div class="bar"><input id="gpPriT" placeholder="What gets done by the end of the quarter" style="flex:1;min-width:220px"><select id="gpPriO"></select>
+        <label class="small"><input type="checkbox" id="gpPriCo" checked> Company priority</label><button class="act" id="gpPriAdd">Add</button></div>
+      <div class="scroll"><table><thead><tr><th>Priority</th><th>Owner</th><th>Status</th><th></th></tr></thead><tbody id="gpPriRows"></tbody></table></div></div>
+  </section>
+  <section id="tab-gpissues" class="hide">
+    <div class="card"><div class="bar"><strong>Issues</strong><label class="small"><input type="checkbox" id="gpLong"> Long-term list (for the quarterly meeting)</label></div>
+      <div class="bar"><input id="gpIssT" placeholder="Problem, idea or opportunity" style="flex:1;min-width:220px"><select id="gpIssO"></select><button class="act" id="gpIssAdd">Add issue</button></div>
+      <div id="gpIssRows"></div>
+      <p class="small muted">In the huddle, pick the top 3. For each one: name the real problem, talk it through briefly, decide, and turn the decision into a to-do. Then the next one.</p></div>
+    <div class="card"><div class="bar"><strong>To-dos</strong><span class="small muted">7-day action items from the huddle. Done or not done, no stories.</span></div>
+      <div class="bar"><input id="gpTdT" placeholder="To-do" style="flex:1;min-width:220px"><select id="gpTdO"></select><input id="gpTdD" type="date"><button class="act" id="gpTdAdd">Add to-do</button></div>
+      <div class="scroll"><table><tbody id="gpTdRows"></tbody></table></div></div>
+  </section>
+  <section id="tab-gpvision" class="hide">
+    <div class="card"><div class="bar"><strong>Vision</strong><span class="small muted">Where the company is going and how it gets there. One page everyone can repeat.</span><span style="margin-left:auto"></span><button class="act" id="gpVSave">Save</button></div>
+      <div class="gp-vis" id="gpVis"></div></div>
+  </section>
+  <section id="tab-gpmeet" class="hide">
+    <div class="card"><div class="bar"><strong>Meeting rhythm</strong></div>
+      <div class="gp-rhythm"><div><b>Weekly Huddle</b><span>Every week, 90 minutes. Scorecard, priorities, headlines, to-dos, then solve the top issues.</span></div>
+        <div><b>Quarterly planning</b><span>Once a quarter, a full day off-site. Review the quarter, reset the vision, set the next 90-day priorities.</span></div>
+        <div><b>Annual planning</b><span>Once a year, two days. Review the year, update the 3-year picture and 1-year plan, set the first quarter.</span></div>
+        <div><b>Quarterly check-ins</b><span>Each manager meets each direct report once a quarter: right seat, core values, what's working, what isn't.</span></div></div>
+      <div class="bar" style="margin-top:10px"><button class="act" id="gpQStart">Run a quarterly planning meeting</button><button class="act alt" id="gpAStart">Run an annual planning meeting</button></div>
+      <div id="gpLongMeet"></div></div>
+    <div class="card"><strong>Past meetings</strong><div class="scroll"><table><thead><tr><th>Date</th><th>Meeting</th><th>Rating</th><th>Notes</th></tr></thead><tbody id="gpMeetRows"></tbody></table></div></div>
+  </section>
+
   <section id="tab-training" class="hide">
     <div class="card"><div class="bar" style="margin:0"><strong>Training</strong><span class="muted small">Short videos for your team. New ones are added as features launch.</span></div></div>
     <div class="tvids" id="trainReady"></div>
@@ -311,6 +372,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
   const stageName = k => (STAGES.find(s=>s[0]===k)||[k,k])[1];
   const ago = d => { const m = (Date.now()-new Date(d))/60000; return m<60 ? Math.max(1,Math.round(m))+'m ago' : m<1440 ? Math.round(m/60)+'h ago' : Math.round(m/1440)+'d ago'; };
   const today = () => new Date().toISOString().slice(0,10);
+  let feats = null, isStaffNow = false; const featOn = k => isStaffNow || !feats || feats[k] !== false;
   let curSec = 'sales', curTab = 'board', allInvoices = [], allPayments = [], hasSuite = true, db, me, companies = [], co = null, isOwner = false, myRole = 'member', leads = [], members = [], openId = null, started = false;
   function flash(text, ok){ const el=$('#msg'); el.textContent=text; el.className='msg '+(ok?'ok':'err'); if(ok) setTimeout(()=>el.className='msg',3500); }
 
@@ -382,12 +444,13 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
 
   document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
     document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x===b));
-    ['board','list','customers','bizdev','jobs','invoices','tpls','forms','prices','profile','payouts','team','training'].forEach(t => $('#tab-'+t).classList.toggle('hide', b.dataset.tab!==t));
+    ['board','list','customers','bizdev','jobs','invoices','tpls','forms','prices','profile','payouts','team','training','gphuddle','gpscore','gppri','gpissues','gpvision','gpmeet'].forEach(t => $('#tab-'+t).classList.toggle('hide', b.dataset.tab!==t));
     if (b.dataset.tab === 'customers') loadCustomers();
     if (b.dataset.tab === 'jobs') renderJobs();
     if (b.dataset.tab === 'invoices') { refreshMoney().then(renderInvoicesTab); loadQbo(); }
     curTab = b.dataset.tab; renderStats();
     if (b.dataset.tab === 'bizdev') loadBizDev();
+    if (b.dataset.tab.startsWith('gp')) gpOpen(b.dataset.tab);
     if (b.dataset.tab === 'prices') loadPrices();
     if (b.dataset.tab === 'tpls') loadTemplates();
     if (b.dataset.tab === 'forms') loadForms();
@@ -495,7 +558,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
     st.innerHTML = '<span style="color:#b42318"><b>Could not open Stripe:</b> ' + esc((j && j.error) || 'no response') + '</span>';
   });
   async function loadCompany(){
-    qboOn = false; qboCall('status').then(j => { qboOn = !!(j && j.connected); }).catch(() => {});
+    qboOn = false; if (featOn('quickbooks')) qboCall('status').then(j => { qboOn = !!(j && j.connected); }).catch(() => {});
     const [l, m] = await Promise.all([
       db.from('leads').select('*').eq('company_id', co.id).order('received_at', { ascending:false }).limit(2000),
       db.from('company_members').select('*').eq('company_id', co.id).order('added_at')
@@ -510,7 +573,9 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
     const ownOpt = document.querySelector('#tmRole option[value="owner"]'); if (ownOpt) ownOpt.disabled = myRole !== 'owner';
     // New companies only get the profile until FixAFlood verifies them (staff always see everything)
     const cr = await db.from('companies').select('verified,onboarding_status,portal_suite').eq('id', co.id).single();
-    hasSuite = !!st || !!(cr.data && cr.data.portal_suite);
+    feats = null; try { const fr = await db.rpc('company_features', { cid: co.id }); if (!fr.error) feats = fr.data; } catch(_){}
+    isStaffNow = !!st;
+    hasSuite = !!st || (feats ? feats.suite !== false : !!(cr.data && cr.data.portal_suite));
     const pending = !st && cr.data && cr.data.onboarding_status && cr.data.onboarding_status !== 'live' && !cr.data.verified;
     $('#pendingBanner').classList.toggle('hide', !pending); $('#stats').classList.toggle('hide', !!pending);
     document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('hide', !!pending && b.dataset.tab !== 'profile'));
@@ -518,6 +583,12 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
     if (pending){ showSection('company'); return; }
     // Without the Pro Portal suite: leads, intake, team and profile only
     ['tpls','forms','prices','invoices'].forEach(t => { const b = document.querySelector('.tabs button[data-tab="'+t+'"]'); if (b) b.classList.toggle('hide', !hasSuite); });
+    // Feature switches by plan (set in the admin dashboard). FixAFlood staff see everything.
+    const tabFeat = { bizdev: 'bizdev', jobs: 'jobs', training: 'training', payouts: 'payouts', gphuddle: 'game_plan', gpscore: 'game_plan', gppri: 'game_plan', gpissues: 'game_plan', gpvision: 'game_plan', gpmeet: 'game_plan' };
+    Object.entries(tabFeat).forEach(([t, f]) => { const b = document.querySelector('.tabs button[data-tab="'+t+'"]'); if (b && !featOn(f)) b.classList.add('hide'); });
+    document.querySelectorAll('#secs button').forEach(b => { const tabs = SECTIONS[b.dataset.sec] || []; b.classList.toggle('hide', !tabs.some(t => { const tb = document.querySelector('.tabs button[data-tab="'+t+'"]'); return tb && !tb.classList.contains('hide'); })); });
+    if (curSec && document.querySelector('#secs button[data-sec="'+curSec+'"]').classList.contains('hide')) curSec = 'sales';
+    $('#qboCard').classList.toggle('hide', !featOn('quickbooks'));
     showSection(curSec, true);
     document.querySelectorAll('.owner-only').forEach(el => el.classList.toggle('hide', !isOwner));
     $('#fStage').innerHTML = '<option value="">All stages</option>' + STAGES.map(s=>'<option value="'+s[0]+'">'+s[1]+'</option>').join('');
@@ -540,14 +611,14 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
   function renderAll(){ renderStats(); renderBoard(); renderList(); renderTeam(); if (curTab === 'jobs') renderJobs(); }
 
   // ---- Sections: Sales, Operations, Accounting and Company, each with its own tabs and dashboard ----
-  const SECTIONS = { sales: ['board','list','customers','bizdev'], ops: ['jobs','forms','tpls','prices'], acct: ['invoices'], company: ['profile','team'], payouts: ['payouts'], training: ['training'] };
+  const SECTIONS = { sales: ['board','list','customers','bizdev'], ops: ['jobs','forms','tpls','prices'], acct: ['invoices'], company: ['profile','team'], plan: ['gphuddle','gpscore','gppri','gpissues','gpvision','gpmeet'], payouts: ['payouts'], training: ['training'] };
   function showSection(sec, keepTab){
     curSec = sec;
     document.querySelectorAll('#secs button').forEach(x => x.classList.toggle('on', x.dataset.sec === sec));
     document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('secoff', !SECTIONS[sec].includes(b.dataset.tab)));
     const first = [...document.querySelectorAll('.tabs button')].find(b => SECTIONS[sec].includes(b.dataset.tab) && !b.classList.contains('hide') && (!keepTab || b.dataset.tab === curTab))
       || [...document.querySelectorAll('.tabs button')].find(b => SECTIONS[sec].includes(b.dataset.tab) && !b.classList.contains('hide'));
-    if (first) first.click(); else { ['board','list','customers','bizdev','jobs','invoices','tpls','forms','prices','profile','payouts','team','training'].forEach(t => $('#tab-'+t).classList.add('hide')); renderStats(); }
+    if (first) first.click(); else { ['board','list','customers','bizdev','jobs','invoices','tpls','forms','prices','profile','payouts','team','training','gphuddle','gpscore','gppri','gpissues','gpvision','gpmeet'].forEach(t => $('#tab-'+t).classList.add('hide')); renderStats(); }
   }
   document.querySelectorAll('#secs button').forEach(b => b.onclick = () => showSection(b.dataset.sec));
 
@@ -590,7 +661,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
     const month = new Date(); month.setDate(1); month.setHours(0,0,0,0);
     const ms = month.toISOString().slice(0,10), card2 = ([k,v,red]) => '<div class="stat"><b'+(red?' style="color:#d00519"':'')+'>'+v+'</b><span>'+k+'</span></div>';
     const rank = l => flowIdx(l.stage), wonIdx = flowIdx('won');
-    if (curSec === 'training') { $('#stats').classList.add('hide'); return; }
+    if (curSec === 'training' || curSec === 'plan') { $('#stats').classList.add('hide'); return; }
     { const pb = $('#pendingBanner'); if (!pb || pb.classList.contains('hide')) $('#stats').classList.remove('hide'); }
     if (curSec === 'ops'){
       const act = leads.filter(l => ['won','drying','dry','repairs','completed','in_progress'].includes(l.stage));
@@ -2005,6 +2076,275 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
   $('#cuRows').addEventListener('click', e => { const tr = e.target.closest('tr[data-id]'); if (tr) openCustomer(tr.dataset.id); });
   $('#cuAdd').onclick = () => openCustomer(null);
   // ---- Biz Dev: accounts by customer vertical, touches, follow-ups and the jobs each account brings ----
+  // ===== Game Plan: vision, scorecard, 90-day priorities, issues, to-dos and the meeting rhythm =====
+  const GP_AUTO = {
+    leads_new: ['New leads', 'count', 'min'], est_signed: ['Jobs sold (signed estimates)', 'count', 'min'], est_signed_value: ['Sold ($)', 'money', 'min'],
+    invoiced: ['Invoiced ($)', 'money', 'min'], collected: ['Collected ($)', 'money', 'min'], ar_open: ['Money owed to us ($)', 'money', 'max'],
+    active_jobs: ['Active jobs', 'count', 'min'], past_target: ['Jobs past target time', 'count', 'max'] };
+  const GP_SNAP = ['ar_open', 'active_jobs', 'past_target'];
+  const GP_AGENDA = [['checkin','Check-in',5],['score','Scorecard',5],['pri','Priorities',5],['head','Headlines',5],['todo','To-do list',5],['issues','Solve issues',60],['wrap','Wrap-up',5]];
+  const GP_QTR = ['Check-in: each person shares their top win from last quarter and what they want from today',
+    'Review last quarter: scorecard trends, priorities done vs. not done (aim for 80%+)',
+    'Review the Vision page together and update anything that changed',
+    'Update the 1-year plan if needed',
+    'Set next quarter\'s 3 to 7 company priorities, each with one owner',
+    'Each person sets their own priorities for the quarter',
+    'Work the long-term issues list: pick the top ones and solve them',
+    'Next steps: who tells the team what, and when',
+    'Wrap-up: everyone rates the day 1 to 10'];
+  const GP_ANN = ['Day 1: Check-in and review of the year (wins, numbers, priorities done)',
+    'Day 1: Team health: what\'s working, what isn\'t, are the right people in the right seats',
+    'Day 1: Walk the Vision page line by line; update the 3-year picture',
+    'Day 1: Write next year\'s 1-year plan: revenue, profit, and 3 to 7 goals',
+    'Day 2: Set the first quarter\'s company priorities, each with one owner',
+    'Day 2: Work the long-term issues list',
+    'Day 2: Budget and the scorecard numbers for next year',
+    'Day 2: Next steps, how to roll it out to the team, and rate the two days'];
+  let gp = { co: null, meas: [], vals: {}, pri: [], iss: [], tds: [], plan: null, meet: [], step: 0, t0: null, stepT0: null, timer: null, stepSecs: {} };
+  const gpLocal = d => { const x = new Date(d); x.setMinutes(x.getMinutes() - x.getTimezoneOffset()); return x.toISOString().slice(0,10); };
+  const gpWeek = (off = 0) => { const d = new Date(); d.setHours(12,0,0,0); const k = (d.getDay() + 6) % 7; d.setDate(d.getDate() - k + off * 7); return gpLocal(d); };
+  const gpAdd = (ds, n) => { const d = new Date(ds + 'T12:00:00'); d.setDate(d.getDate() + n); return gpLocal(d); };
+  const gpQtr = (off = 0) => { const d = new Date(); let q = Math.floor(d.getMonth() / 3) + off, y = d.getFullYear(); y += Math.floor(q / 4); q = ((q % 4) + 4) % 4; return y + '-Q' + (q + 1); };
+  const gpWho = e => { const m = members.find(x => x.email === e); return m ? (m.name || m.email) : (e || ''); };
+  const gpOwnerOpts = v => '<option value="">Owner</option>' + members.map(m => '<option value="'+esc(m.email)+'"'+(m.email===v?' selected':'')+'>'+esc(m.name || m.email)+'</option>').join('');
+  const gpFmt = (u, v) => v == null || v === '' ? '' : u === 'money' ? money(v) : u === 'pct' ? Math.round(v) + '%' : Number(v).toLocaleString();
+  async function gpLoad(force){
+    if (gp.co === co.id && !force) return;
+    gp.co = co.id;
+    const [m, v, p, i, t, pl, mt] = await Promise.all([
+      db.from('gp_measurables').select('*').eq('company_id', co.id).eq('active', true).order('sort').order('created_at'),
+      db.from('gp_values').select('*').eq('company_id', co.id).gte('week_start', gpWeek(-13)),
+      db.from('gp_priorities').select('*').eq('company_id', co.id).order('created_at'),
+      db.from('gp_issues').select('*').eq('company_id', co.id).order('created_at'),
+      db.from('gp_todos').select('*').eq('company_id', co.id).order('created_at'),
+      db.from('gp_plan').select('*').eq('company_id', co.id).maybeSingle(),
+      db.from('gp_meetings').select('*').eq('company_id', co.id).order('held_on', { ascending: false }).limit(60)]);
+    if (m.error) { flash('Game Plan needs Script 74 in Supabase.', false); return; }
+    gp.meas = m.data || [];
+    if (!gp.meas.length) {   // first visit: start with six numbers that fill in by themselves
+      const seed = ['leads_new','est_signed','est_signed_value','invoiced','collected','ar_open'].map((k, ix) => ({ company_id: co.id, name: GP_AUTO[k][0], auto_key: k, unit: GP_AUTO[k][1], goal_dir: GP_AUTO[k][2], sort: ix, owner_email: me }));
+      const r = await db.from('gp_measurables').insert(seed).select(); gp.meas = r.data || [];
+    }
+    gp.vals = {}; (v.data || []).forEach(r => gp.vals[r.measurable_id + '|' + r.week_start] = r.value);
+    gp.pri = p.data || []; gp.iss = i.data || []; gp.tds = t.data || []; gp.plan = pl.data || { company_id: co.id }; gp.meet = mt.data || [];
+    if (!allInvoices.length) await refreshMoney();
+    if (!gp.est || gp.estCo !== co.id) { const e = await db.from('estimates').select('total,signed_at,status').eq('company_id', co.id).not('signed_at', 'is', null); gp.est = e.data || []; gp.estCo = co.id; }
+  }
+  function gpAuto(key, ws){
+    const we = gpAdd(ws, 7), inWk = d => d && gpLocal(d) >= ws && gpLocal(d) < we;
+    if (key === 'leads_new') return leads.filter(l => inWk(l.received_at)).length;
+    if (key === 'est_signed') return (gp.est||[]).filter(e => inWk(e.signed_at)).length;
+    if (key === 'est_signed_value') return (gp.est||[]).filter(e => inWk(e.signed_at)).reduce((a, e) => a + Number(e.total||0), 0);
+    if (key === 'invoiced') return allInvoices.filter(i => i.status !== 'draft' && i.issued_on >= ws && i.issued_on < we).reduce((a, i) => a + Number(i.total||0), 0);
+    if (key === 'collected') return allPayments.filter(p => p.paid_on >= ws && p.paid_on < we).reduce((a, p) => a + Number(p.amount||0), 0);
+    if (ws !== gpWeek(0)) return null;   // snapshot numbers only for the current week
+    if (key === 'ar_open') return allInvoices.filter(i => i.status !== 'draft').reduce((a, i) => a + bal(i), 0);
+    if (key === 'active_jobs') return leads.filter(l => ['won','drying','dry','repairs','in_progress'].includes(l.stage)).length;
+    if (key === 'past_target') return leads.filter(l => ['won','drying','dry','repairs','in_progress'].includes(l.stage) && daysIn(l) > (FLOW[l.stage]||['',9999])[1]).length;
+    return null;
+  }
+  const gpVal = (m, ws) => { const k = m.id + '|' + ws; if (k in gp.vals && gp.vals[k] != null) return [gp.vals[k], false]; return m.auto_key ? [gpAuto(m.auto_key, ws), true] : [null, false]; };
+  const gpHit = (m, v) => v == null || m.goal == null || m.goal === '' ? '' : (m.goal_dir === 'max' ? v <= m.goal : v >= m.goal) ? 'gp-g' : 'gp-r';
+  async function gpOpen(tab){
+    await gpLoad();
+    if (tab === 'gphuddle') gpHuddle();
+    if (tab === 'gpscore') gpScore();
+    if (tab === 'gppri') gpPri();
+    if (tab === 'gpissues') gpIssues();
+    if (tab === 'gpvision') gpVision();
+    if (tab === 'gpmeet') gpMeet();
+  }
+  // ---- scorecard
+  function gpScoreTable(weeks, editable){
+    const hd = '<thead><tr><th>Number</th><th>Owner</th><th>Goal</th>' + weeks.map(w => '<th>'+w.slice(5).replace('-','/')+'</th>').join('') + '</tr></thead>';
+    return hd + '<tbody>' + gp.meas.map(m => '<tr><td><b>'+esc(m.name)+'</b>'+(m.auto_key?' <span class="tag">auto</span>':'')+(editable?' <button class="link small" data-medit="'+m.id+'">edit</button>':'')+'</td><td class="small">'+esc(gpWho(m.owner_email))+'</td>'
+      + '<td class="small">'+(m.goal!=null&&m.goal!==''?(m.goal_dir==='max'?'&le; ':'&ge; ')+gpFmt(m.unit, m.goal):'')+'</td>'
+      + weeks.map(w => { const [v, auto] = gpVal(m, w); return '<td class="'+gpHit(m, v)+'">'+(editable ? '<input data-mv="'+m.id+'|'+w+'" value="'+(v==null?'':(m.unit==='money'?Math.round(v):v))+'"'+(auto?' style="color:#5b6676"':'')+'>' : gpFmt(m.unit, v))+'</td>'; }).join('') + '</tr>').join('')
+      + '</tbody>';
+  }
+  function gpScore(){
+    const weeks = Array.from({ length: 13 }, (_, i) => gpWeek(i - 12)).reverse();
+    $('#gpScore').innerHTML = gpScoreTable(weeks, true);
+  }
+  $('#gpScore').addEventListener('change', async e => {
+    const inp = e.target.closest('input[data-mv]'); if (!inp) return; const [mid, ws] = inp.dataset.mv.split('|'); const raw = inp.value.replace(/[$,%\s]/g,'');
+    const val = raw === '' ? null : Number(raw); if (raw !== '' && isNaN(val)) return flash('Enter a number.', false);
+    const r = val == null ? await db.from('gp_values').delete().eq('measurable_id', mid).eq('week_start', ws) : await db.from('gp_values').upsert({ measurable_id: mid, company_id: co.id, week_start: ws, value: val });
+    if (r.error) return flash(r.error.message, false); if (val == null) delete gp.vals[mid+'|'+ws]; else gp.vals[mid+'|'+ws] = val; gpScore();
+  });
+  $('#gpScore').addEventListener('click', e => { const b = e.target.closest('[data-medit]'); if (b) gpEditM(gp.meas.find(m => m.id === b.dataset.medit)); });
+  $('#gpAddM').onclick = () => gpEditM(null);
+  $('#gpSaveWk').onclick = async () => {
+    const ws = gpWeek(0), rows = gp.meas.filter(m => m.auto_key).map(m => ({ measurable_id: m.id, company_id: co.id, week_start: ws, value: gpAuto(m.auto_key, ws) })).filter(r => r.value != null);
+    if (!rows.length) return flash('Nothing to save.', false); const r = await db.from('gp_values').upsert(rows); if (r.error) return flash(r.error.message, false);
+    rows.forEach(x => gp.vals[x.measurable_id+'|'+ws] = x.value); flash('This week\'s numbers are saved.', true); gpScore(); };
+  function gpEditM(m){
+    const x = m || { name: '', unit: 'count', goal_dir: 'min', owner_email: me };
+    $('#gpMEdit').innerHTML = '<div class="card soft" style="margin-top:10px"><div class="bar"><strong>'+(m?'Edit number':'New number')+'</strong></div><div class="form3">'
+      + '<select id="gmAuto"><option value="">Typed in each week</option>'+Object.entries(GP_AUTO).map(([k,a]) => '<option value="'+k+'"'+(x.auto_key===k?' selected':'')+'>Auto: '+esc(a[0])+'</option>').join('')+'</select>'
+      + '<input id="gmName" placeholder="Name, e.g. Inspections booked" value="'+esc(x.name)+'"><select id="gmOwner">'+gpOwnerOpts(x.owner_email)+'</select>'
+      + '<select id="gmUnit"><option value="count">Count</option><option value="money">Dollars</option><option value="pct">Percent</option></select>'
+      + '<select id="gmDir"><option value="min">Goal: at least</option><option value="max">Goal: at most</option></select><input id="gmGoal" placeholder="Weekly goal" value="'+(x.goal??'')+'"></div>'
+      + '<div class="bar" style="margin-top:8px"><button class="act" id="gmSave">Save</button>'+(m?'<button class="link red" id="gmDel">Remove</button>':'')+'<button class="link" id="gmX">Cancel</button></div></div>';
+    $('#gmUnit').value = x.unit || 'count'; $('#gmDir').value = x.goal_dir || 'min';
+    $('#gmAuto').onchange = () => { const a = GP_AUTO[$('#gmAuto').value]; if (a) { $('#gmName').value = a[0]; $('#gmUnit').value = a[1]; $('#gmDir').value = a[2]; } };
+    $('#gmX').onclick = () => $('#gpMEdit').innerHTML = '';
+    $('#gmSave').onclick = async () => {
+      const row = { name: $('#gmName').value.trim(), auto_key: $('#gmAuto').value || null, owner_email: $('#gmOwner').value || null, unit: $('#gmUnit').value, goal_dir: $('#gmDir').value,
+        goal: $('#gmGoal').value.trim() === '' ? null : Number($('#gmGoal').value.replace(/[$,%]/g,'')) };
+      if (!row.name) return flash('Name the number.', false);
+      const r = m ? await db.from('gp_measurables').update(row).eq('id', m.id) : await db.from('gp_measurables').insert(Object.assign({ company_id: co.id, sort: gp.meas.length }, row));
+      if (r.error) return flash(r.error.message, false); $('#gpMEdit').innerHTML = ''; await gpLoad(true); gpScore(); };
+    if ($('#gmDel')) $('#gmDel').onclick = async () => { await db.from('gp_measurables').update({ active: false }).eq('id', m.id); $('#gpMEdit').innerHTML = ''; await gpLoad(true); gpScore(); };
+  }
+  // ---- priorities
+  const GP_PST = { on: 'On track', off: 'Off track', done: 'Done', missed: 'Not done' };
+  function gpPri(){
+    const cur = $('#gpQtr').value || gpQtr(0);
+    $('#gpQtr').innerHTML = [gpQtr(-1), gpQtr(0), gpQtr(1)].map(q => '<option'+(q===cur?' selected':'')+'>'+q+'</option>').join('');
+    $('#gpPriO').innerHTML = gpOwnerOpts(me);
+    const list = gp.pri.filter(p => p.quarter === cur).sort((a, b) => (b.company_wide - a.company_wide) || gpWho(a.owner_email).localeCompare(gpWho(b.owner_email)));
+    const done = list.filter(p => p.status === 'done').length;
+    $('#gpPriSum').textContent = list.length ? done + ' of ' + list.length + ' done (' + Math.round(100 * done / list.length) + '%)' : '';
+    $('#gpPriRows').innerHTML = list.map(p => '<tr><td><b>'+esc(p.title)+'</b>'+(p.company_wide?' <span class="tag">Company</span>':'')+'</td><td class="small">'+esc(gpWho(p.owner_email))+'</td>'
+      + '<td><select data-pst="'+p.id+'">'+Object.entries(GP_PST).map(([k,n]) => '<option value="'+k+'"'+(k===p.status?' selected':'')+'>'+n+'</option>').join('')+'</select></td>'
+      + '<td><button class="link small" data-pdel="'+p.id+'">Remove</button></td></tr>').join('') || '<tr><td colspan="4" class="muted">No priorities for '+cur+' yet.</td></tr>';
+  }
+  $('#gpQtr').onchange = gpPri;
+  $('#gpPriAdd').onclick = async () => { const t = $('#gpPriT').value.trim(); if (!t) return flash('Write the priority.', false);
+    const r = await db.from('gp_priorities').insert({ company_id: co.id, quarter: $('#gpQtr').value || gpQtr(0), title: t, owner_email: $('#gpPriO').value || null, company_wide: $('#gpPriCo').checked }).select().single();
+    if (r.error) return flash(r.error.message, false); gp.pri.push(r.data); $('#gpPriT').value = ''; gpPri(); };
+  $('#gpPriRows').addEventListener('change', async e => { const s = e.target.closest('[data-pst]'); if (!s) return; const p = gp.pri.find(x => x.id === s.dataset.pst);
+    const r = await db.from('gp_priorities').update({ status: s.value }).eq('id', p.id); if (r.error) return flash(r.error.message, false); p.status = s.value;
+    if (s.value === 'off' && confirm('Off track. Add it to the issues list?')) { const ir = await db.from('gp_issues').insert({ company_id: co.id, title: 'Off track: ' + p.title, owner_email: p.owner_email, created_by: me }).select().single(); if (ir.data) gp.iss.push(ir.data); }
+    gpPri(); });
+  $('#gpPriRows').addEventListener('click', async e => { const b = e.target.closest('[data-pdel]'); if (!b || !confirm('Remove this priority?')) return;
+    await db.from('gp_priorities').delete().eq('id', b.dataset.pdel); gp.pri = gp.pri.filter(x => x.id !== b.dataset.pdel); gpPri(); });
+  // ---- issues and to-dos
+  function gpIssHtml(list, inMeeting){
+    return list.map(i => '<div class="gp-iss"><button class="rk'+(i.rank?' on':'')+'" data-irk="'+i.id+'" title="Pick as a top issue">'+(i.rank||'')+'</button>'
+      + '<div style="flex:1;min-width:200px"><b>'+esc(i.title)+'</b><div class="small muted">'+esc(gpWho(i.owner_email))+(i.long_term?' &middot; long-term':'')+'</div>'
+      + (inMeeting && i.rank ? '<input data-isol="'+i.id+'" placeholder="Decision: what are we doing about it?" style="width:100%;margin-top:6px" value="'+esc(i.solution||'')+'">' : '') + '</div>'
+      + '<div class="bar" style="margin:0"><button class="act alt" data-isolve="'+i.id+'">Solved</button>'+(inMeeting?'':'<button class="link small" data-ilong="'+i.id+'">'+(i.long_term?'Move to weekly':'Park for quarterly')+'</button>')+'</div></div>').join('')
+      || '<p class="muted small">No open issues.</p>';
+  }
+  function gpIssues(){
+    ['#gpIssO','#gpTdO'].forEach(s => $(s).innerHTML = gpOwnerOpts(me));
+    const lt = $('#gpLong').checked, list = gp.iss.filter(i => i.status === 'open' && i.long_term === lt).sort((a, b) => (a.rank||9) - (b.rank||9));
+    $('#gpIssRows').innerHTML = gpIssHtml(list, false);
+    gpTodoRows('#gpTdRows');
+  }
+  function gpTodoRows(sel){
+    const wk = gpAdd(today(), -7), list = gp.tds.filter(t => !t.done || (t.done_at && t.done_at.slice(0,10) >= wk));
+    $(sel).innerHTML = list.map(t => '<tr><td style="width:28px"><input type="checkbox" data-tdone="'+t.id+'"'+(t.done?' checked':'')+'></td><td'+(t.done?' style="text-decoration:line-through;color:#8a93a6"':'')+'>'+esc(t.title)+'</td><td class="small">'+esc(gpWho(t.owner_email))+'</td>'
+      + '<td class="small" style="'+(!t.done && t.due_on && t.due_on < today() ? 'color:#d00519;font-weight:700' : '')+'">'+(t.due_on||'')+'</td></tr>').join('') || '<tr><td class="muted small">No to-dos.</td></tr>';
+  }
+  async function gpIssueClick(e, after){
+    const rk = e.target.closest('[data-irk]'), sv = e.target.closest('[data-isolve]'), lg = e.target.closest('[data-ilong]');
+    if (rk) { const i = gp.iss.find(x => x.id === rk.dataset.irk); let n = null;
+      if (!i.rank) { const used = gp.iss.filter(x => x.status === 'open' && x.rank).map(x => x.rank); n = [1,2,3].find(k => !used.includes(k)) || null; if (!n) return flash('You already have 3 top issues. Solve one first.', false); }
+      await db.from('gp_issues').update({ rank: n }).eq('id', i.id); i.rank = n; return after(); }
+    if (sv) { const i = gp.iss.find(x => x.id === sv.dataset.isolve); const solIn = document.querySelector('[data-isol="'+i.id+'"]'); const sol = solIn ? solIn.value.trim() : '';
+      await db.from('gp_issues').update({ status: 'solved', solved_at: new Date().toISOString(), rank: null, solution: sol || null }).eq('id', i.id); i.status = 'solved'; i.rank = null;
+      if (sol && confirm('Make "' + sol + '" a to-do due in a week?')) { const r = await db.from('gp_todos').insert({ company_id: co.id, title: sol, owner_email: i.owner_email || me, due_on: gpAdd(today(), 7) }).select().single(); if (r.data) gp.tds.push(r.data); }
+      flash('Issue solved.', true); return after(); }
+    if (lg) { const i = gp.iss.find(x => x.id === lg.dataset.ilong); await db.from('gp_issues').update({ long_term: !i.long_term, rank: null }).eq('id', i.id); i.long_term = !i.long_term; i.rank = null; return after(); }
+  }
+  $('#gpIssRows').addEventListener('click', e => gpIssueClick(e, gpIssues));
+  $('#gpLong').onchange = gpIssues;
+  $('#gpIssAdd').onclick = async () => { const t = $('#gpIssT').value.trim(); if (!t) return flash('Write the issue.', false);
+    const r = await db.from('gp_issues').insert({ company_id: co.id, title: t, owner_email: $('#gpIssO').value || null, long_term: $('#gpLong').checked, created_by: me }).select().single();
+    if (r.error) return flash(r.error.message, false); gp.iss.push(r.data); $('#gpIssT').value = ''; gpIssues(); };
+  $('#gpTdAdd').onclick = async () => { const t = $('#gpTdT').value.trim(); if (!t) return flash('Write the to-do.', false);
+    const r = await db.from('gp_todos').insert({ company_id: co.id, title: t, owner_email: $('#gpTdO').value || null, due_on: $('#gpTdD').value || gpAdd(today(), 7) }).select().single();
+    if (r.error) return flash(r.error.message, false); gp.tds.push(r.data); $('#gpTdT').value = ''; gpIssues(); };
+  async function gpTodoToggle(e, after){ const c = e.target.closest('[data-tdone]'); if (!c) return; const t = gp.tds.find(x => x.id === c.dataset.tdone);
+    await db.from('gp_todos').update({ done: c.checked, done_at: c.checked ? new Date().toISOString() : null }).eq('id', t.id); t.done = c.checked; t.done_at = c.checked ? new Date().toISOString() : null; after(); }
+  $('#gpTdRows').addEventListener('change', e => gpTodoToggle(e, gpIssues));
+  // ---- vision
+  const GP_VIS = [['core_values','Core values','3 to 7 rules your best people already live by. You hire, fire and reward by them.'],
+    ['focus','Focus','Why the company exists, and what you are best at (your niche).'],
+    ['long_target','Long-range target','One big goal 10 or more years out. Everyone rows toward it.'],
+    ['marketing','Marketing strategy','Who your ideal customer is, the 3 things that make you different, how you do the work, and your guarantee.'],
+    ['three_year','3-year picture','Date, revenue, profit, and what the company looks like: people, locations, services.'],
+    ['one_year','1-year plan','Date, revenue, profit, and the 3 to 7 goals that must happen this year.']];
+  function gpVision(){ $('#gpVis').innerHTML = GP_VIS.map(([k,n,h]) => '<label>'+n+'<span>'+h+'</span><textarea data-vk="'+k+'">'+esc(gp.plan[k]||'')+'</textarea></label>').join('')
+    + '<label>Issues for the long-term list<span>Anything that stands between you and this plan goes on the long-term issues list for the quarterly meeting.</span><button class="act alt" id="gpToLong" type="button">Open the long-term issues list</button></label>';
+    $('#gpToLong').onclick = () => { $('#gpLong').checked = true; document.querySelector('.tabs button[data-tab="gpissues"]').click(); }; }
+  $('#gpVSave').onclick = async () => { const row = { company_id: co.id, updated_by: me }; document.querySelectorAll('[data-vk]').forEach(t => row[t.dataset.vk] = t.value.trim() || null);
+    const r = await db.from('gp_plan').upsert(row); if (r.error) return flash(r.error.message, false); gp.plan = Object.assign(gp.plan, row); flash('Vision saved.', true); };
+  // ---- weekly huddle
+  function gpHuddle(){
+    $('#gpWeekLbl').textContent = 'Week of ' + new Date(gpWeek(0) + 'T12:00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+    $('#gpAgenda').innerHTML = GP_AGENDA.map(([k,n,mn], ix) => { const used = Math.round((gp.stepSecs[k]||0) / 60); return '<button data-gstep="'+ix+'" class="'+(ix===gp.step?'on ':'')+(used>mn?'over':'')+'"><b>'+n+'</b><span>'+mn+' min'+(used?' &middot; '+used+' used':'')+'</span></button>'; }).join('');
+    gpStepView();
+  }
+  function gpStepView(){
+    const [k, n] = GP_AGENDA[gp.step], el = $('#gpStep'), ws = gpWeek(0);
+    const nav = '<div class="bar" style="margin-top:12px">'+(gp.step>0?'<button class="act alt" data-gnav="-1">&lsaquo; Back</button>':'')+(gp.step<GP_AGENDA.length-1?'<button class="act" data-gnav="1">Next: '+GP_AGENDA[gp.step+1][1]+' &rsaquo;</button>':'')+'</div>';
+    let body = '';
+    if (k === 'checkin') body = '<p>Each person shares one personal and one business win from the past week. Keep it quick.</p>';
+    if (k === 'score') body = '<p class="small muted">Just "on" or "off" for each number. Anything off goes to the issues list. No discussion yet.</p><div class="scroll"><table class="gp-sc">'+gpScoreTable([gpWeek(-2), gpWeek(-1), ws], false)+'</table></div><div class="bar"><input id="gpQI" placeholder="Drop an issue on the list" style="flex:1"><button class="act alt" data-qiss="1">Add issue</button></div>';
+    if (k === 'pri') { const list = gp.pri.filter(p => p.quarter === gpQtr(0));
+      body = '<p class="small muted">Each owner says "on track" or "off track". Off track goes to the issues list.</p><table><tbody>'+(list.map(p => '<tr><td><b>'+esc(p.title)+'</b></td><td class="small">'+esc(gpWho(p.owner_email))+'</td><td><select data-pst2="'+p.id+'">'+Object.entries(GP_PST).map(([s,nm]) => '<option value="'+s+'"'+(s===p.status?' selected':'')+'>'+nm+'</option>').join('')+'</select></td></tr>').join('') || '<tr><td class="muted">No priorities for this quarter yet. Add them under Priorities.</td></tr>')+'</tbody></table>'; }
+    if (k === 'head') body = '<p class="small muted">Good or bad news about customers and the team, one sentence each. Anything that needs talking about goes to the issues list.</p><textarea id="gpHead" rows="4" style="width:100%" placeholder="Customer and team headlines">'+esc(gp.heads||'')+'</textarea><div class="bar"><input id="gpQI" placeholder="Drop an issue on the list" style="flex:1"><button class="act alt" data-qiss="1">Add issue</button></div>';
+    if (k === 'todo') body = '<p class="small muted">Last week\'s to-dos: done or not done. Aim for 90% done.</p><table><tbody id="gpHTd"></tbody></table>';
+    if (k === 'issues') body = '<p class="small muted">Pick the top 3 (tap the circle). For each: name the real problem, talk it through, decide, and type the decision. "Solved" turns it into a to-do. Then the next one.</p><div id="gpHIss"></div>'
+      + '<div class="bar"><input id="gpQI" placeholder="Add an issue" style="flex:1"><button class="act alt" data-qiss="1">Add issue</button></div>';
+    if (k === 'wrap') { const nt = gp.tds.filter(t => !t.done && t.created_at && t.created_at.slice(0,10) >= today()).length;
+      body = '<p>Recap the new to-dos ('+nt+' today). Decide what gets told to the rest of the team, and by whom. Then everyone rates the meeting 1 to 10.</p>'
+        + '<div class="bar"><label class="small">Average rating <input id="gpRate" type="number" min="1" max="10" step="0.1" style="width:80px"></label><input id="gpMNotes" placeholder="What gets told to the team" style="flex:1;min-width:200px"><button class="act" id="gpEnd">Finish and save the huddle</button></div>'; }
+    el.innerHTML = '<h3 style="margin:0 0 8px;font-size:17px">'+n+'</h3>' + body + nav;
+    if ($('#gpHTd')) gpTodoRows('#gpHTd');
+    if ($('#gpHIss')) $('#gpHIss').innerHTML = gpIssHtml(gp.iss.filter(i => i.status === 'open' && !i.long_term).sort((a, b) => (a.rank||9) - (b.rank||9)), true);
+    if ($('#gpHead')) $('#gpHead').oninput = () => gp.heads = $('#gpHead').value;
+    if ($('#gpEnd')) $('#gpEnd').onclick = gpEndHuddle;
+  }
+  function gpGo(ix){ gpTick(); gp.step = Math.max(0, Math.min(GP_AGENDA.length - 1, ix)); gp.stepT0 = gp.t0 ? Date.now() : null; gpHuddle(); }
+  function gpTick(){ if (gp.stepT0) { const k = GP_AGENDA[gp.step][0]; gp.stepSecs[k] = (gp.stepSecs[k]||0) + (Date.now() - gp.stepT0) / 1000; gp.stepT0 = Date.now(); } }
+  $('#gpAgenda').addEventListener('click', e => { const b = e.target.closest('[data-gstep]'); if (b) gpGo(Number(b.dataset.gstep)); });
+  $('#gpStep').addEventListener('click', async e => {
+    const nv = e.target.closest('[data-gnav]'); if (nv) return gpGo(gp.step + Number(nv.dataset.gnav));
+    const qi = e.target.closest('[data-qiss]'); if (qi) { const t = ($('#gpQI').value||'').trim(); if (!t) return; const r = await db.from('gp_issues').insert({ company_id: co.id, title: t, created_by: me, owner_email: me }).select().single(); if (r.data) gp.iss.push(r.data); $('#gpQI').value = ''; flash('Added to the issues list.', true); if (GP_AGENDA[gp.step][0] === 'issues') gpStepView(); return; }
+    if (e.target.closest('[data-irk],[data-isolve]')) return gpIssueClick(e, gpStepView);
+  });
+  $('#gpStep').addEventListener('change', async e => {
+    const s = e.target.closest('[data-pst2]'); if (s) { const p = gp.pri.find(x => x.id === s.dataset.pst2); await db.from('gp_priorities').update({ status: s.value }).eq('id', p.id); p.status = s.value;
+      if (s.value === 'off') { const r = await db.from('gp_issues').insert({ company_id: co.id, title: 'Off track: ' + p.title, owner_email: p.owner_email, created_by: me }).select().single(); if (r.data) gp.iss.push(r.data); flash('Added to the issues list.', true); } return; }
+    if (e.target.closest('[data-tdone]')) return gpTodoToggle(e, () => gpTodoRows('#gpHTd'));
+  });
+  $('#gpStart').onclick = () => {
+    if (gp.t0) { gpTick(); clearInterval(gp.timer); gp.t0 = null; gp.stepT0 = null; $('#gpStart').textContent = 'Start the huddle'; return; }
+    gp.t0 = Date.now(); gp.stepT0 = Date.now(); gp.stepSecs = {}; gp.step = 0; $('#gpStart').textContent = 'Pause';
+    gp.timer = setInterval(() => { const s = Math.floor((Date.now() - gp.t0) / 1000); $('#gpClock').textContent = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }, 1000); gpHuddle(); };
+  async function gpEndHuddle(){
+    gpTick(); const rate = Number($('#gpRate').value) || null;
+    const ws = gpWeek(0), rows = gp.meas.filter(m => m.auto_key).map(m => ({ measurable_id: m.id, company_id: co.id, week_start: ws, value: gpAuto(m.auto_key, ws) })).filter(r => r.value != null);
+    if (rows.length) { await db.from('gp_values').upsert(rows); rows.forEach(x => gp.vals[x.measurable_id+'|'+ws] = x.value); }
+    const mins = {}; Object.entries(gp.stepSecs).forEach(([k, v]) => mins[k] = Math.round(v / 60));
+    const r = await db.from('gp_meetings').insert({ company_id: co.id, kind: 'weekly', held_on: gpLocal(new Date()), rating: rate, headlines: gp.heads || null, notes: $('#gpMNotes').value.trim() || null, checklist: { minutes: mins }, created_by: me }).select().single();
+    if (r.error) return flash(r.error.message, false); gp.meet.unshift(r.data);
+    clearInterval(gp.timer); gp.t0 = null; gp.stepT0 = null; gp.heads = ''; gp.step = 0; $('#gpStart').textContent = 'Start the huddle'; $('#gpClock').textContent = '0:00';
+    flash('Huddle saved. Scorecard numbers for this week are locked in.', true); gpHuddle(); }
+  // ---- quarterly and annual meetings
+  function gpMeet(){
+    $('#gpMeetRows').innerHTML = gp.meet.map(m => '<tr><td class="small">'+m.held_on+'</td><td>'+({ weekly: 'Weekly Huddle', quarterly: 'Quarterly planning', annual: 'Annual planning' }[m.kind]||m.kind)+'</td><td>'+(m.rating??'')+'</td><td class="small">'+esc(m.notes||m.headlines||'')+'</td></tr>').join('')
+      || '<tr><td colspan="4" class="muted">No meetings saved yet.</td></tr>';
+  }
+  function gpRunPlan(kind){
+    const items = kind === 'annual' ? GP_ANN : GP_QTR, el = $('#gpLongMeet');
+    el.innerHTML = '<div class="card soft" style="margin-top:12px"><div class="bar"><strong>'+(kind==='annual'?'Annual planning (2 days)':'Quarterly planning (1 day)')+'</strong><span class="small muted">Before you start: print or open the Vision page, the scorecard and last quarter\'s priorities.</span></div>'
+      + '<div class="gp-chk">'+items.map((t, ix) => '<label><input type="checkbox" data-ck="'+ix+'"> '+esc(t)+'</label>').join('')+'</div>'
+      + '<div class="bar" style="margin-top:8px"><button class="act alt" data-jump="gpvision">Open Vision</button><button class="act alt" data-jump="gppri">Open Priorities</button><button class="act alt" data-jump="gpissues" data-long="1">Open long-term issues</button></div>'
+      + '<div class="bar"><label class="small">Average rating <input id="gpQRate" type="number" min="1" max="10" step="0.1" style="width:80px"></label><input id="gpQNotes" placeholder="Notes and next steps" style="flex:1;min-width:200px"><button class="act" id="gpQSave">Save the meeting</button></div></div>';
+    el.querySelectorAll('[data-jump]').forEach(b => b.onclick = () => { if (b.dataset.long) $('#gpLong').checked = true; document.querySelector('.tabs button[data-tab="'+b.dataset.jump+'"]').click(); });
+    $('#gpQSave').onclick = async () => { const ck = {}; el.querySelectorAll('[data-ck]').forEach(c => ck[c.dataset.ck] = c.checked);
+      const r = await db.from('gp_meetings').insert({ company_id: co.id, kind, held_on: gpLocal(new Date()), rating: Number($('#gpQRate').value) || null, notes: $('#gpQNotes').value.trim() || null, checklist: ck, created_by: me }).select().single();
+      if (r.error) return flash(r.error.message, false); gp.meet.unshift(r.data); el.innerHTML = ''; flash('Meeting saved.', true); gpMeet(); };
+  }
+  $('#gpQStart').onclick = () => gpRunPlan('quarterly');
+  $('#gpAStart').onclick = () => gpRunPlan('annual');
+
   const BD_CATS = ['Property management','HOA / community management','Multi-family','Commercial / facilities','Hospitality','Healthcare','Education','Government','Retail','Insurance agent','Adjuster / TPA','Plumber','Realtor','Contractor','Roofer','Home inspector','HVAC','Other'];
   const BP_V = { pm: 'Property management', hoa: 'HOA / community management', apartments: 'Multi-family', plumber: 'Plumber', insurance: 'Insurance agent', realtor: 'Realtor', roofer: 'Roofer', gc: 'Contractor', inspector: 'Home inspector', hvac: 'HVAC' };
   const BP_ORDER = ['pm','hoa','apartments','plumber','insurance','realtor','roofer','gc','inspector','hvac'];
@@ -2017,7 +2357,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
       $('#bpTerr').innerHTML = (bpTerrs.length > 1 ? '<option value="">All my territories</option>' : '') + bpTerrs.map(x => '<option value="'+esc(x.slug)+'">'+esc(x.city)+', '+esc(x.state)+'</option>').join('');
       $('#bpVert').innerHTML = '<option value="">All verticals</option>' + BP_ORDER.map(v => '<option value="'+v+'">'+esc(BP_V[v])+'</option>').join('');
     }
-    if (!bpTerrs.length) { $('#bpCard').classList.add('hide'); return; }
+    if (!bpTerrs.length || !featOn('prospects')) { $('#bpCard').classList.add('hide'); return; }
     if (bpRowsAll.length) return renderProspects();
     const r = await fetchAll(() => db.from('bd_prospects').select('id,territory_slug,vertical,name,category,rating,reviews,website,phone,address').in('territory_slug', bpTerrs.map(x => x.slug)).order('reviews', { ascending: false, nullsFirst: false }).order('id'));
     if (r.error) { $('#bpCard').classList.add('hide'); return; }
