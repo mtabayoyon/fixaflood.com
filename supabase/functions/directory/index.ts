@@ -63,6 +63,7 @@ async function mail(to: string, subject: string, html: string, replyTo?: string,
   });
   console.log((r.ok ? "Email sent to " : "EMAIL FAILED (" + r.status + ": " + (await r.text()).slice(0, 200) + ") to ") + to + ": " + subject);
 }
+const STATE_NAMES: Record<string, string> = { AL: "Alabama", AK: "Alaska", AZ: "Arizona", AR: "Arkansas", CA: "California", CO: "Colorado", CT: "Connecticut", DE: "Delaware", DC: "District of Columbia", FL: "Florida", GA: "Georgia", HI: "Hawaii", ID: "Idaho", IL: "Illinois", IN: "Indiana", IA: "Iowa", KS: "Kansas", KY: "Kentucky", LA: "Louisiana", ME: "Maine", MD: "Maryland", MA: "Massachusetts", MI: "Michigan", MN: "Minnesota", MS: "Mississippi", MO: "Missouri", MT: "Montana", NE: "Nebraska", NV: "Nevada", NH: "New Hampshire", NJ: "New Jersey", NM: "New Mexico", NY: "New York", NC: "North Carolina", ND: "North Dakota", OH: "Ohio", OK: "Oklahoma", OR: "Oregon", PA: "Pennsylvania", RI: "Rhode Island", SC: "South Carolina", SD: "South Dakota", TN: "Tennessee", TX: "Texas", UT: "Utah", VT: "Vermont", VA: "Virginia", WA: "Washington", WV: "West Virginia", WI: "Wisconsin", WY: "Wyoming" };
 const box = (inner: string) => `<div style="font-family:Arial,Helvetica,sans-serif;background:#f4f6f9;padding:24px"><div style="max-width:560px;margin:0 auto;background:#fff;border-radius:10px;padding:28px;color:#14213d"><img src="${SITE}/assets/fixaflood-logo.png" alt="FixAFlood" style="height:34px;margin-bottom:14px">${inner}</div></div>`;
 const table = (o: Record<string, unknown>) => "<table style=\"font-size:14px\">" + Object.entries(o).filter(([, v]) => v).map(([k, v]) => `<tr><td style="color:#6b7385;padding:2px 12px 2px 0">${esc(k)}</td><td>${esc(v)}</td></tr>`).join("") + "</table>";
 
@@ -1130,6 +1131,42 @@ Deno.serve(async (req) => {
       if (!sec || req.headers.get("x-cron-secret") !== sec.value) return out({ error: "Not allowed" }, 403);
       const W = b.svc === "water";
       return out(await writeNote(b.kind || "intro", { svc: W ? "water" : "mold", company: clip(b.company, 120) || "Sample Co", city: clip(b.city, 60) || "San Francisco", state: clip(b.state, 4) || "CA", rank: 1, requests: 0, exclusive: !!b.exclusive, price: W ? 199 : 99 }));
+    }
+
+    if (b.action === "call_notice") {
+      // From the answer function: the phone line just rang an unclaimed water listing. Email that company
+      // (once a week at most) a link to its listing and a claim link. Cron secret required.
+      const { data: sec } = await sb.from("app_secrets").select("value").eq("name", "cron_secret").maybeSingle();
+      if (!sec || req.headers.get("x-cron-secret") !== sec.value) return out({ error: "Not allowed" }, 403);
+      const lid = clip(b.listing_id, 200), answered = b.status === "completed";
+      const { data: c } = await sb.from("water_contacts").select("*").eq("listing_id", lid).maybeSingle();
+      if (!c?.email || c.unsubscribed_at || !okEmail(c.email)) return out({ sent: false, why: "no email" });
+      if (c.call_notice_at && Date.now() - new Date(c.call_notice_at).getTime() < 7 * 864e5) return out({ sent: false, why: "sent this week" });
+      const em = String(c.email).toLowerCase();
+      const { data: sameW } = await sb.from("water_contacts").select("unsubscribed_at").ilike("email", em);
+      const { data: sameM } = await sb.from("mold_contacts").select("unsubscribed_at").ilike("email", em);
+      if ((sameW || []).concat(sameM || []).some((r: any) => r.unsubscribed_at)) return out({ sent: false, why: "unsubscribed" });
+      const { data: cl } = await sb.from("form_submissions").select("id").eq("kind", "directory_claim").eq("listing_id", lid).limit(1);
+      if (cl && cl.length) return out({ sent: false, why: "claimed" });
+      const { data: t } = await sb.from("territories").select("city,state,status,price_monthly").eq("slug", c.territory_slug).maybeSingle();
+      if (!t) return out({ sent: false, why: "no territory" });
+      const stName = (STATE_NAMES[t.state] || t.state).toLowerCase().replace(/[^a-z]+/g, "-");
+      const coSlug = lid.split("--").slice(1).join("--"), citySlug = String(c.territory_slug).split("-").slice(1).join("-");
+      const listingUrl = `${SITE}/directory/${stName}/${citySlug}/${coSlug}/`;
+      const claimUrl = `${SITE}/directory/claim/?l=${encodeURIComponent(lid)}`;
+      const unsub = `${SITE}/mold-inspectors/unsubscribe/?k=${c.token}`;
+      const subject = answered ? `You just took a FixAFlood call in ${t.city}` : `You missed a FixAFlood call in ${t.city}`;
+      const html = box(`<h2 style="margin:0 0 10px">${answered ? "You just took a customer call from FixAFlood" : "You missed a customer call from FixAFlood"}</h2>` +
+        `<p>Hi ${esc(c.company)} team,</p>` +
+        `<p>A property owner${b.zip ? " in ZIP " + esc(clip(b.zip, 5)) : ""} called the FixAFlood water damage line, and we ${answered ? "connected them to you" : "rang your line, but it wasn't answered, so the call went to the next company"}. Calls come to you because ${esc(c.company)} is listed on FixAFlood for ${esc(t.city)}, ${esc(t.state)}.</p>` +
+        `<p><b>Your listing hasn't been claimed yet.</b> Claiming is free. Once it's verified you can update your info, get the right number on the listing, and get new ${esc(t.city)} water damage requests offered to you as they come in.</p>` +
+        `<p style="margin:20px 0"><a href="${claimUrl}" style="background:#1f6feb;color:#fff;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:bold">Claim your free listing</a></p>` +
+        `<p><a href="${listingUrl}">See your listing on FixAFlood</a></p>` +
+        `<p>FixAFlood Partners<br><a href="mailto:${PARTNERS}">${PARTNERS}</a></p>` +
+        `<hr style="border:0;border-top:1px solid #e3e9f0;margin:22px 0 12px"><p style="font-size:12px;color:#8a93a6">You're getting this because ${esc(c.company)} is listed on fixaflood.com for ${esc(t.city)}, ${esc(t.state)} and our phone line rang your number. <a href="${unsub}" style="color:#8a93a6">Unsubscribe</a> and we won't email you again.<br>FixAFlood, ${esc(ADDRESS)}</p>`);
+      await mail(c.email, subject, html, PARTNERS, { "List-Unsubscribe": `<${unsub}>` });
+      await sb.from("water_contacts").update({ call_notice_at: new Date().toISOString(), call_notices_sent: (c.call_notices_sent || 0) + 1 }).eq("listing_id", lid);
+      return out({ sent: true, to: c.email });
     }
 
     if (b.action === "recruit") {

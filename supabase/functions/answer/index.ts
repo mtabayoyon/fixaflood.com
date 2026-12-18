@@ -175,8 +175,8 @@ const say = (t: string) => `<Say voice="Polly.Joanna">${xml(t)}</Say>`;
 const vurl = (q: Record<string, string | number>) => xml(FN_URL + "?channel=voice&" + Object.entries(q).map(([k, v]) => k + "=" + encodeURIComponent(String(v))).join("&"));
 
 async function callTargets(sb: any, zip: string) {
-  const out: { company: string; phone: string; tier: string }[] = [];
-  const add = (company: string, phone: string, tier: string) => { const p = e164(phone); if (p && !out.some((x) => x.phone === p)) out.push({ company: company || "Provider", phone: p, tier }); };
+  const out: { company: string; phone: string; tier: string; listing_id?: string }[] = [];
+  const add = (company: string, phone: string, tier: string, listing_id?: string) => { const p = e164(phone); if (p && !out.some((x) => x.phone === p)) out.push({ company: company || "Provider", phone: p, tier, ...(listing_id ? { listing_id } : {}) }); };
   const { data: zm } = await sb.from("zip3_territory").select("territory_slug,km").eq("zip3", zip.slice(0, 3)).maybeSingle();
   const { data: t } = zm ? await sb.from("territories").select("*").eq("slug", zm.territory_slug).maybeSingle() : { data: null };
   if (t && (t.status === "sold" || t.status === "house")) {
@@ -189,10 +189,25 @@ async function callTargets(sb: any, zip: string) {
     for (const c of claims || []) if (c.data?.service !== "mold" && out.length < 3) add(c.company, c.data?.business_phone || c.phone, "claimed");
   }
   if (!out.length && t && (zm?.km ?? 999) <= 100) {
-    const { data: cs } = await sb.from("water_contacts").select("company,phone").eq("territory_slug", t.slug).not("phone", "is", null).is("unsubscribed_at", null).order("rank").limit(6);
-    for (const c of cs || []) if (out.length < 3) add(c.company, c.phone, "unclaimed");
+    const { data: cs } = await sb.from("water_contacts").select("listing_id,company,phone").eq("territory_slug", t.slug).not("phone", "is", null).is("unsubscribed_at", null).order("rank").limit(6);
+    for (const c of cs || []) if (out.length < 3) add(c.company, c.phone, "unclaimed", c.listing_id);
   }
   return { slug: t?.slug || null, place: t ? t.city + ", " + t.state : "", targets: out };
+}
+
+// After the line rings an unclaimed listing, the directory function emails that company a link to its
+// listing and a claim link (at most once a week; texts later, once Twilio approves toll-free texting).
+async function callNotice(sb: any, x: any, status: string, zip: string) {
+  if (!x?.listing_id || x.tier !== "unclaimed") return;
+  try {
+    const { data: sec } = await sb.from("app_secrets").select("value").eq("name", "cron_secret").maybeSingle();
+    if (!sec) return;
+    await Promise.race([
+      fetch(URL_.replace(/\/$/, "") + "/functions/v1/directory", { method: "POST", headers: { "Content-Type": "application/json", "x-cron-secret": sec.value },
+        body: JSON.stringify({ action: "call_notice", listing_id: x.listing_id, status, zip }) }),
+      new Promise((r) => setTimeout(r, 5000)),
+    ]);
+  } catch (e) { console.log("call notice failed: " + (e as Error).message); }
 }
 
 function dialNext(log: any, i: number): string {
@@ -234,6 +249,7 @@ async function voice(sb: any, url: URL, p: URLSearchParams) {
     if (!log) return vr("<Hangup/>");
     const prev = (log.targets || [])[i - 1] || { company: "Fallback line", phone: FALLBACK };
     const attempts = [...(log.attempts || []), { company: prev.company, status: st, seconds: Number(p.get("DialCallDuration") || 0) }];
+    await callNotice(sb, (log.targets || [])[i - 1], st, log.zip || "");
     if (st === "completed") {
       await sb.from("call_log").update({ attempts, status: "connected", connected_to: prev.company, updated_at: new Date().toISOString() }).eq("id", id);
       return vr("<Hangup/>");
