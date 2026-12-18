@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Drying Equipment Calculator: How Many Air Movers and Dehumidifiers? | FixAFlood</title>
+<meta name="description" content="Free calculator: enter your wet rooms and materials to see how many air movers, dehumidifiers and air scrubbers you need and where to place them.">
+<link rel="canonical" href="https://fixaflood.com/diy/calculator/">
+
+<meta property="og:title" content="Mold Testing and Inspection Near You | FixAFlood">
+<meta property="og:description" content="Mold inspection, air quality testing and lab reports. Find a local mold inspector in all 50 states.">
+<meta property="og:url" content="https://fixaflood.com/diy/calculator/">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://fixaflood.com/assets/og-image.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#00264d">
+<link rel="icon" href="/assets/favicon.ico" sizes="any">
+<link rel="icon" href="/assets/favicon-32.png" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/assets/site.css">
+
+
+
+</head>
+<body>
+<div class="topbar"><div class="wrap">24/7 emergency water damage help &middot; Licensed local pros nationwide <span class="tbpro"><a href="/pros/join/">Pro sign up</a><a href="/portal/">Log in</a></span><a href="tel:+18553492356"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6.6 10.8a15.2 15.2 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.6a1 1 0 0 1-.25 1z" fill="currentColor"/></svg> <span class="pd"><span class="nw">1-855-FIX-AFLOOD</span> <span class="nw">(855-349-2356)</span></span></a></div></div>
+<header class="site"><div class="wrap hdr">
+<a class="brand" href="/" aria-label="FixAFlood home"><picture><source srcset="/assets/fixaflood-logo.webp 1x, /assets/fixaflood-logo@2x.webp 2x" type="image/webp"><img src="/assets/fixaflood-logo.png" srcset="/assets/fixaflood-logo.png 1x, /assets/fixaflood-logo@2x.png 2x" alt="FixAFlood" width="640" height="110"></picture></a>
+<button class="menu" aria-label="Menu" onclick="document.body.classList.toggle('nav-open')">&#9776;</button>
+<nav><a href="/near-me/">Find a Pro</a><a href="/mold-inspectors/">Locations</a><a href="/services/">Services</a><a href="/how-it-works/">How It Works</a><a href="/faq/">FAQ</a><a href="/pricing/">For Pros</a><a class="btn btn-call" href="tel:+18553492356"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6.6 10.8a15.2 15.2 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.6a1 1 0 0 1-.25 1z" fill="currentColor"/></svg> Call Now</a></nav>
+</div></header>
+<main><section class="page-head"><div class="wrap"><nav class="crumbs"><a href="/">Home</a> / <a href="/diy/">DIY drying</a> / Equipment calculator</nav>
+<h1>How much drying equipment do I need?</h1>
+<p class="lead">Enter each wet room and what got wet. We'll recommend how many air movers, dehumidifiers and air scrubbers to use, about how long it takes, and where to put them. Based on the industry's IICRC S500 sizing guidelines.</p></div></section>
+<section><div class="wrap cx">
+<div class="cx-g" style="margin-bottom:14px"><label>Where did the water come from?<select id="cxCat"><option value="1">Clean water: supply line, sink, tub, rain through a window</option><option value="2">Gray water: washer, dishwasher, toilet overflow (no waste)</option><option value="3">Sewage, toilet with waste, or outside floodwater</option></select></label>
+<label>How long has it been wet?<select id="cxAge"><option value="0">Less than 24 hours</option><option value="1">1 to 2 days</option><option value="2">More than 2 days</option></select></label>
+<label>Musty smell or visible mold?<select id="cxMold"><option value="0">No</option><option value="1">Yes</option></select></label></div>
+<div id="cxRooms"></div>
+<button type="button" class="btn btn-ghost" id="cxAdd">+ Add another room</button>
+<div class="cx-res" id="cxRes"></div>
+<p class="small muted">This is a starting point, not a guarantee. Every job is different: a moisture meter is the only way to know when materials are dry. Read <a href="/resources/drying-standards/">how dry is dry enough</a>.</p>
+</div></section><section><div class="wrap"><p class="card soft" style="padding:16px 20px"><b>Learn more:</b> <a href="/resources/drying-standards/">How dry is dry enough?</a> &middot; <a href="/resources/indoor-humidity/">Indoor humidity</a> &middot; <a href="/resources/indoor-vs-outdoor-mold/">Indoor vs outdoor mold</a></p></div></section></main><style>
+.cx{max-width:980px}.cx-room{border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin:0 0 12px;background:#fff}
+.cx-room h3{margin:0 0 10px;font-size:1.05rem;display:flex;justify-content:space-between;align-items:center}
+.cx-g{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.cx label{display:block;font-weight:600;font-size:.88rem}.cx input,.cx select{display:block;width:100%;margin-top:4px;padding:9px 10px;border:1px solid var(--line);border-radius:10px;font:inherit;box-sizing:border-box;background:#fff}
+.cx-res{border:2px solid #0b2545;border-radius:16px;padding:16px 18px;margin:16px 0;background:#f6f9fc}
+.cx-big{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:8px 0 12px}
+.cx-big div{background:#fff;border:1px solid var(--line);border-radius:12px;padding:10px 12px;text-align:center}.cx-big b{display:block;font-size:1.8rem;color:#0b2545}
+.cx-warn{border-left:4px solid #b42318;background:#fff1f0;padding:10px 14px;border-radius:8px;margin:8px 0}.cx-note{border-left:4px solid #b7791f;background:#fff8eb;padding:10px 14px;border-radius:8px;margin:8px 0}
+.cx-rm{background:none;border:0;color:#b42318;cursor:pointer;font-weight:600}.cx-place li{margin:4px 0}
+</style><script>
+(function () {
+  var rooms = document.getElementById("cxRooms"), res = document.getElementById("cxRes"), n = 0;
+  var esc = function (s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); };
+  function addRoom(name) {
+    n++; var d = document.createElement("div"); d.className = "cx-room";
+    d.innerHTML = '<h3><input class="nm" value="' + esc(name || "Room " + n) + '" style="max-width:260px;font-weight:700"><button type="button" class="cx-rm">Remove</button></h3>' +
+      '<div class="cx-g"><label>Length (ft)<input type="number" class="L" min="1" value="12"></label><label>Width (ft)<input type="number" class="W" min="1" value="12"></label><label>Ceiling height (ft)<input type="number" class="H" min="6" value="8"></label>' +
+      '<label>How much of the floor is wet?<select class="fw"><option value="1">All of it</option><option value="0.5" selected>About half</option><option value="0.2">A small area</option><option value="0">Floor is dry</option></select></label>' +
+      '<label>Floor type<select class="ft"><option value="carpet">Carpet and pad</option><option value="vinyl">Vinyl, tile or laminate</option><option value="hardwood">Hardwood</option><option value="concrete">Bare concrete</option></select></label>' +
+      '<label>Wet walls?<select class="ww"><option value="0">No</option><option value="1" selected>Yes, wet less than 2 ft up</option><option value="2">Yes, wet more than 2 ft up</option></select></label>' +
+      '<label>Wet ceiling?<select class="cw"><option value="0">No</option><option value="1">Yes</option></select></label></div>';
+    rooms.appendChild(d); calc();
+  }
+  rooms.addEventListener("click", function (e) { if (e.target.classList.contains("cx-rm") && rooms.children.length > 1) { e.target.closest(".cx-room").remove(); calc(); } });
+  document.getElementById("cxAdd").onclick = function () { addRoom(); };
+  document.addEventListener("input", calc); document.addEventListener("change", calc);
+  var FACT = { 1: 100, 2: 40, 3: 30, 4: 50 };   // LGR dehumidifier chart: cubic feet per AHAM pint, by class of water
+  var DEHU_PINTS = 70;                            // a typical rental LGR dehumidifier, AHAM pints per day
+  var CFG = null;
+  window.addEventListener("load", function () { if (window.FAF_FN) window.FAF_FN({ action: "diy_config" }).then(function (c) { if (c && c.packages) { CFG = c; calc(); } }).catch(function () {}); });
+  function usd(n) { return "$" + Number(n || 0).toLocaleString("en-US", { maximumFractionDigits: 0 }); }
+  function best(am, dh, sc, days) {
+    if (!CFG) return null; var S = CFG.settings, out = [];
+    CFG.packages.forEach(function (P) {
+      var t;
+      if (P.code === "D") { t = (am * S.d_air_mover_day + dh * S.d_dehu_day + sc * S.d_air_scrubber_day) * days; t = Math.max(t, S.d_minimum); }
+      else { t = Number(P.price) + Math.max(0, days - S.min_days) * Number(P.extra_day) + (Math.max(0, am - P.air_movers) * S.d_air_mover_day + Math.max(0, dh - P.dehus) * S.d_dehu_day + Math.max(0, sc - P.air_scrubbers) * S.d_air_scrubber_day) * days; }
+      var xa = Math.max(0, am - P.air_movers), xd = Math.max(0, dh - P.dehus), xs = Math.max(0, sc - P.air_scrubbers);
+      out.push({ P: P, total: t + S.delivery, extras: P.code === "D" ? "" : [xa ? "+" + xa + " air mover" + (xa > 1 ? "s" : "") : "", xd ? "+" + xd + " dehumidifier" + (xd > 1 ? "s" : "") : "", xs ? "+" + xs + " air scrubber" + (xs > 1 ? "s" : "") : ""].filter(Boolean).join(", "),
+        am: P.code === "D" ? am : Math.max(am, P.air_movers), dh: P.code === "D" ? dh : Math.max(dh, P.dehus), sc: P.code === "D" ? sc : Math.max(sc, P.air_scrubbers) });
+    });
+    out.sort(function (a, b) { return a.total - b.total; }); return out;
+  }
+  function calc() {
+    var cat = +document.getElementById("cxCat").value, age = +document.getElementById("cxAge").value, mold = +document.getElementById("cxMold").value;
+    var am = 0, vol = 0, cls = 1, hard = false, ceil = false, high = false, place = [];
+    Array.prototype.forEach.call(rooms.children, function (r) {
+      var q = function (c) { return r.querySelector("." + c); };
+      var L = Math.max(1, +q("L").value || 0), W = Math.max(1, +q("W").value || 0), H = Math.max(6, +q("H").value || 8), fw = +q("fw").value, ft = q("ft").value, ww = +q("ww").value, cw = +q("cw").value;
+      var floor = L * W, per = 2 * (L + W), wetFloor = floor * fw, wetWallHigh = ww === 2 ? per * 2 : 0, wetCeil = cw ? floor : 0;
+      var a = 1 + Math.ceil(wetFloor / 60) + Math.ceil((wetWallHigh + wetCeil) / 125);   // S500: 1 per room + 1 per 50-70 sf wet floor + 1 per 100-150 sf wet wall above 2 ft / ceiling
+      if (!fw && !ww && !cw) a = 0;
+      am += a; vol += floor * H;
+      var c = 1;
+      if (fw >= 0.5 || ww === 1 || ft === "carpet") c = 2;
+      if (ww === 2 || cw) c = 3;
+      if (ft === "hardwood" || ft === "concrete") { c = 4; hard = true; }
+      if (cw) ceil = true; if (ww === 2) high = true;
+      cls = Math.max(cls, c);
+      var nm = esc(q("nm").value || "Room");
+      if (a) place.push("<li><b>" + nm + " (" + a + " air mover" + (a > 1 ? "s" : "") + "):</b> " +
+        (ww ? "place them every 10 to 16 feet along the wet walls, 6 to 12 inches from the wall, angled about 45 degrees so the air sweeps along the wall in one direction around the room. " : "aim them low across the wet floor so the air moves across the whole surface. ") +
+        (ft === "carpet" && fw ? "Lift the carpet edge (\"float\" it) only if the pad is clean-water wet; pad soaked by gray water or sewage should be removed. " : "") +
+        (cw ? "Point one air mover up at the wet ceiling area. " : "") + "</li>");
+    });
+    var pints = Math.ceil(vol / FACT[cls]), dehus = am ? Math.max(1, Math.ceil(pints / DEHU_PINTS)) : 0;
+    var scrub = (cat >= 2 || mold || age >= 2) && am ? Math.max(1, Math.ceil(vol / 4000)) : 0;   // roughly 4-6 air changes per hour from a 500 CFM air scrubber
+    var days = cls >= 3 ? "4 to 5" : "3 to 4"; if (hard) days = "5 to 10";
+    var cls_txt = { 1: "Class 1: small, slow evaporation", 2: "Class 2: a whole room, carpet and walls under 2 ft", 3: "Class 3: walls over 2 ft, ceilings or saturated materials", 4: "Class 4: hardwood, concrete, plaster or other dense materials" }[cls];
+    var warn = "";
+    if (cat === 3) warn += '<div class="cx-warn"><b>Sewage or floodwater: don\'t DIY this.</b> It carries bacteria and needs removal of soaked materials and cleaning with protective gear. <a href="/near-me/">Find a pro near you</a>.</div>';
+    if (mold) warn += '<div class="cx-warn"><b>Mold already showing:</b> drying alone won\'t fix it. Get <a href="/services/mold-testing/">mold testing</a> or a remediation company first.</div>';
+    if (hard) warn += '<div class="cx-note"><b>Hardwood or concrete:</b> these hold water deep and dry slowly. They often need specialty drying mats or heat, so a pro moisture check is strongly recommended.</div>';
+    if (ceil || high) warn += '<div class="cx-note"><b>Wet ceilings or walls over 2 ft:</b> water may be trapped inside the walls or insulation. Wet insulation usually has to come out, and a pro can check with a moisture meter and thermal camera.</div>';
+    if (age >= 2) warn += '<div class="cx-note"><b>Wet more than 2 days:</b> mold can start in 24 to 48 hours. Add the moisture check at pickup, and watch for musty smells.</div>';
+    var nd = hard ? 5 : cls >= 3 ? 4 : 3, opts = best(am, dehus, scrub, nd), pick = opts && opts[0];
+    var link = pick ? "/diy/?p=" + pick.P.code + "&am=" + pick.am + "&dh=" + pick.dh + "&sc=" + pick.sc + "&days=" + nd : "/diy/?p=D&am=" + am + "&dh=" + dehus + "&sc=" + scrub + "&days=" + nd;
+    var pkHtml = pick && cat !== 3 && am ? "<div class='cx-note' style='border-left-color:#1b8a9e;background:#f0f8fa'><b>Best value for you: " + esc(pick.P.name) + (pick.extras ? " " + esc(pick.extras) : "") + "</b>, about " + usd(pick.total) + " for " + nd + " days with delivery and pickup." +
+      "<br><span class='small'>Other options: " + opts.slice(1).map(function (o) { return "<a href='/diy/?p=" + o.P.code + "&am=" + o.am + "&dh=" + o.dh + "&sc=" + o.sc + "&days=" + nd + "'>" + esc(o.P.name.split(":")[0]) + (o.extras ? " " + esc(o.extras) : "") + " " + usd(o.total) + "</a>"; }).join(" &middot; ") + "</span></div>" : "";
+    res.innerHTML = "<h2 style='margin:0 0 4px'>Your recommendation</h2><p class='muted' style='margin:0'>" + Math.round(vol).toLocaleString() + " cubic feet &middot; " + esc(cls_txt) + "</p>" +
+      "<div class='cx-big'><div><b>" + am + "</b>air mover" + (am === 1 ? "" : "s") + "</div><div><b>" + dehus + "</b>dehumidifier" + (dehus === 1 ? "" : "s") + "<br><span class='small muted'>about " + pints + " pints/day needed</span></div><div><b>" + scrub + "</b>air scrubber" + (scrub === 1 ? "" : "s") + "</div><div><b>" + days + "</b>days, typically</div></div>" + warn +
+      (cat === 3 ? "" : pkHtml + "<p><a class='btn btn-call' href='" + link + "'>" + (pick ? "Order " + esc(pick.P.name.split(":")[0]) : "Rent this equipment, delivered") + "</a> <a class='btn btn-ghost' href='/near-me/'>Or get a pro</a></p>") +
+      "<h3>Where to put it</h3><ul class='cx-place'>" + place.join("") +
+      "<li><b>Dehumidifier" + (dehus > 1 ? "s" : "") + ":</b> in the middle of the wet area" + (dehus > 1 ? ", spread between rooms" : "") + ", drain hose into a sink, tub or floor drain. Keep the area closed off: shut windows and doors so you're only drying the wet space.</li>" +
+      (scrub ? "<li><b>Air scrubber:</b> in the wet area, blowing toward a doorway or window so it filters the air and keeps dust and spores from spreading.</li>" : "") +
+      "<li><b>Every day:</b> empty the dehumidifier if it has no drain hose, move air movers if the wet spots shift, and keep the room around 70 to 90 &deg;F. Check readings with a moisture meter: you're done when wet materials match the same material in a dry room.</li></ul>";
+  }
+  addRoom("Room 1");
+})();
+</script>
+<footer class="site"><div class="wrap">
+<div class="fgrid">
+<div><a class="brand light" href="/" aria-label="FixAFlood home"><picture><source srcset="/assets/fixaflood-logo-white.webp" type="image/webp"><img src="/assets/fixaflood-logo-white.png" alt="FixAFlood" width="640" height="110" loading="lazy"></picture></a>
+<p>One call connects you with a licensed, independently owned water damage restoration company in your area, 24 hours a day.</p>
+<p><a class="fphone" href="tel:+18553492356"><span class="pd"><span class="nw">1-855-FIX-AFLOOD</span> <span class="nw">(855-349-2356)</span></span></a></p></div>
+<div><h4>Services</h4><a href="/services/water-damage-restoration/">Water Damage Restoration</a><a href="/services/flood-cleanup/">Flood Cleanup</a><a href="/services/burst-pipe-repair/">Burst & Frozen Pipe Water Damage</a><a href="/services/sewage-cleanup/">Sewage Backup Cleanup</a><a href="/services/basement-flooding/">Basement Flooding</a><a href="/services/mold-remediation/">Mold Remediation</a><a href="/cost/">Cost Guides</a></div>
+<div><h4>Top Markets</h4><a href="/mold-inspectors/new-york/new-york-city/">New York City, NY</a><a href="/mold-inspectors/california/los-angeles/">Los Angeles, CA</a><a href="/mold-inspectors/illinois/chicago/">Chicago, IL</a><a href="/mold-inspectors/texas/houston/">Houston, TX</a><a href="/mold-inspectors/arizona/phoenix/">Phoenix, AZ</a><a href="/mold-inspectors/florida/miami/">Miami, FL</a><a href="/mold-inspectors/washington/seattle/">Seattle, WA</a><a href="/mold-inspectors/california/san-francisco/">San Francisco, CA</a></div>
+<div><h4>Company</h4><a href="/how-it-works/">How It Works</a><a href="/about/">About</a><a href="/territories/">Own a Territory</a><a href="/pricing/">Pricing for Pros</a><a href="/directory/">Restoration Provider Directory</a><a href="/mold-inspectors/">Mold Inspector Directory</a><a href="/plumbers/">Plumber Directory</a><a href="/contact/">Contact</a><a href="/privacy/">Privacy</a><a href="/terms/">Terms</a><a href="/sitemap/">Sitemap</a></div>
+</div>
+<p class="copy">&copy; 2011&ndash;2026 FixAFlood &middot; A member of Allied Restoration Network</p>
+</div></footer>
+<a class="sticky-call" href="tel:+18553492356"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6.6 10.8a15.2 15.2 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.6a1 1 0 0 1-.25 1z" fill="currentColor"/></svg> <span>Call 24/7: <span class="pd"><span class="nw">1-855-FIX-AFLOOD</span> <span class="nw">(855-349-2356)</span></span></span></a>
+<script>window.FAF={base:"",email:"partners@fixaflood.com",lead:"https://n8n.YOUR-DOMAIN.com/webhook/fixaflood-lead",territory:"https://n8n.YOUR-DOMAIN.com/webhook/fixaflood-territory"};</script>
+<script src="/assets/config.js"></script>
+<script src="/assets/site.js" defer></script>
+</body>
+</html>
