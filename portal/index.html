@@ -641,15 +641,17 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
           .map((q, i) => '<button type="button" data-qa="'+q[0]+'">'+(q[0] !== 'note' ? '<span class="n">Step '+(i+1)+'</span>' : '<span class="n">Anytime</span>')+q[1]+'</button>').join('')+'</div>' : '<div class="faf-qa"><button type="button" data-qa="intake">Intake &amp; insurance</button><button type="button" data-qa="note">Add note</button></div>')
       + '<div class="card faf-next" id="flowCard"></div>'
       + (l.description||l.answers ? '<div class="card"><strong>What the customer told us</strong><pre class="small" style="margin-top:6px">'+esc(l.description||'')+(l.answers?'\n\n'+esc(l.answers):'')+'</pre></div>' : '')
-      + '<div class="card" id="estCard"></div>'
+      + '<div class="card" id="intakeCard"></div>'
+      + '<div class="card" id="insCard"></div>'
       + '<div class="card" id="jobCard"></div>'
+      + '<div class="card" id="estCard"></div>'
       + '<div class="card" id="docCard"></div>'
       + '<div class="card" id="invCard"></div>'
       + '<div class="card" id="pkgCard"></div>'
       + '<div class="card"><strong>Activity</strong><div class="bar" style="margin-top:8px"><select id="aKind"><option value="note">Note</option><option value="call">Call</option><option value="text">Text</option><option value="email">Email</option></select>'
       + '<input id="aBody" placeholder="What happened?" style="flex:1"><button class="act alt" id="aAdd">Add</button></div>'
       + '<div class="tl">'+(acts||[]).map(a=>'<div><div class="k">'+esc(a.kind)+' &middot; '+esc(a.author_email||'')+' &middot; '+new Date(a.created_at).toLocaleString()+'</div>'+esc(a.body)+'</div>').join('')+'</div></div>'
-      + '<details class="faf-more"><summary>Job details: stage, assigned to, job value, intake, insurance</summary>'
+      + '<details class="faf-more"><summary>Job details: stage, assigned to, job value, follow-up</summary>'
       + '<div class="card" style="margin-top:10px"><div class="grid2">'
       + '<label>Stage<select id="dStage">'+STAGES.map(s=>'<option value="'+s[0]+'"'+(s[0]===l.stage?' selected':'')+'>'+s[1]+'</option>').join('')+'</select></label>'
       + '<label>Assigned to<select id="dAssign">'+memberOpts+'</select></label>'
@@ -658,8 +660,6 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
       + '<label>Next follow-up<input id="dFollow" type="date" value="'+(l.next_follow_up||'')+'"></label>'
       + '<label id="dLostWrap"'+(l.stage==='lost'?'':' class="hide"')+' style="grid-column:1/-1">Why lost<input id="dLost" value="'+esc(l.lost_reason)+'" placeholder="Price, went with insurance vendor, no answer..."></label>'
       + '</div><div class="bar" style="margin-top:10px;margin-bottom:0"><button class="act" id="dSave">Save</button></div></div>'
-      + '<div class="card" id="intakeCard"></div>'
-      + '<div class="card" id="insCard"></div>'
       + '</details>';
     $('#drawer').classList.add('open'); document.documentElement.classList.add('drawer-open');
     $('#dClose').onclick = closeDrawer;
@@ -667,7 +667,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
     const qaGo = id => { const el = $('#'+id); if (!el) return; el.scrollIntoView({ behavior: 'smooth', block: 'start' }); el.classList.remove('faf-hl'); void el.offsetWidth; el.classList.add('faf-hl'); };
     $('#drawer').querySelectorAll('[data-qa]').forEach(b => b.onclick = () => { const q = b.dataset.qa;
       if (['visit','photos','moisture','equip'].includes(q)){ jobTab = q; renderJob(l); return qaGo('jobCard'); }
-      if (q === 'intake'){ const d = $('#drawer').querySelector('.faf-more'); if (d) d.open = true; const f = $('#insForm'); if (f) f.classList.remove('hide'); return setTimeout(() => qaGo('intakeCard'), 50); }
+      if (q === 'intake'){ const f = $('#insForm'); if (f) f.classList.remove('hide'); return qaGo('intakeCard'); }
       if (q === 'est') return qaGo('estCard');
       if (q === 'docs') return qaGo('docCard');
       if (q === 'inv') return qaGo('invCard');
