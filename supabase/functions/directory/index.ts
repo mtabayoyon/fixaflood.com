@@ -420,7 +420,7 @@ async function diyPaid(sb: any, session: any) {
 async function diyPayout(sb: any, orderId: string): Promise<string> {
   const { data: o } = await sb.from("diy_orders").select("*").eq("id", orderId).single();
   if (!o.paid_at) return "not paid";
-  if (o.transfer_id) return "paid";
+  if (o.transfer_id) { if (o.payout_status !== "paid") await sb.from("diy_orders").update({ payout_status: "paid", payout_error: null }).eq("id", o.id); return "already"; }
   if (!o.accepted_company_id) { await sb.from("diy_orders").update({ payout_status: "pending_connect" }).eq("id", o.id); return "pending_connect"; }
   const { data: co } = await sb.from("companies").select("stripe_account_id,stripe_ready").eq("id", o.accepted_company_id).single();
   if (!co?.stripe_account_id || !co.stripe_ready) { await sb.from("diy_orders").update({ payout_status: "pending_connect" }).eq("id", o.id); return "pending_connect"; }
@@ -430,7 +430,7 @@ async function diyPayout(sb: any, orderId: string): Promise<string> {
   try {
     const tr = await stripe("POST", "transfers", { amount: String(Math.round(Number(o.provider_payout) * 100)), currency: "usd", destination: co.stripe_account_id,
       transfer_group: o.code, description: "FixAFlood DIY order " + o.code, ...(o.charge_id ? { source_transaction: o.charge_id } : {}) });
-    await sb.from("diy_orders").update({ transfer_id: tr.id, transferred_at: new Date().toISOString(), payout_status: "paid" }).eq("id", o.id);
+    await sb.from("diy_orders").update({ transfer_id: tr.id, transferred_at: new Date().toISOString(), payout_status: "paid", payout_error: null }).eq("id", o.id);
     return "paid";
   } catch (e) {
     await sb.from("diy_orders").update({ payout_status: "failed", payout_error: (e as Error).message.slice(0, 500) }).eq("id", o.id);
