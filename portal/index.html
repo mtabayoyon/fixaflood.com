@@ -59,10 +59,10 @@ html.drawer-open,html.drawer-open body{overflow:hidden;height:100%}
 .grid2 input,.grid2 select{width:100%;margin-top:3px}
 .contact a{display:inline-block;margin:6px 8px 0 0;padding:7px 12px;border-radius:8px;background:var(--navy);color:#fff;text-decoration:none;font-weight:600}
 .contact a.alt{background:#fff;color:var(--navy);border:1px solid var(--navy)}
-.faf-qa{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:14px 0 4px}
+.faf-qa{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin:14px 0 4px}.faf-qa .n{display:block;font-size:11px;font-weight:600;color:var(--muted);margin-bottom:2px}
 .faf-qa button{border:1px solid var(--line);background:#fff;border-radius:10px;padding:12px 6px;font-weight:700;color:var(--navy);cursor:pointer;font-size:13px;line-height:1.2;box-shadow:0 1px 2px rgba(0,0,0,.04)}
 .faf-qa button:hover,.faf-qa button:focus-visible{border-color:var(--aqua);background:#f3fbfd}
-@media (max-width:420px){.faf-qa{grid-template-columns:repeat(2,1fr)}}
+@media (max-width:640px){.faf-qa{grid-template-columns:repeat(3,1fr)}}@media (max-width:420px){.faf-qa{grid-template-columns:repeat(2,1fr)}}
 .faf-next{border-left:4px solid var(--aqua)}
 .faf-more{margin-top:14px}.faf-more>summary{cursor:pointer;font-weight:700;color:var(--navy);padding:10px 0}
 .faf-hl{animation:fafhl 1.4s ease}@keyframes fafhl{0%{box-shadow:0 0 0 3px var(--aqua)}100%{box-shadow:0 0 0 0 transparent}}
@@ -637,8 +637,8 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
       + '<div class="contact">'+(l.phone?'<a href="tel:'+esc(l.phone)+'">Call '+esc(l.phone)+'</a><a class="alt" href="sms:'+esc(l.phone)+'">Text</a>':'')
       + (l.email?'<a class="alt" href="mailto:'+esc(l.email)+'">Email</a>':'')+(l.address?'<a class="alt" target="_blank" href="https://maps.google.com/?q='+encodeURIComponent((l.address||'')+' '+(l.zip||''))+'">Map</a>':'')
       + (l.photos_url?'<a class="alt" target="_blank" href="'+esc(l.photos_url)+'">Photos</a>':'')+'</div>'
-      + (hasSuite ? '<div class="faf-qa">'+[['visit','First visit'],['photos','Photos'],['moisture','Moisture'],['equip','Equipment'],['est','Estimate'],['docs','Sign documents'],['inv','Invoice'],['pkg','Job package'],['note','Add note']]
-          .map(q => '<button type="button" data-qa="'+q[0]+'">'+q[1]+'</button>').join('')+'</div>' : '<div class="faf-qa"><button type="button" data-qa="note">Add note</button></div>')
+      + (hasSuite ? '<div class="faf-qa">'+[['intake','Intake &amp; insurance'],['visit','First visit'],['photos','Photos'],['moisture','Moisture'],['equip','Equipment'],['est','Estimate'],['docs','Sign documents'],['inv','Invoice'],['pkg','Job package'],['note','Add note']]
+          .map((q, i) => '<button type="button" data-qa="'+q[0]+'">'+(q[0] !== 'note' ? '<span class="n">Step '+(i+1)+'</span>' : '<span class="n">Anytime</span>')+q[1]+'</button>').join('')+'</div>' : '<div class="faf-qa"><button type="button" data-qa="intake">Intake &amp; insurance</button><button type="button" data-qa="note">Add note</button></div>')
       + '<div class="card faf-next" id="flowCard"></div>'
       + (l.description||l.answers ? '<div class="card"><strong>What the customer told us</strong><pre class="small" style="margin-top:6px">'+esc(l.description||'')+(l.answers?'\n\n'+esc(l.answers):'')+'</pre></div>' : '')
       + '<div class="card" id="estCard"></div>'
@@ -667,6 +667,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
     const qaGo = id => { const el = $('#'+id); if (!el) return; el.scrollIntoView({ behavior: 'smooth', block: 'start' }); el.classList.remove('faf-hl'); void el.offsetWidth; el.classList.add('faf-hl'); };
     $('#drawer').querySelectorAll('[data-qa]').forEach(b => b.onclick = () => { const q = b.dataset.qa;
       if (['visit','photos','moisture','equip'].includes(q)){ jobTab = q; renderJob(l); return qaGo('jobCard'); }
+      if (q === 'intake'){ const d = $('#drawer').querySelector('.faf-more'); if (d) d.open = true; const f = $('#insForm'); if (f) f.classList.remove('hide'); return setTimeout(() => qaGo('intakeCard'), 50); }
       if (q === 'est') return qaGo('estCard');
       if (q === 'docs') return qaGo('docCard');
       if (q === 'inv') return qaGo('invCard');
