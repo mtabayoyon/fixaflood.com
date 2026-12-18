@@ -123,7 +123,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
   <div id="msg" class="msg"></div>
   <div id="pendingBanner" class="card hide" style="border-color:#f3d9a4;background:#fff8e6"><strong>Your account is being verified.</strong>
     <p class="small" style="margin:6px 0 0">Set up your company profile now: logo, address, license, insurance and review links. Leads, estimates, documents and the rest of the portal open as soon as FixAFlood verifies your license, IICRC certification and insurance. Questions? Call (855) 349-2356 or email partners@fixaflood.com.</p></div>
-  <div class="secs" id="secs"><button data-sec="sales" class="on">Sales</button><button data-sec="ops">Operations</button><button data-sec="acct">Accounting</button><button data-sec="company">Company</button></div>
+  <div class="secs" id="secs"><button data-sec="sales" class="on">Sales</button><button data-sec="ops">Operations</button><button data-sec="acct">Accounting</button><button data-sec="company">Company</button><button data-sec="payouts">Payouts</button></div>
   <div class="tabs"><button data-tab="board" class="on">Pipeline</button><button data-tab="list">All leads</button><button data-tab="customers">Customers</button><button data-tab="bizdev">Biz Dev</button><button data-tab="jobs">Jobs board</button><button data-tab="invoices">Invoices</button><button data-tab="tpls">Templates</button><button data-tab="forms">Forms</button><button data-tab="prices">Price list</button><button data-tab="profile">Company</button><button data-tab="payouts">Payouts</button><button data-tab="team">Team</button></div>
   <div class="stats" id="stats"></div>
 
@@ -301,7 +301,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
     companies = (await q).data || [];
     if (!companies.length){ $('#noCoView').classList.remove('hide'); return; }
     if (companies.length > 1){ $('#coPick').innerHTML = companies.map(c=>'<option value="'+c.id+'">'+esc(c.name)+'</option>').join(''); $('#coPick').classList.remove('hide'); }
-    const saved = localGet('faf_co'); co = companies.find(c=>c.id===saved) || companies[0]; $('#coPick').value = co.id; if (/payouts=/.test(location.search)) setTimeout(() => { const t = document.querySelector('.tabs button[data-tab="payouts"]'); if (t) t.click(); history.replaceState(null, '', location.pathname); }, 1200);
+    const saved = localGet('faf_co'); co = companies.find(c=>c.id===saved) || companies[0]; $('#coPick').value = co.id; if (/payouts=/.test(location.search)) setTimeout(() => { showSection('payouts'); history.replaceState(null, '', location.pathname); }, 1200);
     $('#app').classList.remove('hide');
     await loadCompany();
   }
@@ -434,7 +434,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
   function renderAll(){ renderStats(); renderBoard(); renderList(); renderTeam(); if (curTab === 'jobs') renderJobs(); }
 
   // ---- Sections: Sales, Operations, Accounting and Company, each with its own tabs and dashboard ----
-  const SECTIONS = { sales: ['board','list','customers','bizdev'], ops: ['jobs','forms','tpls','prices'], acct: ['invoices'], company: ['profile','payouts','team'] };
+  const SECTIONS = { sales: ['board','list','customers','bizdev'], ops: ['jobs','forms','tpls','prices'], acct: ['invoices'], company: ['profile','team'], payouts: ['payouts'] };
   function showSection(sec, keepTab){
     curSec = sec;
     document.querySelectorAll('#secs button').forEach(x => x.classList.toggle('on', x.dataset.sec === sec));
@@ -504,7 +504,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
         ['Completed, not invoiced', toBill, toBill > 0], ['Draft invoices', allInvoices.filter(i => i.status === 'draft').length]].map(card2).join('');
       return;
     }
-    if (curSec === 'company'){ $('#stats').innerHTML = ''; return; }
+    if (curSec === 'company' || curSec === 'payouts'){ $('#stats').innerHTML = ''; return; }
     const thisMonth = leads.filter(l => new Date(l.received_at) >= month);
     const won = leads.filter(l => l.stage !== 'lost' && rank(l) >= wonIdx), lost = leads.filter(l=>l.stage==='lost');
     const decided = won.length + lost.length;
