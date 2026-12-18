@@ -213,6 +213,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
   </section>
 
   <section id="tab-invoices" class="hide">
+    <div class="card" id="qboCard"><div class="bar" style="margin:0"><strong>QuickBooks Online</strong><span class="muted small" id="qboState">Checking...</span><span style="margin-left:auto"></span><span id="qboBtns"></span></div></div>
     <div class="card">
       <div class="bar"><strong>Invoices and receivables</strong><select id="invF"><option value="open">Open (balance due)</option><option value="overdue">Overdue</option><option value="paid">Paid</option><option value="all">All</option></select>
         <input id="invQ" placeholder="Search customer, invoice number" style="min-width:200px"></div>
@@ -369,7 +370,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
     ['board','list','customers','bizdev','jobs','invoices','tpls','forms','prices','profile','payouts','team'].forEach(t => $('#tab-'+t).classList.toggle('hide', b.dataset.tab!==t));
     if (b.dataset.tab === 'customers') loadCustomers();
     if (b.dataset.tab === 'jobs') renderJobs();
-    if (b.dataset.tab === 'invoices') refreshMoney().then(renderInvoicesTab);
+    if (b.dataset.tab === 'invoices') { refreshMoney().then(renderInvoicesTab); loadQbo(); }
     curTab = b.dataset.tab; renderStats();
     if (b.dataset.tab === 'bizdev') loadBizDev();
     if (b.dataset.tab === 'prices') loadPrices();
@@ -379,6 +380,42 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
     if (b.dataset.tab === 'payouts') loadPayouts();
   });
 
+
+  // ---------- QuickBooks Online: each company connects its own QuickBooks; sent invoices and their payments copy over ----------
+  async function qboCall(action, extra){
+    const { data: { session } } = await db.auth.getSession();
+    const C = window.FAF_CONFIG || {};
+    const r = await fetch(String(C.SUPABASE_URL || '').replace(/\/$/, '') + '/functions/v1/quickbooks', { method: 'POST',
+      headers: { 'Content-Type': 'application/json', apikey: C.SUPABASE_KEY || '' },
+      body: JSON.stringify(Object.assign({ action, access_token: session ? session.access_token : '', company_id: co.id }, extra || {})) });
+    return r.json().catch(() => ({ error: 'No response (' + r.status + ').' }));
+  }
+  let qboOn = false;
+  async function loadQbo(){
+    const st = $('#qboState'), bt = $('#qboBtns'); if (!st || !co) return;
+    st.textContent = 'Checking...'; bt.innerHTML = '';
+    const j = await qboCall('status').catch(() => ({ error: 'Could not check.' }));
+    if (j.error){ st.textContent = j.error; qboOn = false; return; }
+    qboOn = !!j.connected;
+    st.innerHTML = j.connected ? 'Connected to <b>' + esc(j.qbo_company_name || 'QuickBooks') + '</b>' + (j.env === 'sandbox' ? ' <span class="tag">test company</span>' : '')
+        + '. Sent invoices and the payments on them copy to QuickBooks.' + (j.last_error ? '<br><span style="color:#b42318">Last problem: ' + esc(j.last_error) + '</span>' : '')
+      : 'Not connected. Connect once and every invoice you send can be copied to QuickBooks, with the customer and payments.';
+    bt.innerHTML = j.connected ? '<button class="act alt" id="qboAll">Copy sent invoices now</button> <button class="link red" id="qboOff">Disconnect</button>'
+      : '<button class="act" id="qboGo">Connect QuickBooks</button>';
+    const go = $('#qboGo'); if (go) go.onclick = async () => { go.disabled = true; st.textContent = 'Opening QuickBooks...';
+      const r = await qboCall('connect'); if (r.url) { location.href = r.url; return; } go.disabled = false; st.textContent = r.error || 'Could not open QuickBooks.'; };
+    const all = $('#qboAll'); if (all) all.onclick = async () => { all.disabled = true; st.textContent = 'Copying invoices to QuickBooks...';
+      const r = await qboCall('sync_all'); all.disabled = false;
+      if (r.error) { st.textContent = r.error; return; }
+      flash(r.synced + ' invoice' + (r.synced === 1 ? '' : 's') + ' copied to QuickBooks' + (r.failed ? ', ' + r.failed + ' had a problem: ' + r.first_error : '.'), !r.failed);
+      await refreshMoney(); loadQbo(); };
+    const off = $('#qboOff'); if (off) off.onclick = async () => { off.disabled = true; const r = await qboCall('disconnect'); flash(r.error || 'QuickBooks disconnected.', !r.error); loadQbo(); };
+  }
+  if (/[?&]qbo=/.test(location.search)) {
+    const q = (location.search.match(/qbo=(\w+)/) || [])[1];
+    setTimeout(() => { flash(q === 'connected' ? 'QuickBooks is connected.' : q === 'cancelled' ? 'QuickBooks connection cancelled.' : 'QuickBooks could not connect. Try again.', q === 'connected');
+      history.replaceState(null, '', location.pathname); }, 1200);
+  }
 
   // ---------- Payouts (Stripe Connect, DIY rentals) ----------
   async function payCall(action){
@@ -408,6 +445,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
     st.innerHTML = '<span style="color:#b42318"><b>Could not open Stripe:</b> ' + esc((j && j.error) || 'no response') + '</span>';
   });
   async function loadCompany(){
+    qboOn = false; qboCall('status').then(j => { qboOn = !!(j && j.connected); }).catch(() => {});
     const [l, m] = await Promise.all([
       db.from('leads').select('*').eq('company_id', co.id).order('received_at', { ascending:false }).limit(2000),
       db.from('company_members').select('*').eq('company_id', co.id).order('added_at')
@@ -1163,7 +1201,8 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
       + ((data||[]).map(i => { const bal = Number(i.total||0) - Number(i.amount_paid||0);
         return '<div style="padding:8px 0;border-bottom:1px solid var(--line)"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><span><b>'+esc(i.invoice_no)+'</b> '+badge(i.status)+'</span>'
           + '<span class="small">Total '+money(i.total)+' &middot; paid '+money(i.amount_paid)+' &middot; <b>balance '+money(Math.max(0,bal))+'</b>'+(i.due_on?' &middot; due '+new Date(i.due_on+'T12:00:00').toLocaleDateString():'')+'</span></div>'
-          + (i.status !== 'void' ? '<div class="bar" style="margin:4px 0 0"><button class="link" data-iv="'+i.id+'">View</button><button class="link" data-is="'+i.id+'">'+(i.sent_at?'Resend':'Send')+'</button><button class="link" data-ip="'+i.id+'">Record payment</button><button class="link" data-ie="'+i.id+'">Edit due date and notes</button><button class="link red" data-ix="'+i.id+'">Void</button></div>' : '')
+          + (i.status !== 'void' ? '<div class="bar" style="margin:4px 0 0"><button class="link" data-iv="'+i.id+'">View</button><button class="link" data-is="'+i.id+'">'+(i.sent_at?'Resend':'Send')+'</button><button class="link" data-ip="'+i.id+'">Record payment</button><button class="link" data-ie="'+i.id+'">Edit due date and notes</button>'+(qboOn && i.status !== 'draft' ? '<button class="link" data-iq="'+i.id+'">'+(i.qbo_id ? 'Update in QuickBooks' : 'Send to QuickBooks')+'</button>' : '')+'<button class="link red" data-ix="'+i.id+'">Void</button></div>'
+            + (qboOn && (i.qbo_id || i.qbo_error) ? '<div class="small" style="margin-top:2px;color:'+(i.qbo_error && !i.qbo_synced_at ? '#b42318' : '#137333')+'">'+(i.qbo_synced_at ? '&#10003; In QuickBooks, updated '+new Date(i.qbo_synced_at).toLocaleDateString() : '')+(i.qbo_error && !i.qbo_synced_at ? 'QuickBooks: '+esc(i.qbo_error) : '')+'</div>' : '') : '')
           + '</div>'; }).join('') || '<p class="muted small" style="margin:0">No invoices yet. Invoices copy the line items and totals from the latest executed estimate (signed, or approved through a signed work authorization, repair contract or change order).</p>')
       + '<div id="invView" class="hide" style="margin-top:10px;border:1px solid var(--line);border-radius:10px;padding:12px;background:#fff"></div>';
     $('#invNew').onclick = async () => {
@@ -1175,6 +1214,9 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
       if (e || (x && x.error)) return flash((x && x.error) || e.message, false);
       const v = $('#invView'); v.innerHTML = '<div class="bar"><span style="margin-left:auto"></span><button class="link" id="invClose">Close</button></div>' + window.FAFDocs.renderInvoice(x); v.classList.remove('hide');
       $('#invClose').onclick = () => v.classList.add('hide'); v.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+    el.querySelectorAll('[data-iq]').forEach(b => b.onclick = async () => { b.disabled = true; b.textContent = 'Sending to QuickBooks...';
+      const r = await qboCall('sync_invoice', { invoice_id: b.dataset.iq });
+      flash(r.error ? 'QuickBooks: ' + r.error : 'Invoice ' + (r.doc_number || '') + ' is in QuickBooks, with its payments.', !r.error); renderInvoices(l); });
     el.querySelectorAll('[data-is]').forEach(b => b.onclick = async () => { const i = find(b.dataset.is);
       const to = prompt('Email the invoice to (separate several with commas):', i.sent_to || [l.email, l.adjuster_email].filter(Boolean).join(', ')); if (!to) return;
       const call = () => db.functions.invoke('send-estimate', { body: { action: 'send_invoice', invoice_id: i.id, to } });
