@@ -385,6 +385,7 @@ async function diyDispatch(sb: any, orderId: string, paid: boolean): Promise<num
     `<p style="font-size:13px;color:#6b7385">The customer's name, phone and address go to whoever accepts first, and the order shows up as a new lead with the estimate ready in their FixAFlood Pro Portal.</p>`);
   let offered = 0;
   for (const c of cands) {
+    if (!c.company_id) c.company_id = await resolveCompanyId(sb, c.email, c.company);
     const { data: o } = await sb.from("lead_offers").insert({ lead_id: l.id, territory_slug: t?.slug || null, company: c.company, name: c.name || null, email: c.email, claim_code: c.claim_code || null, company_id: c.company_id, kind: "diy" }).select("token").single();
     if (!o) continue;
     await mail(c.email, "DIY rental order " + usd(order.provider_payout) + " payout | " + (t ? t.city : zip), offerHtml(o.token)).catch(() => {});
@@ -423,13 +424,16 @@ async function diyPayout(sb: any, orderId: string): Promise<string> {
   if (!o.accepted_company_id) { await sb.from("diy_orders").update({ payout_status: "pending_connect" }).eq("id", o.id); return "pending_connect"; }
   const { data: co } = await sb.from("companies").select("stripe_account_id,stripe_ready").eq("id", o.accepted_company_id).single();
   if (!co?.stripe_account_id || !co.stripe_ready) { await sb.from("diy_orders").update({ payout_status: "pending_connect" }).eq("id", o.id); return "pending_connect"; }
+  let chargeId = o.charge_id;
+  if (!chargeId && o.payment_intent) { try { const pi = await stripe("GET", "payment_intents/" + o.payment_intent); chargeId = pi.latest_charge || null; if (chargeId) await sb.from("diy_orders").update({ charge_id: chargeId }).eq("id", o.id); } catch (_) { /* fall through */ } }
+  o.charge_id = chargeId;
   try {
     const tr = await stripe("POST", "transfers", { amount: String(Math.round(Number(o.provider_payout) * 100)), currency: "usd", destination: co.stripe_account_id,
       transfer_group: o.code, description: "FixAFlood DIY order " + o.code, ...(o.charge_id ? { source_transaction: o.charge_id } : {}) });
     await sb.from("diy_orders").update({ transfer_id: tr.id, transferred_at: new Date().toISOString(), payout_status: "paid" }).eq("id", o.id);
     return "paid";
   } catch (e) {
-    await sb.from("diy_orders").update({ payout_status: "failed" }).eq("id", o.id);
+    await sb.from("diy_orders").update({ payout_status: "failed", payout_error: (e as Error).message.slice(0, 500) }).eq("id", o.id);
     await mail(PARTNERS, "DIY payout FAILED: " + o.code, box(table({ Order: o.code, Payout: usd(o.provider_payout), Error: (e as Error).message }))).catch(() => {});
     return "failed";
   }
@@ -445,6 +449,13 @@ async function portalCompany(sb: any, token: string, companyId: string) {
   const { data: staff } = await sb.from("admins").select("role").ilike("email", email).maybeSingle();
   const owner = m?.role === "owner" || m?.role === "admin" || co.owner_id === u.user.id || ["owner", "admin"].includes(staff?.role);
   return { co, email, owner };
+}
+
+// Match an offer to a Pro Portal company when the offer didn't carry one (verified claims, other emails)
+async function resolveCompanyId(sb: any, email: string, company: string): Promise<string | null> {
+  if (email) { const { data: m } = await sb.from("company_members").select("company_id").ilike("email", email).limit(1).maybeSingle(); if (m?.company_id) return m.company_id; }
+  if (company) { const { data: c } = await sb.from("companies").select("id").ilike("name", company).limit(2); if (c && c.length === 1) return c[0].id; }
+  return null;
 }
 const leadTable = (l: any, place: string) => table({ Name: ((l.first_name || "") + " " + (l.last_name || "")).trim(), Phone: l.phone, Email: l.email, ZIP: l.zip, Address: l.address, "What they see": l.description, City: place, Request: l.lead_code });
 const digits = (p: string) => { const d = String(p || "").replace(/\D/g, ""); return d.length === 11 && d[0] === "1" ? d.slice(1) : d; };
@@ -1127,10 +1138,10 @@ Deno.serve(async (req) => {
         if (ready !== pc.co.stripe_ready) await sb.from("companies").update({ stripe_ready: ready }).eq("id", pc.co.id);
         let sent = 0;
         if (ready) {
-          const { data: waiting } = await sb.from("diy_orders").select("id").eq("accepted_company_id", pc.co.id).eq("payout_status", "pending_connect").not("paid_at", "is", null);
+          const { data: waiting } = await sb.from("diy_orders").select("id").eq("accepted_company_id", pc.co.id).in("payout_status", ["pending_connect", "failed"]).not("paid_at", "is", null);
           for (const w of waiting || []) if ((await diyPayout(sb, w.id)) === "paid") sent++;
         }
-        const { data: orders } = await sb.from("diy_orders").select("code,customer_total,provider_payout,payout_status,accepted_at").eq("accepted_company_id", pc.co.id).order("accepted_at", { ascending: false }).limit(20);
+        const { data: orders } = await sb.from("diy_orders").select("code,customer_total,provider_payout,payout_status,payout_error,accepted_at").eq("accepted_company_id", pc.co.id).order("accepted_at", { ascending: false }).limit(20);
         return out({ ok: true, connected: true, ready, why, sent, orders: orders || [] });
       }
       if (!pc.owner) return out({ error: "Only a company owner or admin can set up payouts. Ask your company owner to do this." }, 403);
@@ -1169,6 +1180,7 @@ Deno.serve(async (req) => {
       const { data: winners } = await sb.from("lead_offers").select("id,accepted_at").eq("lead_id", o.lead_id).eq("outcome", "won").order("accepted_at");
       if (!upd || !upd.length || (winners && winners[0] && winners[0].id !== o.id)) { await sb.from("lead_offers").update({ outcome: "late" }).eq("id", o.id); return out({ ok: true, won: false }); }
       const now = new Date().toISOString();
+      if (!o.company_id) { o.company_id = await resolveCompanyId(sb, o.email, o.company); if (o.company_id) await sb.from("lead_offers").update({ company_id: o.company_id }).eq("id", o.id); }
       const { data: l } = await sb.from("leads").update({ company_id: o.company_id || null, routed_to: o.company + " (accepted DIY order)", assigned_to: o.email, routed_at: now }).eq("id", o.lead_id).select("*").single();
       // estimate in the winner's Pro Portal, built from the order (the provider can edit it)
       let estId: string | null = null;
