@@ -2030,7 +2030,8 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
     const seen = new Set(), uniq = base.filter(x => { const k = x.name.toLowerCase() + '|' + (x.phone||''); if (!terr && seen.has(k)) return false; seen.add(k); return true; });
     const counts = {}; uniq.forEach(x => counts[x.vertical] = (counts[x.vertical]||0) + 1);
     $('#bpChips').innerHTML = BP_ORDER.filter(v => counts[v]).map(v => '<button class="chip'+(v===vert?' on':'')+'" data-v="'+v+'">'+esc(BP_V[v])+' <b>'+counts[v]+'</b></button>').join(' ');
-    const list = uniq.filter(x => (!vert || x.vertical === vert) && (!q || (x.name + ' ' + (x.address||'')).toLowerCase().includes(q)));
+    const list = uniq.filter(x => (!vert || x.vertical === vert) && (!q || (x.name + ' ' + (x.address||'')).toLowerCase().includes(q)))
+      .sort((a, b) => (BP_ORDER.indexOf(a.vertical) - BP_ORDER.indexOf(b.vertical)) || ((b.reviews||0) - (a.reviews||0)));
     const [f, t] = pager('bp', list.length, renderProspects);
     $('#bpRows').innerHTML = list.slice(f, t).map(x => '<tr><td><b>'+esc(x.name)+'</b><div class="small muted">'+esc(x.address||'')+'</div></td><td class="small">'+esc(BP_V[x.vertical]||x.vertical)+'</td>'
       + '<td class="small">'+(x.rating ? x.rating + '&#9733; ' : '')+(x.reviews ? '<span class="muted">('+x.reviews+')</span>' : '')+'</td>'
