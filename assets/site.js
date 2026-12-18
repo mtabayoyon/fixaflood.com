@@ -149,7 +149,8 @@
       (open ? '<p class="tprice"><b>$' + Math.round(d.price / 12).toLocaleString("en-US") + '</b> / month &middot; billed yearly ($' + Number(d.price).toLocaleString("en-US") + ') &middot; every lead included</p>' +
         '<a class="btn btn-call" data-buy="' + esc(d.tid) + '" href="' + esc(buyUrl(d.tid)) + '">Buy this territory</a>' +
         '<button type="button" class="linkbtn" data-claim="' + esc(d.tid) + '">Apply instead</button>'
-        : '<p style="margin:0">Join the waitlist through the application form.</p>');
+        : '<p style="margin:0">Join the waitlist through the application form.</p>') +
+      (d.href ? '<p style="margin:8px 0 0"><a href="' + esc(d.href) + '">See the ' + esc(d.city) + ' page &rarr;</a></p>' : '');
     tip.hidden = false;
     tip.style.transform = "translateX(-50%)";
     var tw = tip.offsetWidth, th = tip.offsetHeight, H = map.clientHeight, W = map.clientWidth;

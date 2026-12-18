@@ -37,7 +37,13 @@ function me(t){ const d=document.createElement("div"); d.className="msg me"; d.t
 function opts(list, cb){ const w=document.createElement("div"); w.className="opts"; list.forEach(o=>{ const b=document.createElement("button"); b.type="button"; b.textContent=o; b.onclick=()=>{ w.remove(); me(o); cb(o); }; w.appendChild(b); }); chat.appendChild(w); }
 let onText = null;
 function ask(q, ph, cb){ bot(esc(q)); composer.hidden=false; box.placeholder=ph||"Type your answer…"; box.value=""; box.focus(); onText=cb; }
-composer.addEventListener("submit", e=>{ e.preventDefault(); const v=box.value.trim(); if(!v||!onText) return; const cb=onText; onText=null; composer.hidden=true; me(v); cb(v); });
+composer.addEventListener("submit", e=>{ e.preventDefault(); const v=box.value.trim(); if(!v) return;
+  if(!onText){ // typed before picking Water / Fire / Mold, or while choosing an option: start (or restart) a flow from the text
+    const t=/mold|mildew|musty|fungus/i.test(v)?"mold":/fire|smoke|soot|burn/i.test(v)?"fire":"water";
+    box.value=""; S.pre=v;
+    document.querySelectorAll("#types button").forEach(x=>x.setAttribute("aria-pressed", String(x.dataset.t===t)));
+    start(t); return; }
+  const cb=onText; onText=null; composer.hidden=true; me(v); cb(v); });
 box.addEventListener("keydown", e=>{ if(e.key==="Enter" && !e.shiftKey){ e.preventDefault(); composer.requestSubmit(); } });
 
 document.querySelectorAll("#types button").forEach(b=>b.onclick=()=>{
@@ -46,13 +52,17 @@ document.querySelectorAll("#types button").forEach(b=>b.onclick=()=>{
 });
 
 function start(t){
+  const pre=S.pre||""; S.pre="";
   chat.innerHTML=""; composer.hidden=true;
-  Object.assign(S,{type:t,steps:[...FLOWS[t].qs,...COMMON],i:0,answers:{},description:"",zip:"",photos:[],frames:[],video:null});
-  bot("Let's look at your " + FLOWS[t].label + ". A few quick questions first.");
+  Object.assign(S,{type:t,steps:[...FLOWS[t].qs,...COMMON],i:0,answers:{},description:"",zip:"",photos:[],frames:[],video:null,pretext:pre});
+  if(pre) me(pre);
+  bot("Let's look at your " + FLOWS[t].label + ". A few quick questions first" + (pre ? ", then we'll use what you wrote." : "."));
   next();
 }
 function next(){
   if (S.i < S.steps.length){ const s=S.steps[S.i++]; bot(esc(s.q)); opts(s.o, v=>{ S.answers[s.k]=v; next(); }); return; }
+  if (S.pretext){ ask("Anything to add to what you wrote? Where it is, what it looks or smells like. Or type \"no\".","Add details, or type no", v=>{
+    S.description=S.pretext+(/^(no|nope|n|none)\.?$/i.test(v)?"":"\n"+v); zipStep(); }); return; }
   ask("In your own words, describe what you see: where it is, what it looks or smells like, anything else that seems important.","Example: brown stain on the kitchen ceiling under the upstairs bathroom, drywall sagging…", v=>{
     S.description=v;
     zipStep();
