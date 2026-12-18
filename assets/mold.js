@@ -104,7 +104,7 @@
       try { (window.dataLayer = window.dataLayer || []).push({ event: "generate_lead", service: "mold" }); } catch (x) {}
     }).catch(function (err) {
       btn.disabled = false; btn.textContent = "Try again"; msg.className = "form-msg err";
-      msg.textContent = (err && err.message) || "Something went wrong. Please call (855) 349-2356.";
+      msg.textContent = (err && err.message) || "Something went wrong. Please call (855) 696-2331.";
     });
   });
   var a = document.getElementById("maccept");

@@ -14,7 +14,7 @@
 // Secrets (Supabase > Edge Functions > Secrets, shared with "directory"):
 //   ANTHROPIC_API_KEY (required), ANTHROPIC_ANSWER_MODEL (optional, default claude-haiku-5-5),
 //   TWILIO_AUTH_TOKEN (required for texts: checks every text really came from Twilio),
-//   ANSWER_PHONE (optional, the number shown to customers, default 1-855-349-2356).
+//   ANSWER_PHONE (optional, the number shown to customers, default 1-855-696-2331).
 //   CALL_FALLBACK_PHONE (optional, rings when no provider answers or the ZIP has none).
 // Deploy with "Verify JWT" turned OFF (the website and Twilio call it without a login).
 import { createClient } from "npm:@supabase/supabase-js@2";
@@ -24,7 +24,7 @@ const SERVICE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
 const ANTHROPIC = Deno.env.get("ANTHROPIC_API_KEY") || "";
 const MODEL = Deno.env.get("ANTHROPIC_ANSWER_MODEL") || "claude-haiku-5-5";
 const TW_TOKEN = Deno.env.get("TWILIO_AUTH_TOKEN") || "";
-const PHONE = Deno.env.get("ANSWER_PHONE") || "1-855-349-2356";
+const PHONE = Deno.env.get("ANSWER_PHONE") || "1-855-696-2331";
 const FN_URL = URL_.replace(/\/$/, "") + "/functions/v1/answer";
 const SMS_URL = FN_URL + "?channel=sms";
 const FALLBACK = Deno.env.get("CALL_FALLBACK_PHONE") || "";

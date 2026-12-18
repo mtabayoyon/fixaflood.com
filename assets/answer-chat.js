@@ -4,7 +4,7 @@
 // that area's exclusive provider first, then claimed listings, then unclaimed listings.
 (function () {
   var API = "https://ndmpnrolasnmififwhah.supabase.co/functions/v1/answer";
-  var PHONE = "1-855-349-2356", TEL = "+18553492356";
+  var PHONE = "1-855-696-2331", TEL = "+18556962331";
   var LOCAL = "(855) 696-2331", LOCAL_TEL = "+18556962331";
   if (window.__fafChat) return; window.__fafChat = 1;
 

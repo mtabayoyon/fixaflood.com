@@ -1163,10 +1163,10 @@ Deno.serve(async (req) => {
         first_name: first, last_name: last || null, phone, email, zip, address,
         description: q.pkg.name + ": " + equip + ", " + q.days + " days" + (start ? ". Delivery: " + start : "") + (notes ? ". " + notes : "") + ". Order total " + usd(q.total) + ".",
         page: clip(b.page_url, 500) }).select("*").single();
-      if (error || !lead) return out({ error: "Couldn't save your order. Please call 1-855-349-2356." }, 500);
+      if (error || !lead) return out({ error: "Couldn't save your order. Please call 1-855-696-2331." }, 500);
       const { data: order } = await sb.from("diy_orders").insert({ code, lead_id: lead.id, package: q.pkg.code, days: q.days, air_movers: q.am, dehus: q.de, air_scrubbers: q.sc, setup: !!b.setup, moisture_check: !!b.moisture_check,
         lines: q.lines, customer_total: q.total, provider_payout: q.payout, platform_fee: q.fee, zip, territory_slug: t?.slug || null, status: "awaiting_payment" }).select("*").single();
-      if (!order) return out({ error: "Couldn't save your order. Please call 1-855-349-2356." }, 500);
+      if (!order) return out({ error: "Couldn't save your order. Please call 1-855-696-2331." }, 500);
       // pay by card first; offers go out once Stripe confirms the payment (webhook). No Stripe key: send offers now.
       if (STRIPE) {
         try {
