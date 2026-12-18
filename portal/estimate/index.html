@@ -226,7 +226,7 @@ tr.sec td{background:#f3f7fb;font-weight:700;color:var(--navy)}
       db.from('job_equipment').select('*').eq('lead_id', lead.id),
       db.from('moisture_readings').select('room').eq('lead_id', lead.id),
       db.from('job_photos').select('room').eq('lead_id', lead.id)]);
-    const today = new Date(new Date().toISOString().slice(0,10));
+    const ld = new Date(), today = new Date(Date.UTC(ld.getFullYear(), ld.getMonth(), ld.getDate())); // today's local date, at UTC midnight like the stored dates
     const days = r => Math.max(1, Math.round(((r.removed_on ? new Date(r.removed_on) : today) - new Date(r.placed_on)) / 86400000) + (r.removed_on ? 0 : 1));
     const E = eq.data || [], m = {};
     const sum = re => E.filter(r => re.test(r.equipment)).reduce((a,r)=>a + r.quantity*days(r), 0);

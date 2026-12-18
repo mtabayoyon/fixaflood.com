@@ -41,7 +41,7 @@ button.link.on{font-weight:800;text-decoration:underline}
 .col h3{font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--navy);margin:4px 4px 8px;display:flex;justify-content:space-between}
 .col.drop{outline:2px dashed var(--aqua)}
 .wfbar{height:5px;background:#e6ebf1;border-radius:99px;overflow:hidden;margin:7px 0 4px}.wfbar i{display:block;height:100%;background:linear-gradient(90deg,#1fb5d6,#00264d)}
-.steps{display:grid;grid-template-columns:1fr 1fr;gap:3px 12px;font-size:13px}.steps div{color:#5b6b82}.steps div.ok{color:#15803d;font-weight:600}.steps span{display:inline-block;width:16px}
+.steps{display:grid;grid-template-columns:1fr 1fr;gap:3px 12px;font-size:13px}.steps div{color:#5b6b82}.steps div.ok{color:#15803d;font-weight:600}.steps span{display:inline-block;width:16px}.steps span.hint{display:inline;width:auto}
 @media (max-width:520px){.steps{grid-template-columns:1fr}}
 .lc{background:#fff;border:1px solid var(--line);border-radius:8px;padding:9px 10px;margin-bottom:8px;cursor:pointer}
 .lc:hover{border-color:var(--aqua)}.lc b{display:block;color:var(--navy)}.lc .m{color:var(--muted);font-size:12px}
@@ -577,7 +577,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
       + (l.stage === 'lost' ? '<p class="small muted">This job is marked Lost.</p>' : nextStep ? '<p class="small" style="margin:8px 0"><b>Next:</b> '+esc(nextStep[0])+'</p>' : '<p class="small ok" style="margin:8px 0"><b>Every step is done.</b></p>')
       + '<div class="steps">' + steps.map(s => '<div class="'+(s[1]?'ok':'')+'"><span>'+(s[1]?'&#10003;':'&#9675;')+'</span> '+esc(s[0])+'</div>').join('') + '</div>';
     // The step buttons up top double as the job's checklist: done in green, the next one outlined.
-    const iv = l.intake || {}, ikDone = INTAKE.filter(f => iv[f[0]]).length, fv = l.first_visit || {}, fvDone = (fv.done || []).length;
+    const iv = l.intake || {}, ikDone = INTAKE.filter(f => iv[f[0]]).length, fv = l.first_visit || {}, fvDone = Object.values(fv.done || {}).filter(Boolean).length;
     const nPh = ph.count || 0, nEst = (es.data||[]).length, sentDocs = (docs.data||[]).filter(d => d.status === 'signed').length;
     const ws = {
       intake: [ikDone >= INTAKE.length / 2 && !!l.insurance_company, (ikDone ? ikDone+'/'+INTAKE.length+' answered' : 'Not started') + (l.insurance_company ? '' : ', no insurance')],
@@ -829,8 +829,8 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
     const n = VISIT.filter(isDone).length;
     const prog = await programFor(l), xx = { ph, mp, eq }, tpaHtml = prog ? tpaPanel(l, v, prog, xx) : '';
     $('#jobBody').className = '';
-    $('#jobBody').innerHTML = tpaHtml + '<div class="bar" style="margin:0 0 6px"><b>First visit checklist</b><span class="small muted" style="margin-left:auto">'+n+' of '+VISIT.length+' done'+(v.by ? ' &middot; last update '+esc(v.by)+' '+new Date(v.at).toLocaleString() : '')+'</span></div>'
-      + '<div class="wfbar" style="height:8px"><i style="width:'+Math.round(n/VISIT.length*100)+'%"></i></div>'
+    $('#jobBody').innerHTML = tpaHtml + '<div class="bar" style="margin:0 0 6px"><b>First visit checklist</b><span class="small muted" style="margin-left:auto" id="fvCount">'+n+' of '+VISIT.length+' done'+(v.by ? ' &middot; last update '+esc(v.by)+' '+new Date(v.at).toLocaleString() : '')+'</span></div>'
+      + '<div class="wfbar" style="height:8px"><i id="fvBar" style="width:'+Math.round(n/VISIT.length*100)+'%"></i></div>'
       + '<div class="fv">' + VISIT.map(it => { const a = it[2] && auto[it[2]];
           return '<label class="fvi'+(isDone(it)?' on':'')+'"><input type="checkbox" data-v="'+it[0]+'"'+(isDone(it)?' checked':'')+(a?' disabled':'')+'><span>'+esc(it[1])
             + (a ? ' <em class="small muted">(from the job file)</em>' : it[2] && autoTab[it[2]] ? ' <button type="button" class="link small" data-vgo="'+autoTab[it[2]]+'">open</button>' : '') + '</span></label>'
@@ -851,6 +851,9 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
       if (error) return flash(/first_visit/.test(error.message) ? 'Run Script 066 in Supabase first.' : 'Not saved: ' + error.message, false);
       l.first_visit = v; const ll = leads.find(x => x.id === l.id); if (ll) ll.first_visit = v;
       if (!quiet) { flash('First visit checklist saved.', true); jobVisit(l); }
+      else { const n2 = VISIT.filter(isDone).length, c = $('#fvCount'), bar = $('#fvBar');
+        if (c) c.textContent = n2 + ' of ' + VISIT.length + ' done'; if (bar) bar.style.width = Math.round(n2 / VISIT.length * 100) + '%';
+        renderFlow(l).catch(() => {}); }
     };
     $('#jobBody').querySelectorAll('[data-v],[data-haz]').forEach(b => b.onchange = () => { b.closest('label').classList.toggle('on', b.checked); save(true); });
     ['#vCat','#vClass','#vNext'].forEach(id => $(id).onchange = () => save(true));
@@ -1125,10 +1128,13 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
   // ---- Equipment ----
   async function jobEquip(l){
     const [{ data: rows }, rooms] = await Promise.all([db.from('job_equipment').select('*').eq('lead_id', l.id).order('placed_on'), roomList(l.id)]);
-    const days = r => Math.max(1, Math.round(((r.removed_on ? new Date(r.removed_on) : new Date()) - new Date(r.placed_on)) / 86400000) + (r.removed_on ? 0 : 1));
+    // Dates are calendar days in local time (a "2026-12-18" date is not UTC midnight).
+    const dloc = x => { const [y, m, d] = String(x).slice(0, 10).split('-').map(Number); return new Date(y, m - 1, d); };
+    const days = r => { const t = new Date(); t.setHours(0, 0, 0, 0);
+      return Math.max(1, Math.round(((r.removed_on ? dloc(r.removed_on) : t) - dloc(r.placed_on)) / 86400000) + (r.removed_on ? 0 : 1)); };
     const onSite = (rows||[]).filter(r=>!r.removed_on).reduce((a,r)=>a+r.quantity,0);
     $('#jobBody').className = '';
-    $('#jobBody').innerHTML = '<div class="small" style="margin-bottom:6px"><b>'+onSite+'</b> pieces on site now</div>'
+    $('#jobBody').innerHTML = '<div class="small" style="margin-bottom:6px"><b>'+onSite+'</b> '+(onSite === 1 ? 'piece' : 'pieces')+' on site now</div>'
       + '<div class="form3"><select id="eType">'+EQUIP.map(x=>'<option>'+x+'</option>').join('')+'</select><input id="eQty" type="number" min="1" value="1" placeholder="Qty">'+roomInput('eRoom', rooms)
       + '<input id="ePlaced" type="date" value="'+today()+'"><span></span><button class="act" id="eAdd">Add equipment</button></div>'
       + '<table class="mini" style="margin-top:8px"><thead><tr><th>Equipment</th><th>Qty</th><th>Room</th><th>Placed</th><th>Removed</th><th>Days</th><th></th></tr></thead><tbody>'
@@ -1360,7 +1366,8 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
       const phRooms = new Set((ph||[]).map(r => (r.room||'').trim().toLowerCase())), mRooms = [...new Set((pts.data||[]).map(x => (x.room||'').trim()).filter(Boolean))];
       const noPhotoRooms = mRooms.filter(r => !phRooms.has(r.toLowerCase()));
       const signedAuth = (docs||[]).some(d => d.status === 'signed' && ['eswa_residential','eswa_commercial','eswa_tpa'].includes(d.kind));
-      const eqs = eqp.data||[], eqDays = eqs.reduce((a,r) => a + (r.quantity||1) * Math.max(1, Math.round(((r.removed_on ? new Date(r.removed_on) : new Date()) - new Date(r.placed_on))/864e5) + (r.removed_on?0:1)), 0);
+      const eqs = eqp.data||[], eqDays = eqs.reduce((a,r) => { const dl = x => { const [y, m, d] = String(x).slice(0, 10).split('-').map(Number); return new Date(y, m - 1, d); }, t = new Date(); t.setHours(0, 0, 0, 0);
+        return a + (r.quantity||1) * Math.max(1, Math.round(((r.removed_on ? dl(r.removed_on) : t) - dl(r.placed_on))/864e5) + (r.removed_on?0:1)); }, 0);
       const visitN = Object.values(vd).filter(Boolean).length;
       const checks = [
         ['Claim number and insurance company', !!(l.claim_number && l.insurance_company), 'Add them under Job details, Insurance and loss'],
@@ -1379,7 +1386,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
         ['Estimate', (ests||[]).length > 0, 'Write one from Estimates']];
       const miss = checks.filter(c => !c[1]);
       claimReady = (prog ? '<div class="card" style="margin:8px 0;border-left:4px solid #b42318"><b>'+esc(prog.rules.label||prog.name)+'</b><p class="small" style="margin:4px 0 0">'+esc(prog.rules.submit_note||'')+'</p></div>' : '') + '<div class="card" style="margin:8px 0;border-left:4px solid '+(miss.length ? '#f59e0b' : '#15803d')+'"><b>'+(miss.length ? miss.length + ' thing' + (miss.length===1?'':'s') + ' an adjuster may push back on' : 'Ready for the adjuster')+'</b>'
-        + '<div class="steps" style="margin-top:6px">' + checks.map(c => '<div class="'+(c[1]?'ok':'')+'" title="'+esc(c[1]?'':c[2])+'"><span>'+(c[1]?'&#10003;':'&#9675;')+'</span> '+esc(c[0])+(c[1]?'':' <span class="small muted">('+esc(c[2])+')</span>')+'</div>').join('') + '</div>'
+        + '<div class="steps" style="margin-top:6px;grid-template-columns:1fr">' + checks.map(c => '<div class="'+(c[1]?'ok':'')+'" title="'+esc(c[1]?'':c[2])+'"><span>'+(c[1]?'&#10003;':'&#9675;')+'</span> '+esc(c[0])+(c[1]?'':' <span class="hint small muted">('+esc(c[2])+')</span>')+'</div>').join('') + '</div>'
         + '<p class="small muted" style="margin:6px 0 0">You can still send it. Everything below is checked for you: signed documents, the drying report, approved estimates and all photos.</p>'
         + (car ? carrierCard(car) + (carEmail ? '<p class="small" style="margin:4px 0 0">'+esc(car.name)+'\'s claims email is added to the recipients.</p>' : (car.claims_email && car.claims_email.includes('{claim}') ? '<p class="small muted" style="margin:4px 0 0">Add the claim number so '+esc(car.name)+'\'s claims email can be filled in.</p>' : '')) : (l.insurance_company ? '<p class="small muted" style="margin:6px 0 0">'+esc(l.insurance_company)+' isn\'t in the carrier directory yet.</p>' : '')) + '</div>';
       const addr = [l.address, l.zip].filter(Boolean).join(' ');
