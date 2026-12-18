@@ -68,7 +68,7 @@ html.drawer-open,html.drawer-open body{overflow:hidden;height:100%}
 .card[data-step]{position:relative}.card[data-step]::before{content:attr(data-step);display:block;font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);margin-bottom:4px}
 @media (max-width:640px){.faf-qa{grid-template-columns:repeat(3,1fr)}}@media (max-width:420px){.faf-qa{grid-template-columns:repeat(2,1fr)}}
 .faf-next{border-left:4px solid var(--aqua)}
-.faf-more{margin-top:14px}.faf-more>summary{cursor:pointer;font-weight:700;color:var(--navy);padding:10px 0}
+.tvids{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:14px;margin:12px 0}.tvids .card{margin:0}.tvids video{width:100%;border-radius:8px;background:#00264d;margin:8px 0 4px}.tsoon{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:8px}.tsoon div{border:1px dashed var(--line);border-radius:8px;padding:8px 10px;font-size:13px}.tsoon b{display:block;color:var(--navy)}.faf-more{margin-top:14px}.faf-more>summary{cursor:pointer;font-weight:700;color:var(--navy);padding:10px 0}
 .faf-hl{animation:fafhl 1.4s ease}@keyframes fafhl{0%{box-shadow:0 0 0 3px var(--aqua)}100%{box-shadow:0 0 0 0 transparent}}
 .tl{border-left:2px solid var(--line);margin:10px 0 0 6px;padding-left:14px}
 .tl div{margin-bottom:10px}.tl .k{font-size:11px;color:var(--muted)}
@@ -137,8 +137,8 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
   <div id="msg" class="msg"></div>
   <div id="pendingBanner" class="card hide" style="border-color:#f3d9a4;background:#fff8e6"><strong>Your account is being verified.</strong>
     <p class="small" style="margin:6px 0 0">Set up your company profile now: logo, address, license, insurance and review links. Leads, estimates, documents and the rest of the portal open as soon as FixAFlood verifies your license, IICRC certification and insurance. Questions? Call (855) 349-2356 or email partners@fixaflood.com.</p></div>
-  <div class="secs" id="secs"><button data-sec="sales" class="on">Sales</button><button data-sec="ops">Operations</button><button data-sec="acct">Accounting</button><button data-sec="company">Company</button><button data-sec="payouts">Payouts</button></div>
-  <div class="tabs"><button data-tab="board" class="on">Pipeline</button><button data-tab="list">All leads</button><button data-tab="customers">Customers</button><button data-tab="bizdev">Biz Dev</button><button data-tab="jobs">Jobs board</button><button data-tab="invoices">Invoices</button><button data-tab="tpls">Templates</button><button data-tab="forms">Forms</button><button data-tab="prices">Price list</button><button data-tab="profile">Company</button><button data-tab="payouts">Payouts</button><button data-tab="team">Team</button></div>
+  <div class="secs" id="secs"><button data-sec="sales" class="on">Sales</button><button data-sec="ops">Operations</button><button data-sec="acct">Accounting</button><button data-sec="company">Company</button><button data-sec="payouts">Payouts</button><button data-sec="training">Training</button></div>
+  <div class="tabs"><button data-tab="board" class="on">Pipeline</button><button data-tab="list">All leads</button><button data-tab="customers">Customers</button><button data-tab="bizdev">Biz Dev</button><button data-tab="jobs">Jobs board</button><button data-tab="invoices">Invoices</button><button data-tab="tpls">Templates</button><button data-tab="forms">Forms</button><button data-tab="prices">Price list</button><button data-tab="profile">Company</button><button data-tab="payouts">Payouts</button><button data-tab="team">Team</button><button data-tab="training">Training</button></div>
   <div class="stats" id="stats"></div>
 
   <section id="tab-board">
@@ -198,6 +198,12 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
       <p class="muted small" id="profNote"></p>
     </div>
   </section>
+  <section id="tab-training" class="hide">
+    <div class="card"><div class="bar" style="margin:0"><strong>Training</strong><span class="muted small">Short videos for your team. New ones are added as features launch.</span></div></div>
+    <div class="tvids" id="trainReady"></div>
+    <div class="card"><strong>Coming soon</strong><p class="small muted" style="margin:4px 0 10px">Next in line to be recorded, in this order.</p><div id="trainSoon"></div></div>
+  </section>
+
   <section id="tab-payouts" class="hide">
     <div class="card" id="payCard" style="max-width:820px">
       <div class="bar"><strong>Payouts</strong><span class="muted small">Get paid for FixAFlood DIY rental orders. Customers pay FixAFlood by card, and your share is sent to your bank through Stripe.</span></div>
@@ -378,6 +384,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
     if (b.dataset.tab === 'forms') loadForms();
     if (b.dataset.tab === 'profile') loadProfile();
     if (b.dataset.tab === 'payouts') loadPayouts();
+    if (b.dataset.tab === 'training') loadTraining();
   });
 
 
@@ -415,6 +422,40 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
     const q = (location.search.match(/qbo=(\w+)/) || [])[1];
     setTimeout(() => { flash(q === 'connected' ? 'QuickBooks is connected.' : q === 'cancelled' ? 'QuickBooks connection cancelled.' : 'QuickBooks could not connect. Try again.', q === 'connected');
       history.replaceState(null, '', location.pathname); }, 1200);
+  }
+
+  // ---------- Training videos (ready ones play here; the rest are the build queue, in order) ----------
+  const TRAIN_READY = [
+    ['Pro Portal training: start to finish', '3 min', 'Sign up, the pipeline, the nine job steps, invoices, the insurance claim package, DIY rentals and payouts.', '/assets/video/FixAFlood-Pro-Portal-Training.mp4', '/assets/video/FixAFlood-Pro-Portal-Training-poster.jpg', 'https://fixaflood.com/pros/training/'],
+    ['FixAFlood for pros: overview', '1.5 min', 'Leads, territories, Pro Portal features and plans. Good to share with a company you are bringing on.', '/assets/video/FixAFlood-for-Pros.mp4', '/assets/video/FixAFlood-for-Pros-poster.jpg', 'https://fixaflood.com/pros/video/']];
+  const TRAIN_SOON = [
+    ['Owner', 'Set up your company: profile, logo, license, insurance and review links'],
+    ['Owner', 'Add your team and pick their roles'],
+    ['Owner', 'Your price list and estimate templates'],
+    ['Owner', 'Document forms and e-signature settings'],
+    ['Owner', 'Connect QuickBooks and copy invoices over'],
+    ['Owner', 'Set up Stripe payouts for DIY rental orders'],
+    ['Office', 'Working new leads fast: alerts, the speed timer and the answering agent'],
+    ['Office', 'Calls and texts on the FixAFlood number'],
+    ['Office', 'Intake and insurance: carriers, adjusters and claim numbers'],
+    ['Office', 'TPA program jobs (Sedgwick and CSAA rules)'],
+    ['Tech', 'The first visit, step by step on a phone'],
+    ['Tech', 'Moisture points, dry standards and daily readings'],
+    ['Tech', 'Atmospheric readings and the drying report'],
+    ['Tech', 'Equipment: placing, logging and removing'],
+    ['Estimator', 'Estimates: templates, measurements and e-signature'],
+    ['Estimator', 'Change orders and repair contracts'],
+    ['Billing', 'Invoices, recording payments and collections'],
+    ['Billing', 'The insurance claim package, ready for the adjuster'],
+    ['Billing', 'Certificate of satisfaction and review requests'],
+    ['Sales', 'Biz Dev: property managers, HOAs and other accounts'],
+    ['Rentals', 'DIY rental orders: accept, deliver and pick up']];
+  function loadTraining(){
+    const r = $('#trainReady'); if (!r || r.dataset.done) return; r.dataset.done = '1';
+    r.innerHTML = TRAIN_READY.map(v => '<div class="card"><b>'+esc(v[0])+'</b> <span class="tag">'+esc(v[1])+'</span><video controls playsinline preload="none" poster="'+v[4]+'"><source src="'+v[3]+'" type="video/mp4"></video>'
+      + '<p class="small muted" style="margin:0 0 6px">'+esc(v[2])+'</p><div class="bar" style="margin:0"><button class="link" data-copy="'+v[5]+'">Copy share link</button></div></div>').join('');
+    r.querySelectorAll('[data-copy]').forEach(b => b.onclick = () => { navigator.clipboard.writeText(b.dataset.copy).then(() => flash('Link copied: ' + b.dataset.copy, true), () => flash(b.dataset.copy, true)); });
+    $('#trainSoon').innerHTML = '<div class="tsoon">' + TRAIN_SOON.map((v, i) => '<div><b>'+(i+1)+'. '+esc(v[1])+'</b><span class="muted">'+esc(v[0])+' &middot; Coming soon</span></div>').join('') + '</div>';
   }
 
   // ---------- Payouts (Stripe Connect, DIY rentals) ----------
@@ -490,7 +531,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
   function renderAll(){ renderStats(); renderBoard(); renderList(); renderTeam(); if (curTab === 'jobs') renderJobs(); }
 
   // ---- Sections: Sales, Operations, Accounting and Company, each with its own tabs and dashboard ----
-  const SECTIONS = { sales: ['board','list','customers','bizdev'], ops: ['jobs','forms','tpls','prices'], acct: ['invoices'], company: ['profile','team'], payouts: ['payouts'] };
+  const SECTIONS = { sales: ['board','list','customers','bizdev'], ops: ['jobs','forms','tpls','prices'], acct: ['invoices'], company: ['profile','team'], payouts: ['payouts'], training: ['training'] };
   function showSection(sec, keepTab){
     curSec = sec;
     document.querySelectorAll('#secs button').forEach(x => x.classList.toggle('on', x.dataset.sec === sec));
