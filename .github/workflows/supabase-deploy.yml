@@ -1,0 +1,85 @@
+name: Deploy to Supabase
+
+# Every push to main that touches supabase/ runs new database scripts,
+# then deploys any changed Edge Functions. Can also be started by hand
+# from the Actions tab (that run deploys every function).
+
+on:
+  push:
+    branches: [main]
+    paths: ['supabase/**', '.github/workflows/supabase-deploy.yml']
+  workflow_dispatch:
+
+concurrency:
+  group: supabase-deploy
+  cancel-in-progress: false
+
+env:
+  PROJECT_REF: ndmpnrolasnmififwhah
+  SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+  # Scripts numbered at or below this were run by hand before this workflow existed.
+  BASELINE: 64
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+
+      - name: Run new database scripts
+        shell: bash
+        run: |
+          set -euo pipefail
+          q() {
+            local body code
+            body=$(jq -n --arg q "$1" '{query:$q}')
+            code=$(curl -sS -o /tmp/out.json -w '%{http_code}' -X POST \
+              "https://api.supabase.com/v1/projects/$PROJECT_REF/database/query" \
+              -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
+              -H "Content-Type: application/json" -d "$body")
+            if [ "${code:0:1}" != "2" ]; then echo "Database error ($code):"; cat /tmp/out.json; echo; return 1; fi
+          }
+          q "create schema if not exists deploy;
+             create table if not exists deploy.applied_sql(name text primary key, applied_at timestamptz not null default now());"
+          q "select coalesce(json_agg(name), '[]') as names from deploy.applied_sql;"
+          applied=$(jq -r '.[0].names[]?' /tmp/out.json)
+          ran=0
+          for f in $(ls supabase/ | grep -E '^[0-9]{3}_[A-Za-z0-9_.-]+\.sql$' | sort); do
+            n=$((10#${f:0:3}))
+            [ "$n" -le "$BASELINE" ] && continue
+            grep -qxF "$f" <<<"$applied" && continue
+            echo "::group::Running $f"
+            q "$(cat "supabase/$f")"
+            q "insert into deploy.applied_sql(name) values ('$f') on conflict do nothing;"
+            echo "::endgroup::"
+            echo "Ran $f"; ran=$((ran+1))
+          done
+          echo "Database scripts run this time: $ran"
+
+      - name: Deploy changed Edge Functions
+        shell: bash
+        run: |
+          set -euo pipefail
+          before="${{ github.event.before }}"
+          all=$(ls -d supabase/functions/*/ | xargs -n1 basename)
+          if [ "${{ github.event_name }}" != "push" ] || [ -z "$before" ] || ! git cat-file -e "$before" 2>/dev/null; then
+            fns="$all"
+          else
+            fns=$(git diff --name-only "$before" "${{ github.sha }}" -- supabase/functions \
+                  | awk -F/ 'NF>3{print $3}' | sort -u)
+            # A change to a shared folder (starting with _) redeploys everything.
+            if grep -q '^_' <<<"$fns"; then fns="$all"; fi
+          fi
+          for fn in $fns; do
+            case "$fn" in _*) continue;; esac
+            [ -f "supabase/functions/$fn/index.ts" ] || continue
+            echo "Deploying $fn"
+            supabase functions deploy "$fn" --project-ref "$PROJECT_REF" --no-verify-jwt --use-api
+          done
+          [ -n "$fns" ] || echo "No function changes."

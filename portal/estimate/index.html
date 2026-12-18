@@ -97,7 +97,7 @@ tr.sec td{background:#f3f7fb;font-weight:700;color:var(--navy)}
   <div class="card noprint">
     <div class="bar">
       <select id="tpl" style="min-width:280px"><option value="">Start from a template...</option></select>
-      <button class="act alt" id="applyTpl">Add template lines</button>
+      <button class="act alt hide" id="applyTpl">Add these lines again</button>
       <span class="muted small" id="tplDesc"></span>
     </div>
     <div class="small" id="adjNote" style="margin-top:8px"></div>
@@ -109,6 +109,7 @@ tr.sec td{background:#f3f7fb;font-weight:700;color:var(--navy)}
     <table><thead><tr><th style="width:34%">Description</th><th class="num">Qty</th><th>Unit</th><th class="num">Unit price</th><th class="num">Total</th><th class="noprint"></th></tr></thead>
       <tbody id="lines"></tbody></table>
     <div class="bar noprint" style="margin-top:8px"><button class="link" id="addBlank">+ Add a blank line</button><button class="link" id="addSection">+ Add a section heading</button></div>
+    <div class="noprint" id="tpaCheck"></div>
     <div class="tot" id="totals"></div>
     <div class="internal" id="internal"></div>
   </div>
@@ -161,6 +162,34 @@ tr.sec td{background:#f3f7fb;font-weight:700;color:var(--navy)}
   const lr = await db.from('leads').select('*').eq('id', est.lead_id).single();
   if (lr.error) return flash(lr.error.message, false);
   lead = lr.data;
+  // ---- TPA program estimate check (Script 069): only on jobs whose TPA field is filled in. Rules are private to the company.
+  let PROG = null;
+  (async () => {
+    if (!String(lead.tpa||'').trim()) return;
+    const { data } = await db.from('program_rules').select('*').eq('company_id', lead.company_id).eq('active', true);
+    const ok = (re, s) => { try { return new RegExp(re, 'i').test(s); } catch(_){ return false; } };
+    const mine = (data||[]).filter(p => ok(p.match_tpa, String(lead.tpa||'')));
+    PROG = mine.find(p => p.match_carrier && ok(p.match_carrier, String(lead.insurance_company||''))) || mine.find(p => !p.match_carrier) || null;
+    if (PROG) renderTotals();
+  })();
+  function tpaCheck(t){
+    const el = $('#tpaCheck'); if (!el) return; const R = PROG && PROG.rules && PROG.rules.estimate; if (!R){ el.innerHTML = ''; return; }
+    const items = lines.filter(x => !x.is_section), w = [];
+    if (R.no_op_on_mitigation && Number($('#op').value) > 0) w.push('Overhead and profit is not paid on mitigation in this program unless the adjuster approves it and it is noted in XactAnalysis. Set O&P to 0.');
+    if (R.max_supervision_hours){ const h = items.filter(x => /supervis|project manag/i.test(x.description||'')).reduce((a, x) => a + (Number(x.qty)||0), 0);
+      if (h > R.max_supervision_hours) w.push('Supervision is ' + h + ' hours; this program allows ' + R.max_supervision_hours + ' hour per mitigation estimate without approval.'); }
+    const cat = parseInt(String((lead.first_visit||{}).cat||''), 10);
+    if ((R.no_decon_on_cat||[]).includes(cat) && items.some(x => /decontam/i.test(x.description||''))) w.push('Equipment decontamination is not paid on Category ' + cat + ' water in this program.');
+    if (R.no_general_cleanup && items.some(x => /general clean/i.test(x.description||''))) w.push('General clean-up is not paid on emergency service estimates in this program.');
+    const A = PROG.rules.approvals, ap = (lead.first_visit||{}).approval;
+    if (A && !(ap && ap.adjuster)){ const days = Number(est.measures && est.measures.days)||0;
+      if (A.max_drying_days && days > A.max_drying_days) w.push('Drying is ' + days + ' days. Over ' + A.max_drying_days + ' needs the adjuster\'s approval logged first (First visit tab).');
+      if (A.max_cost && t.total > A.max_cost) w.push('Total is over $' + Number(A.max_cost).toLocaleString() + '. That needs the adjuster\'s approval logged first (First visit tab).'); }
+    el.innerHTML = '<div style="margin:10px 0;padding:10px 12px;border-radius:8px;border-left:4px solid ' + (w.length ? '#b42318' : '#15803d') + ';background:' + (w.length ? '#fdecec' : '#e6f6ea') + '"><b>' + esc(PROG.rules.label || PROG.name) + '</b> '
+      + (w.length ? '<ul style="margin:6px 0 0 18px;padding:0">' + w.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '<span class="small">Meets the program rules checked here.</span>')
+      + ((R.other||[]).length ? '<details class="small" style="margin-top:6px"><summary>Other program estimating rules</summary><ul style="margin:4px 0 0 18px;padding:0">' + R.other.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul></details>' : '') + '</div>';
+  }
+
   const co = (await db.from('companies').select('*').eq('id', lead.company_id).single()).data || {};
   $('#back').href = '/portal/';
 
@@ -179,7 +208,17 @@ tr.sec td{background:#f3f7fb;font-weight:700;color:var(--navy)}
   $('#tpl').innerHTML = '<option value="">Start from a template...</option>' + pcs.map(pc => '<optgroup label="'+esc(pc)+'">' + templates.filter(t=>t.profit_center===pc)
     .map(t=>'<option value="'+t.id+'">'+esc(t.name)+' ('+(t.estimate_template_lines||[]).length+' lines)</option>').join('') + '</optgroup>').join('');
   if (!templates.length) $('#tpl').innerHTML = '<option value="">No templates yet</option>';
-  $('#tpl').onchange = () => { const t = templates.find(x=>x.id===$('#tpl').value); $('#tplDesc').textContent = t ? (t.description||'') : ''; };
+  // Picking a template loads its lines right away. Picking a different one swaps them, as long as nothing was changed by hand.
+  let tplLoaded = null;
+  $('#tpl').onchange = () => {
+    const t = templates.find(x=>x.id===$('#tpl').value); $('#tplDesc').textContent = t ? (t.description||'') : '';
+    $('#applyTpl').classList.toggle('hide', !t);
+    if (!t) return;
+    const onlyTpl = tplLoaded && lines.length && lines.every(l => l._tpl === tplLoaded && !l._edited);
+    if (!lines.length || onlyTpl) return loadTemplate(t, true);
+    if (confirm('Replace the lines on this estimate with "' + t.name + '"?\n\nOK replaces them. Cancel adds the template lines below the ones you have.')) loadTemplate(t, true);
+    else loadTemplate(t, false);
+  };
 
   // ---- job measurements from the job file
   async function jobMeasures(){
@@ -200,7 +239,9 @@ tr.sec td{background:#f3f7fb;font-weight:700;color:var(--navy)}
   const auto = await jobMeasures();
   est.measures = Object.assign({}, auto, est.measures || {});   // saved values win
   $('#measures').innerHTML = MEASURES.map(([k,n]) => '<label>'+n+'<input type="number" step="any" min="0" data-m="'+k+'" value="'+(est.measures[k]??'')+'"'+(auto[k]!=null?' title="From the job file: '+auto[k]+'"':'')+'></label>').join('');
-  $('#measures').addEventListener('input', e => { const k = e.target.dataset.m; if (!k) return; est.measures[k] = e.target.value===''?null:Number(e.target.value); dirty = true; });
+  $('#measures').addEventListener('input', e => { const k = e.target.dataset.m; if (!k) return; est.measures[k] = e.target.value===''?null:Number(e.target.value); dirty = true;
+    let n = 0; lines.forEach(l => { if (l._f != null && !l.is_section){ const q = evalQty(l._f); if (q !== l.qty){ l.qty = q; n++; } } });
+    if (n){ renderLines(); } });
 
   // ---- header
   const custName = ((lead.first_name||'')+' '+(lead.last_name||'')).trim() || 'Customer';
@@ -252,10 +293,10 @@ tr.sec td{background:#f3f7fb;font-weight:700;color:var(--navy)}
   }
   $('#lines').addEventListener('input', e => {
     const f = e.target.dataset.f; if (!f) return; const l = lines[+e.target.closest('tr').dataset.i];
-    l[f] = (f==='qty'||f==='unit_price') ? (e.target.value===''?0:Number(e.target.value)) : e.target.value; dirty = true;
+    l[f] = (f==='qty'||f==='unit_price') ? (e.target.value===''?0:Number(e.target.value)) : e.target.value; l._edited = true; if (f==='qty') l._f = null; dirty = true;
     if (f==='qty'||f==='unit_price') { e.target.closest('tr').children[4].textContent = money(r2(l.qty*l.unit_price)); renderTotals(); }
   });
-  $('#lines').addEventListener('click', e => { if (e.target.dataset.del==null) return; lines.splice(+e.target.dataset.del, 1); dirty = true; renderLines(); });
+  $('#lines').addEventListener('click', e => { if (e.target.dataset.del==null) return; lines.splice(+e.target.dataset.del, 1); tplLoaded = null; dirty = true; renderLines(); });
   $('#addBlank').onclick = () => { lines.push({ description:'', qty:1, unit:'EA', unit_price:0 }); dirty = true; renderLines(); };
   $('#addSection').onclick = () => { const s = prompt('Section heading (e.g. Kitchen, Emergency services)'); if (!s) return; lines.push({ is_section:true, section:s, description:'', qty:0, unit_price:0 }); dirty = true; renderLines(); };
 
@@ -276,25 +317,30 @@ tr.sec td{background:#f3f7fb;font-weight:700;color:var(--navy)}
       + (t.minApplied ? '<div><span>Minimum charge applies</span><span>'+money(Number($('#min').value))+'</span></div>' : '')
       + (t.tax ? '<div><span>Tax ('+($('#tax').value||0)+'%)</span><span>'+money(t.tax)+'</span></div>' : '')
       + '<div class="big"><span>Total</span><span>'+money(t.total)+'</span></div>';
+    tpaCheck(t);
     $('#internal').innerHTML = '<b>Internal only (not printed):</b> '
       + (t.costedCount ? 'cost '+money(t.cost)+' on '+t.costedCount+' of '+t.itemCount+' lines &middot; gross margin <span class="'+(t.margin>=TARGET?'good':'warn')+'">'+Math.round(t.margin*1000)/10+'%</span> (target '+Math.round(TARGET*100)+'%)'
         + (t.margin < TARGET ? ' &middot; <span class="warn">below target, needs owner approval</span>' : '') : 'no costs on file for these lines yet, so margin can\'t be calculated.');
   }
 
   // ---- add from template
-  $('#applyTpl').onclick = () => {
-    const t = templates.find(x=>x.id===$('#tpl').value); if (!t) return flash('Pick a template first.', false);
+  $('#applyTpl').onclick = () => { const t = templates.find(x=>x.id===$('#tpl').value); if (!t) return flash('Pick a template first.', false); loadTemplate(t, false); };
+  function loadTemplate(t, replace){
     const tl = (t.estimate_template_lines||[]).slice().sort((a,b)=>(a.seq||0)-(b.seq||0));
+    if (replace) lines = [];
     let lastSec = null;
     tl.forEach(x => {
-      if (x.section && x.section !== lastSec){ lines.push({ is_section:true, section:x.section, description:'', qty:0, unit_price:0 }); lastSec = x.section; }
+      if (x.section && x.section !== lastSec){ lines.push({ is_section:true, section:x.section, description:'', qty:0, unit_price:0, _tpl: t.id }); lastSec = x.section; }
       const p = x.item_code ? priceFor(x.item_code) : null;
       lines.push({ item_code: x.item_code || null, section: x.section || null, description: x.description, unit: x.unit || (p&&p.unit) || '',
-        qty: evalQty(x.qty_formula), unit_price: adjPrice(p ? p.price : (x.default_price||0)), unit_cost: p && p.unit_cost!=null ? Number(p.unit_cost) : null, note: x.note || null });
+        qty: evalQty(x.qty_formula), unit_price: adjPrice(p ? p.price : (x.default_price||0)), unit_cost: p && p.unit_cost!=null ? Number(p.unit_cost) : null, note: x.note || null,
+        _f: x.qty_formula, _tpl: t.id });
     });
-    est.template_code = t.code; if (!$('#title').value) $('#title').value = t.name;
-    dirty = true; renderLines(); flash(tl.length + ' lines added from ' + t.name + '. Check quantities.', true);
-  };
+    const prevName = (templates.find(x=>x.id===tplLoaded)||{}).name;
+    est.template_code = t.code; if (!$('#title').value || ($('#title').value === prevName && replace)) $('#title').value = t.name;
+    tplLoaded = t.id;
+    dirty = true; renderLines(); flash(tl.length + ' lines ' + (replace ? 'loaded' : 'added') + ' from ' + t.name + '. Quantities update when you change the job measurements.', true);
+  }
 
   // ---- price list search
   $('#search').addEventListener('input', () => {
