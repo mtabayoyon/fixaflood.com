@@ -276,3 +276,4 @@ Deno.serve(async (req) => {
     return url.searchParams.get("channel") === "sms" ? twiml(msg) : out({ reply: msg });
   }
 });
+// fallback: CALL_FALLBACK_PHONE set to Allied's main line (Dec 2026).
