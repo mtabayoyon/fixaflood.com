@@ -33,7 +33,8 @@ def clean_text(html):
     return re.sub(r"\s+", " ", re.sub(r"(?s)<[^>]+>", " ", html))
 
 def pick_email(emails, host):
-    good = [e.strip(".").lower() for e in emails if not JUNK.search(e)]
+    good = [urllib.parse.unquote(e).strip(" .").lower() for e in emails]
+    good = [e for e in good if EMAIL_RE.fullmatch(e) and not JUNK.search(e)]
     if not good: return None
     base = host.lower().removeprefix("www.")
     same = [e for e in good if e.split("@")[1].endswith(base.split(":")[0])]
@@ -61,6 +62,12 @@ async def fetch(session, url):
         return ""
 
 async def one(session, row, sem):
+    try:
+        return await one_(session, row, sem)
+    except Exception:
+        return None
+
+async def one_(session, row, sem):
     site = (row.get("website") or "").strip()
     if not site: return None
     if not site.startswith("http"): site = "https://" + site
