@@ -130,7 +130,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
 <body>
 <header><img src="/assets/fixaflood-logo-white.png" alt="FixAFlood"><strong>Pro Portal</strong>
   <select id="coPick" class="hide"></select>
-  <span class="who" id="who"></span><a id="adminLink" href="/admin/" class="hide" style="color:#fff;border:1px solid #6d8fb3;border-radius:8px;padding:5px 10px;text-decoration:none;font-size:13px">Admin</a><button id="setPwBtn" class="hide">Password</button><button id="logout" class="hide">Sign out</button></header>
+  <span class="who" id="who"></span><a id="adminLink" href="/admin/" class="hide" style="color:#fff;border:1px solid #6d8fb3;border-radius:8px;padding:5px 10px;text-decoration:none;font-size:13px">Admin</a><button id="fbBtn" class="hide">Suggest a feature</button><button id="setPwBtn" class="hide">Password</button><button id="logout" class="hide">Sign out</button></header>
 
 <div id="loginView" class="card login hide">
   <h1>Sign in to your FixAFlood portal</h1>
@@ -152,6 +152,15 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
 
 <main id="app" class="hide">
   <div id="msg" class="msg"></div>
+  <div id="estBanner" class="card hide" style="border-color:#bcd3ee;background:#f3f8fe"><strong>Your estimator workspace</strong><p class="small" style="margin:6px 0 0">Add a project with <b>+ Add lead</b> (the property and the client), open it and click <b>Estimate</b>. Your price list is under <b>Price list</b>, already set for your market; raise or lower it, or save lists for carriers and TPAs. Missing something? Click <b>Suggest a feature</b> at the top. Estimators decide what we build next.</p></div>
+  <div id="fbModal" class="card hide" style="position:fixed;z-index:60;left:50%;top:12%;transform:translateX(-50%);width:min(560px,94vw);box-shadow:0 12px 40px rgba(0,0,0,.25)">
+    <strong>Suggest a feature or report a problem</strong>
+    <p class="small muted" style="margin:4px 0 8px">Tell us what would make FixAFlood more useful for you. The FixAFlood team reads every one.</p>
+    <select id="fbKind"><option value="idea">Feature idea</option><option value="problem">Something isn't working</option><option value="other">Other</option></select>
+    <textarea id="fbText" rows="5" style="width:100%;margin-top:8px" placeholder="What would you like it to do? What are you doing today instead?"></textarea>
+    <div class="bar" style="margin-top:8px"><button class="act" id="fbSend">Send</button><button class="link" id="fbClose">Cancel</button><span class="small muted" id="fbMsg"></span></div>
+    <div id="fbMine" class="small" style="margin-top:10px"></div>
+  </div>
   <div id="pendingBanner" class="card hide" style="border-color:#f3d9a4;background:#fff8e6"><strong>Your account is being verified.</strong>
     <p class="small" style="margin:6px 0 0">Set up your company profile now: logo, address, license, insurance and review links. Leads, estimates, documents and the rest of the portal open as soon as FixAFlood verifies your license, IICRC certification and insurance. Questions? Call (855) 349-2356 or email partners@fixaflood.com.</p></div>
   <div class="secs" id="secs"><button data-sec="sales" class="on">Sales</button><button data-sec="ops">Operations</button><button data-sec="acct">Accounting</button><button data-sec="company">Company</button><button data-sec="plan">Game Plan</button><button data-sec="payouts">Payouts</button><button data-sec="training">Training</button></div>
@@ -608,6 +617,8 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
     const cr = await db.from('companies').select('verified,onboarding_status,portal_suite').eq('id', co.id).single();
     feats = null; try { const fr = await db.rpc('company_features', { cid: co.id }); if (!fr.error) feats = fr.data; } catch(_){}
     isStaffNow = !!st;
+    $('#estBanner').classList.toggle('hide', !(feats && feats._kind === 'estimator'));
+    $('#fbBtn').classList.remove('hide');
     hasSuite = !!st || (feats ? feats.suite !== false : !!(cr.data && cr.data.portal_suite));
     const pending = !st && cr.data && cr.data.onboarding_status && cr.data.onboarding_status !== 'live' && !cr.data.verified;
     $('#pendingBanner').classList.toggle('hide', !pending); $('#stats').classList.toggle('hide', !!pending);
@@ -1854,6 +1865,23 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
       const { error } = await db.from('estimate_templates').delete().eq('id', t.id); if (error) return flash(error.message, false);
       tplOpen = null; $('#tEdit').innerHTML = '<p class="muted">Template deleted.</p>'; loadTemplates(); };
   }
+
+
+  // ================= Feature suggestions =================
+  async function loadMyFeedback(){
+    if (!co) return; const { data } = await db.from('portal_feedback').select('kind,body,status,admin_note,created_at').eq('company_id', co.id).order('created_at', { ascending: false }).limit(10);
+    const ST = { new: 'Received', planned: 'Planned', done: 'Built', declined: 'Not planned' };
+    $('#fbMine').innerHTML = (data||[]).length ? '<b>Your suggestions</b>' + data.map(f => '<div style="border-top:1px solid var(--line);padding:6px 0">'+esc(f.body.slice(0,160))+(f.body.length>160?'...':'')+' <span class="muted">('+ST[f.status]+(f.admin_note?': '+esc(f.admin_note):'')+')</span></div>').join('') : '';
+  }
+  $('#fbBtn').onclick = () => { $('#fbModal').classList.remove('hide'); $('#fbMsg').textContent = ''; loadMyFeedback(); setTimeout(() => $('#fbText').focus(), 50); };
+  $('#fbClose').onclick = () => $('#fbModal').classList.add('hide');
+  $('#fbSend').onclick = async () => {
+    const body = $('#fbText').value.trim(); if (body.length < 5) return $('#fbMsg').textContent = 'Write a little more first.';
+    const { data: u } = await db.auth.getUser();
+    const { error } = await db.from('portal_feedback').insert({ company_id: co ? co.id : null, email: u && u.user ? u.user.email : null, kind: $('#fbKind').value, body: body.slice(0, 4000), page: (document.querySelector('.tabs button.on')||{}).textContent || null, plan: feats ? feats._plan : null });
+    if (error) return $('#fbMsg').textContent = error.message;
+    $('#fbText').value = ''; $('#fbMsg').textContent = 'Thanks, it\'s in. We\'ll update the status here.'; loadMyFeedback();
+  };
 
   // ================= Price list =================
   // Default list = FixAFlood base list x this company's market multiplier x its whole-list %. Saved lists = default x (1 + list %), with optional per-item prices.

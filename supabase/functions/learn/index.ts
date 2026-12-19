@@ -142,6 +142,34 @@ async function approvedEmail(v: any) {
   await mail(v.email, "Your video is live on FixAFlood Learn", box(`<h2 style="margin:0 0 10px">You're a FixAFlood Expert</h2><p>"${esc(v.title)}" is now live on FixAFlood Learn.</p><p style="margin:18px 0"><a href="${url}" style="background:#1f6feb;color:#fff;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:bold">See your video</a></p><p>Your video also shows on your city page and with your FixAFlood listing, with an Expert badge. ${count && count < 3 ? `Share ${3 - count} more approved video${3 - count === 1 ? "" : "s"} to earn a free month of FixAFlood Pro.` : ""}</p>${extra}<p><a href="${SITE}/learn/share/">Share another video</a></p>`));
 }
 
+
+// Free estimator workspace: a portal company (kind "estimator") with estimates, price lists, templates and the claim
+// package, priced for its city. Created when an estimating service confirms its email.
+async function makeWorkspace(c: any) {
+  if (c.company_id || c.vertical !== "estimator") return null;
+  const email = String(c.email).toLowerCase();
+  const { data: mem } = await sb.from("company_members").select("company_id").ilike("email", email).limit(1);
+  if (mem && mem.length) { await sb.from("claims_pro_profiles").update({ company_id: mem[0].company_id }).eq("id", c.id); return null; }
+  let terr: any = null;
+  if (c.territory_slug) { const { data } = await sb.from("territories").select("id,city,state").eq("slug", c.territory_slug).maybeSingle(); terr = data; }
+  const slug = slugify(c.company) + "-" + crypto.randomUUID().slice(0, 6);
+  let link = "", uid: string | null = null;
+  const inv = await sb.auth.admin.generateLink({ type: "invite", email, options: { redirectTo: SITE + "/portal/" } });
+  if (inv.error) {
+    const rec = await sb.auth.admin.generateLink({ type: "magiclink", email, options: { redirectTo: SITE + "/portal/" } });
+    if (rec.error) { console.log("WORKSPACE LOGIN FAILED " + rec.error.message); return null; }
+    link = rec.data.properties.action_link; uid = rec.data.user?.id || null;
+  } else { link = inv.data.properties.action_link; uid = inv.data.user?.id || null; }
+  const { data: co, error } = await sb.from("companies").insert({ name: c.company, slug, kind: "estimator", owner_id: uid, email, phone: c.phone || null, website: c.website || null,
+    home_territory_id: terr?.id || null, city: terr?.city || null, state: terr?.state || null, onboarding_status: "live", live_at: new Date().toISOString() }).select("id").single();
+  if (error) { console.log("WORKSPACE FAILED " + error.message); return null; }
+  await sb.from("company_members").insert({ company_id: co.id, email, name: c.name, role: "owner", notify_leads: false, invited_at: new Date().toISOString() });
+  await sb.from("claims_pro_profiles").update({ company_id: co.id }).eq("id", c.id);
+  const rb = await sb.rpc("rebuild_company_prices", { cid: co.id }); if (rb.error) console.log("PRICE REBUILD " + rb.error.message);
+  await mail(email, "Your free FixAFlood estimating workspace is ready", box(`<h2 style="margin:0 0 10px">Your estimating workspace is ready</h2><p>Hi ${esc(String(c.name || "").split(" ")[0] || "there")},</p><p>Along with your directory profile, <b>${esc(c.company)}</b> now has a free estimator workspace in the FixAFlood Pro Portal:</p><ul><li>Write line-item restoration estimates from a 400+ item price list${terr ? ", already priced for " + esc(terr.city) : ""}</li><li>Raise or lower the whole list, change single items, and save lists for TPA, carrier or cash jobs</li><li>Start from templates, add photos, and send a PDF claim package</li><li>Tell us what to build next with the <b>Suggest a feature</b> button. Estimators shape this tool.</li></ul><p style="margin:18px 0"><a href="${link}" style="background:#1f6feb;color:#fff;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:bold">Set your password and sign in</a></p><p style="font-size:13px;color:#6b7385">This link works once. After that, sign in at fixaflood.com/portal with ${esc(email)}.</p>`));
+  return co.id;
+}
+
 async function staff(token: string) {
   const { data: u } = await sb.auth.getUser(token); const email = u?.user?.email?.toLowerCase(); if (!email) return null;
   const { data: a } = await sb.from("admins").select("role").ilike("email", email).maybeSingle(); return a ? email : null;
@@ -164,6 +192,7 @@ Deno.serve(async (req) => {
       if (!c) return Response.redirect(SITE + "/claims-pros/?r=missing", 302);
       if (c.status === "unverified") {
         await sb.from("claims_pro_profiles").update({ status: "pending", confirmed_at: new Date().toISOString() }).eq("id", c.id);
+        try { await makeWorkspace(c); } catch (e) { console.log("WORKSPACE ERROR " + (e as Error).message); }
         await mail(PARTNERS, "Profile to verify: " + c.company + " (" + (PRO_V[c.vertical] || c.vertical) + ")", box(`<p><b>${esc(c.company)}</b>, ${esc(c.name)}${c.title ? " (" + esc(c.title) + ")" : ""}, ${esc(PRO_V[c.vertical] || c.vertical)}.</p><p>${esc(c.email)} &middot; ${esc(c.phone || "")} &middot; ${esc(c.website || "")}<br>License: ${esc(c.license_no || "none given")} ${esc(c.license_states || "")}</p><p>${c.prospect_id ? "Claiming an existing listing." : "New profile."}</p><p><a href="${SITE}/admin/#videos">Verify in admin</a></p>`));
       }
       return Response.redirect(SITE + "/claims-pros/?r=confirmed", 302);
@@ -275,8 +304,18 @@ Deno.serve(async (req) => {
       const { data: c } = await sb.from("claims_pro_profiles").select("*").eq("id", b.id).maybeSingle(); if (!c) return out({ error: "Not found" }, 404);
       if (!["verified", "rejected", "removed"].includes(b.status)) return out({ error: "Bad status" }, 400);
       await sb.from("claims_pro_profiles").update({ status: b.status, ...(b.status === "verified" ? { verified_at: new Date().toISOString() } : {}) }).eq("id", c.id);
+      if (b.status === "verified" && !c.company_id) { try { await makeWorkspace(c); } catch (e) { console.log("WORKSPACE ERROR " + (e as Error).message); } }
       if (b.status === "verified" && c.status !== "verified") await mail(c.email, "Your FixAFlood profile is verified", box(`<h2 style="margin:0 0 10px">You're verified</h2><p><b>${esc(c.company)}</b> now shows as Verified on the FixAFlood Adjuster &amp; Estimator Directory, where restoration companies in your area look for adjusters and estimators.</p><p><a href="${SITE}/claims-pros/">See the directory</a></p><p>Want more visibility? Share a short how-to video on <a href="${SITE}/learn/share/">FixAFlood Learn</a> and earn an Expert badge.</p>`));
       if (b.status === "rejected" && c.status !== "rejected" && b.reason) await mail(c.email, "About your FixAFlood profile", box(`<p>We couldn't verify <b>${esc(c.company)}</b>: ${esc(clip(b.reason, 600))}</p><p>Reply to this email if you have questions.</p>`));
+      return out({ ok: true });
+    }
+    if (b.action === "feedback_list") {
+      const { data } = await sb.from("portal_feedback").select("*, companies(name,kind)").order("created_at", { ascending: false }).limit(300);
+      return out({ feedback: data || [] });
+    }
+    if (b.action === "feedback_set") {
+      if (!["new", "planned", "done", "declined"].includes(b.status)) return out({ error: "Bad status" }, 400);
+      await sb.from("portal_feedback").update({ status: b.status, admin_note: clip(b.note, 1000) || null }).eq("id", b.id);
       return out({ ok: true });
     }
     if (b.action === "reward_applied") { await sb.from("video_rewards").update({ applied: true }).eq("id", b.id); return out({ ok: true }); }
