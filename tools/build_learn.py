@@ -90,13 +90,33 @@ SHARE_JS = '''<script>
   fetch(C.SUPABASE_URL+'/rest/v1/public_territories?select=slug,city,state&order=state,city',{headers:{apikey:C.SUPABASE_KEY}}).then(function(x){return x.json()}).then(function(t){
     var s=document.getElementById('lterr'); (t||[]).filter(function(x){return !/^mold-/.test(x.slug)}).forEach(function(x){var o=document.createElement('option');o.value=x.slug;o.textContent=x.city+', '+x.state;s.appendChild(o);});
   }).catch(function(){});
+  var mode='link';
+  document.getElementById('lsrc').addEventListener('click',function(e){var s=e.target.dataset&&e.target.dataset.s; if(!s)return; mode=s; [].forEach.call(this.children,function(b){b.classList.toggle('on',b===e.target)});
+    document.getElementById('lsrc-link').hidden=s!=='link'; document.getElementById('lsrc-file').hidden=s!=='file';});
+  function api(body){return fetch(C.SUPABASE_URL+'/functions/v1/learn',{method:'POST',headers:{'Content-Type':'application/json',apikey:C.SUPABASE_KEY},body:JSON.stringify(body)}).then(function(x){return x.json()});}
+  function frames(file){return new Promise(function(res){var v=document.createElement('video'),out=[],url=URL.createObjectURL(file),n=6,i=0; v.muted=true; v.playsInline=true; v.preload='auto'; v.src=url;
+    var done=function(){URL.revokeObjectURL(url); res(out);}; var t=setTimeout(done,25000);
+    v.onloadedmetadata=function(){var d=v.duration||0; if(!d||!isFinite(d)){clearTimeout(t);return done();} var step=function(){ if(i>=n){clearTimeout(t);return done();} v.currentTime=Math.min(d-0.1,d*(i+0.5)/n); };
+      v.onseeked=function(){try{var w=Math.min(640,v.videoWidth||640),h=Math.round(w*(v.videoHeight||360)/(v.videoWidth||640)),c=document.createElement('canvas');c.width=w;c.height=h;c.getContext('2d').drawImage(v,0,0,w,h);out.push(c.toDataURL('image/jpeg',0.7));}catch(e){} i++; step();}; step();};
+    v.onerror=function(){clearTimeout(t);done();};});}
+  function put(url,file,prog){return new Promise(function(res,rej){var x=new XMLHttpRequest(); x.open('PUT',url); x.setRequestHeader('x-upsert','false');
+    x.upload.onprogress=function(e){if(e.lengthComputable)prog.textContent='Uploading '+Math.round(e.loaded*100/e.total)+'%...';};
+    x.onload=function(){x.status<300?res():rej(new Error('Upload failed ('+x.status+')'));}; x.onerror=function(){rej(new Error('Upload failed'));};
+    var fd=new FormData(); fd.append('cacheControl','3600'); fd.append('',file); x.send(fd);});}
   f.addEventListener('submit',function(e){e.preventDefault(); var d=Object.fromEntries(new FormData(f).entries()); d.agree=!!f.agree.checked; d.action='submit';
-    var b=f.querySelector('button[type=submit]'); b.disabled=true; b.textContent='Sending...'; msg.textContent='';
-    fetch(C.SUPABASE_URL+'/functions/v1/learn',{method:'POST',headers:{'Content-Type':'application/json',apikey:C.SUPABASE_KEY},body:JSON.stringify(d)}).then(function(x){return x.json()}).then(function(j){
-      b.disabled=false; b.textContent='Send for review';
-      if(j.error){msg.style.color='#b42318'; msg.textContent=j.error; return;}
-      f.outerHTML='<div class="lnote"><b>Check your email.</b> We sent a confirm link to '+(d.email||'you')+'. Click it and our AI reviews your video right away.</div>';
-    }).catch(function(){b.disabled=false; b.textContent='Send for review'; msg.textContent='Something went wrong. Try again.';});
+    var b=f.querySelector('button[type=submit]'), prog=document.getElementById('lprog'); msg.textContent=''; msg.style.color='';
+    var fail=function(t){b.disabled=false; b.textContent='Send for review'; msg.style.color='#b42318'; msg.textContent=t;};
+    var send=function(){ return api(d).then(function(j){ if(j.error) return fail(j.error);
+      f.outerHTML='<div class="lnote"><b>Check your email.</b> We sent a confirm link to '+(d.email||'you')+'. Click it and our AI reviews your video right away.</div>'; }); };
+    b.disabled=true; b.textContent='Sending...';
+    if(mode==='file'){ var file=document.getElementById('lfile').files[0]; delete d.video_url;
+      if(!file) return fail('Choose a video file to upload.'); if(file.size>52428800) return fail('That file is over 50 MB. Trim it, or paste a YouTube link instead.');
+      if(!d.email||!d.title||!d.summary||d.summary.length<120||!d.agree) return fail('Fill in the title, a few sentences on what it teaches (120+ characters), your email, and tick the box first.');
+      var ext=(file.name.split('.').pop()||'mp4').toLowerCase();
+      prog.textContent='Reading the video...';
+      frames(file).then(function(fr){ d.frames=fr; return api({action:'upload_url',ext:ext,size:file.size}); }).then(function(u){ if(u.error) throw new Error(u.error); d.upload_path=u.path; return put(u.url,file,prog); })
+        .then(function(){ prog.textContent='Uploaded.'; return send(); }).catch(function(err){ prog.textContent=''; fail(err.message||'Upload failed. Try again.'); });
+    } else { if(!d.video_url) return fail('Paste your YouTube or Vimeo link.'); send().catch(function(){fail('Something went wrong. Try again.');}); }
   });
 })();
 </script>'''
@@ -133,8 +153,9 @@ WATCH_JS = '''<script>
     var v=r&&r[0], el=document.getElementById('lwatch'); if(!v){el.innerHTML='<h1>Video not found</h1><p><a href="/learn/">Browse all videos</a></p>';return;}
     document.title=v.title+' | FixAFlood Learn';
     var src=v.provider==='vimeo'?'https://player.vimeo.com/video/'+v.video_id:'https://www.youtube-nocookie.com/embed/'+v.video_id+'?rel=0';
+    var player=v.provider==='upload'?'<video controls playsinline preload="metadata" poster="'+esc(v.thumb_url)+'" src="'+esc(v.video_url)+'" style="position:absolute;inset:0;width:100%%;height:100%%;background:#000"></video>':'<iframe src="'+src+'" title="'+esc(v.title)+'" allow="accelerometer; autoplay; clipboard-write; encrypted-media; picture-in-picture" allowfullscreen loading="lazy"></iframe>';
     el.innerHTML='<nav class="crumbs"><a href="/">Home</a> / <a href="/learn/">Learn</a> / '+esc(T[v.topic]||'')+'</nav><h1>'+esc(v.title)+'</h1><p class="m"><span class="xbadge">FixAFlood Expert</span> '+esc(v.name||'')+(v.company?', '+esc(v.company):'')+(v.city?' &middot; '+esc(v.city)+', '+esc(v.state):'')+'</p>'
-      +'<div class="vwrap"><iframe src="'+src+'" title="'+esc(v.title)+'" allow="accelerometer; autoplay; clipboard-write; encrypted-media; picture-in-picture" allowfullscreen loading="lazy"></iframe></div>'
+      +'<div class="vwrap">'+player+'</div>'
       +(v.takeaways&&v.takeaways.length?'<h2>Key takeaways</h2><ul>'+v.takeaways.map(function(t){return '<li>'+esc(t)+'</li>'}).join('')+'</ul>':'')
       +'<h2>About this video</h2>'+String(v.writeup||'').split(/\\n\\s*\\n/).map(function(p){return '<p>'+esc(p)+'</p>'}).join('')
       +'<p class="lnote">Need help now? Call <a href="tel:+18556962331">(855) 696-2331</a> or get a <a href="/">free damage assessment</a>. <br>Are you a pro? <a href="/learn/share/">Share your own how-to video</a> and earn a FixAFlood Expert badge.</p>';
@@ -173,10 +194,13 @@ def build_static():
 <li>Teaches something specific: what to do after a burst pipe, how drying works, how to read a mold report, how a claim works.</li>
 <li>Accurate and safe, following industry practice (IICRC, EPA). Proper PPE on mold, sewage and fire jobs.</li>
 <li>Not an ad. A short mention of your company at the end is fine; a sales pitch isn't.</li>
-<li>Your own video on YouTube or Vimeo, public or unlisted.</li></ul>
+<li>Your own video: a YouTube or Vimeo link (public or unlisted), or upload a file up to 50 MB.</li></ul>
 <p class="m" style="margin:8px 0 0">After you confirm your email, our AI reviews the video. Strong videos go live in minutes; others get a quick look from our team or a note on what to change.</p></div>
 <form id="lform" class="lform" novalidate>
-<label>YouTube or Vimeo link</label><input name="video_url" required placeholder="https://www.youtube.com/watch?v=...">
+<label>Your video</label>
+<div class="chips" id="lsrc"><button type="button" class="on" data-s="link">Paste a YouTube or Vimeo link</button><button type="button" data-s="file">Upload a video file</button></div>
+<div id="lsrc-link"><input name="video_url" placeholder="https://www.youtube.com/watch?v=..."></div>
+<div id="lsrc-file" hidden><input type="file" id="lfile" accept="video/mp4,video/quicktime,video/webm,video/x-m4v,.mp4,.mov,.webm,.m4v"><p class="m" style="margin:4px 0 0">MP4, MOV or WEBM, up to 50 MB (about 1 to 3 minutes of phone video). Longer? Put it on YouTube and paste the link.</p><div id="lprog" class="m"></div></div>
 <label>Video title</label><input name="title" required maxlength="140" placeholder="What to do in the first hour after a burst pipe">
 <label>Topic</label><select name="topic">{topts}</select>
 <label>What does it teach? (a few sentences)</label><textarea name="summary" required maxlength="3000" placeholder="The main steps or advice in the video, who it's for, and anything homeowners usually get wrong."></textarea>
@@ -204,11 +228,13 @@ def video_page(v, others):
     desc = (v.get('writeup') or v['title'])[:155].rsplit(' ', 1)[0] + '...'
     cu = city_url(v)
     ld = [{"@context": "https://schema.org", "@type": "VideoObject", "name": v['title'], "description": (v.get('writeup') or v['title'])[:500], "thumbnailUrl": v.get('thumb_url'),
-           "uploadDate": (v.get('approved_at') or TODAY)[:10], "embedUrl": embed(v).replace('&amp;', '&'), "contentUrl": v.get('video_url'),
+           "uploadDate": (v.get('approved_at') or TODAY)[:10], **({} if v.get('provider') == 'upload' else {"embedUrl": embed(v).replace('&amp;', '&')}), "contentUrl": v.get('video_url'),
            "author": {"@type": "Organization", "name": v.get('company') or v.get('name') or 'FixAFlood Expert'}},
           {"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://fixaflood.com/"},
            {"@type": "ListItem", "position": 2, "name": "Learn", "item": "https://fixaflood.com/learn/"}, {"@type": "ListItem", "position": 3, "name": v['title'], "item": url}]}]
     extra = ''.join(f'<script type="application/ld+json">{json.dumps(x, ensure_ascii=False)}</script>' for x in ld)
+    player = (f'<video controls playsinline preload="metadata" poster="{esc(v.get("thumb_url"))}" src="{esc(v["video_url"])}" style="position:absolute;inset:0;width:100%;height:100%;background:#000"></video>' if v.get('provider') == 'upload'
+              else f'<iframe src="{embed(v)}" title="{esc(v["title"])}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; picture-in-picture" allowfullscreen loading="lazy"></iframe>')
     paras = ''.join(f'<p>{esc(p.strip())}</p>' for p in re.split(r'\n\s*\n', v.get('writeup') or '') if p.strip())
     tk = ''.join(f'<li>{esc(t)}</li>' for t in (v.get('takeaways') or []))
     rel = ''.join(f'<a class="lcard" href="/learn/v/{esc(o["slug"])}/"><img loading="lazy" src="{esc(o.get("thumb_url"))}" alt=""><div class="b"><h3>{esc(o["title"])}</h3><div class="m">{esc(o.get("company") or o.get("name"))}</div></div></a>' for o in others[:3])
@@ -216,7 +242,7 @@ def video_page(v, others):
 <nav class="crumbs"><a href="/">Home</a> / <a href="/learn/">Learn</a> / <a href="/learn/?topic={esc(v.get("topic"))}">{esc(TOPICS.get(v.get("topic"), ""))}</a></nav>
 <h1>{esc(v["title"])}</h1>
 <p class="m"><span class="xbadge">FixAFlood Expert</span> {esc(who)}{' &middot; ' + esc(where) if where else ''}</p>
-<div class="vwrap"><iframe src="{embed(v)}" title="{esc(v["title"])}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; picture-in-picture" allowfullscreen loading="lazy"></iframe></div>
+<div class="vwrap">{player}</div>
 {'<h2>Key takeaways</h2><ul>' + tk + '</ul>' if tk else ''}
 <h2>About this video</h2>{paras}
 <p class="lnote">Need help now? Call <a href="tel:+18556962331">(855) 696-2331</a> or get a <a href="/">free damage assessment</a>.{(' See <a href="' + cu + '">restoration help in ' + esc(v["city"]) + '</a>.') if cu else ''}<br>Are you a pro? <a href="/learn/share/">Share your own how-to video</a>.</p>
