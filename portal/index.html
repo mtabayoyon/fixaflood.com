@@ -2680,7 +2680,10 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
     if (r.error) { $('#bpCard').classList.add('hide'); return; }
     bpRowsAll = r.data || [];
     if (feats && feats._kind === 'estimator') { const rc = await db.rpc('estimator_restoration_prospects', { cid: co.id });
-      (rc.data || []).forEach(x => bpRowsAll.push(Object.assign({ vertical: 'restoration', category: 'Water & fire restoration', rating: null, reviews: null, address: null, _rc: true }, x))); }
+      (rc.data || []).forEach(x => bpRowsAll.push(Object.assign({ vertical: 'restoration', category: 'Water & fire restoration', rating: null, reviews: null, address: null, _rc: true }, x)));
+      try { const L = await (await fetch('/data/listings.json')).json(), have = new Set(bpRowsAll.filter(x => x._rc).map(x => String(x.name).toLowerCase()));
+        bpTerrs.forEach(t => Object.entries(L).forEach(([k, v]) => { if (k.split('--')[0] === t.slug && !have.has(String(v.n).toLowerCase())) { have.add(String(v.n).toLowerCase());
+          bpRowsAll.push({ id: 'dl-' + k, territory_slug: t.slug, vertical: 'restoration', name: v.n, category: 'Water & fire restoration', rating: null, reviews: null, phone: null, address: [v.c, v.s].filter(Boolean).join(', '), website: 'https://fixaflood.com' + v.u, _rc: true }); } })); } catch (_) {} }
     $('#bpCard').classList.toggle('hide', !bpRowsAll.length); renderProspects();
   }
   function renderProspects(){
