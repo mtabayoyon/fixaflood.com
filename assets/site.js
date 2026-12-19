@@ -393,6 +393,7 @@
       + '<b style="font-size:16px">How could FixAFlood work better?</b><p style="color:#55607a;margin:6px 0 10px">Ideas, something confusing, or something broken. We read every one.</p>'
       + '<select id="fafIdK" style="width:100%;padding:8px;margin-bottom:8px"><option value="idea">Idea or feature</option><option value="problem">Something broken or confusing</option><option value="other">Other</option></select>'
       + '<textarea id="fafIdB" rows="4" maxlength="4000" style="width:100%;box-sizing:border-box;padding:8px" placeholder="Your suggestion"></textarea>'
+      + '<div style="margin-top:6px;font-size:13px"><a href="#" id="fafIdA" style="color:#1f6feb">+ Add a screenshot</a> <span style="color:#6b7385">or paste one</span><input id="fafIdF" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple style="display:none"><div id="fafIdP" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px"></div></div>'
       + '<input id="fafIdE" type="email" placeholder="Email (optional, if you want a reply)" style="width:100%;box-sizing:border-box;padding:8px;margin-top:8px">'
       + '<input id="fafIdW" name="website_url" tabindex="-1" autocomplete="off" style="position:absolute;left:-9999px">'
       + '<div id="fafIdM" style="margin-top:8px;color:#55607a"></div>'
@@ -400,18 +401,28 @@
     document.body.appendChild(b); document.body.appendChild(m);
     var $ = function (id) { return document.getElementById(id); };
     b.onclick = function () { m.style.display = "flex"; $("fafIdB").focus(); };
+    var files = [], up = function(files, fn){ // upload up to 3 screenshots through one-time signed links; returns storage paths
+      return Promise.all(files.slice(0,3).map(function(f){ var ext = (f.type.split('/')[1]||'png').replace('jpeg','jpg');
+        return fetch(fn, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ action:'fb_shot_url', ext: ext, size: f.size }) }).then(function(r){ return r.json(); })
+          .then(function(j){ if (j.error) throw new Error(j.error); return fetch(j.url, { method:'PUT', headers:{ 'Content-Type': f.type || 'image/png', 'x-upsert':'false' }, body: f }).then(function(r){ if (!r.ok) throw new Error('Screenshot upload failed'); return j.path; }); }); })); };
+    function draw() { $("fafIdP").innerHTML = files.map(function (f, i) { return '<span style="position:relative"><img src="' + URL.createObjectURL(f) + '" style="height:56px;border-radius:6px;border:1px solid #c9d3e0"><a href="#" data-rm="' + i + '" style="position:absolute;top:-6px;right:-4px;background:#fff;border-radius:50%;padding:0 5px;color:#b42318;text-decoration:none">&times;</a></span>'; }).join("");
+      [].forEach.call($("fafIdP").querySelectorAll("[data-rm]"), function (a) { a.onclick = function (e) { e.preventDefault(); files.splice(+a.getAttribute("data-rm"), 1); draw(); }; }); }
+    function add(list) { [].forEach.call(list, function (f) { if (/^image\//.test(f.type) && f.size <= 8388608 && files.length < 3) files.push(f); }); draw(); }
+    $("fafIdA").onclick = function (e) { e.preventDefault(); $("fafIdF").click(); };
+    $("fafIdF").onchange = function () { add($("fafIdF").files); $("fafIdF").value = ""; };
+    m.addEventListener("paste", function (e) { var fl = e.clipboardData && e.clipboardData.files; if (fl && fl.length) { e.preventDefault(); add(fl); } });
     $("fafIdX").onclick = function () { m.style.display = "none"; };
     m.onclick = function (e) { if (e.target === m) m.style.display = "none"; };
     $("fafIdS").onclick = function () {
       var body = $("fafIdB").value.trim(); if (body.length < 5) { $("fafIdM").textContent = "Write a little more first."; return; }
-      $("fafIdS").disabled = true; $("fafIdM").textContent = "Sending...";
-      fetch(FN, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "site_feedback", kind: $("fafIdK").value, body: body, email: $("fafIdE").value.trim(), page: p, website_url: $("fafIdW").value }) })
+      $("fafIdS").disabled = true; $("fafIdM").textContent = files.length ? "Uploading screenshot..." : "Sending...";
+      (files.length ? up(files, FN) : Promise.resolve([])).then(function (shots) { return fetch(FN, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "site_feedback", kind: $("fafIdK").value, body: body, email: $("fafIdE").value.trim(), page: p, shots: shots, website_url: $("fafIdW").value }) }); })
         .then(function (r) { return r.json(); }).then(function (j) {
           $("fafIdS").disabled = false;
           if (j.error) { $("fafIdM").textContent = j.error; return; }
-          $("fafIdB").value = ""; $("fafIdM").textContent = "Thanks! It's in our queue.";
+          $("fafIdB").value = ""; files = []; draw(); $("fafIdM").textContent = "Thanks! It's in our queue.";
           setTimeout(function () { m.style.display = "none"; $("fafIdM").textContent = ""; }, 1800);
-        }).catch(function () { $("fafIdS").disabled = false; $("fafIdM").textContent = "Couldn't send. Try again."; });
+        }).catch(function (e) { $("fafIdS").disabled = false; $("fafIdM").textContent = (e && e.message) || "Couldn't send. Try again."; });
     };
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", go); else go();

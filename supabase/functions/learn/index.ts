@@ -185,7 +185,7 @@ async function fbSig(id: string, st: string) {
 // Weekly digest of portal suggestions (Monday 7am Pacific via pg_cron, or on demand from admin).
 async function feedbackDigest(sendTo: string) {
   const since = new Date(Date.now() - 7 * 864e5).toISOString();
-  const { data: fresh } = await sb.from("portal_feedback").select("id,kind,body,email,page,plan,source,created_at,companies(name,kind)").eq("status", "new").order("created_at");
+  const { data: fresh } = await sb.from("portal_feedback").select("id,kind,body,email,page,plan,source,shots,created_at,companies(name,kind)").eq("status", "new").order("created_at");
   const { data: queue } = await sb.from("portal_feedback").select("body,priority,theme,companies(name)").eq("status", "planned").order("priority", { ascending: true, nullsFirst: false }).limit(30);
   const { count: weekCount } = await sb.from("portal_feedback").select("id", { count: "exact", head: true }).gte("created_at", since);
   const items = (fresh || []).map((f: any, i: number) => `${i + 1}. [${f.kind}] ${(f.companies?.name || "") + (f.companies?.kind === "estimator" ? " (estimator)" : "")}: ${String(f.body).slice(0, 600)}`).join("\n");
@@ -202,7 +202,9 @@ async function feedbackDigest(sendTo: string) {
   const rows: string[] = [];
   for (let i = 0; i < (fresh || []).length; i++) {
     const f: any = (fresh as any[])[i];
-    rows.push(`<li style="margin-bottom:10px"><b>${i + 1}.</b> ${esc(String(f.body).slice(0, 300))} <span style="color:#6b7385">(${f.source === "site" ? "website visitor" + (f.page ? " on " + esc(f.page) : "") : esc(f.companies?.name || f.email || "")}, ${esc(f.kind)})</span><br>${await act(f.id, "planned", "Add to build queue", "#1a7f37")}${await act(f.id, "later", "Later", "#8a5a00")}${await act(f.id, "declined", "Decline", "#b42318")}</li>`);
+    let shotLinks = "";
+    if ((f.shots || []).length) { const { data: sg } = await sb.storage.from("feedback-shots").createSignedUrls(f.shots, 7 * 86400); shotLinks = (sg || []).filter((x: any) => x.signedUrl).map((x: any, k: number) => ` <a href="${x.signedUrl}">screenshot${f.shots.length > 1 ? " " + (k + 1) : ""}</a>`).join(""); }
+    rows.push(`<li style="margin-bottom:10px"><b>${i + 1}.</b> ${esc(String(f.body).slice(0, 300))}${shotLinks} <span style="color:#6b7385">(${f.source === "site" ? "website visitor" + (f.page ? " on " + esc(f.page) : "") : esc(f.companies?.name || f.email || "")}, ${esc(f.kind)})</span><br>${await act(f.id, "planned", "Add to build queue", "#1a7f37")}${await act(f.id, "later", "Later", "#8a5a00")}${await act(f.id, "declined", "Decline", "#b42318")}</li>`);
   }
   const list = rows.join("");
   const html = box(`<h2 style="margin:0 0 6px">Portal suggestions this week</h2><p style="color:#6b7385;margin:0 0 14px">${weekCount || 0} received this week &middot; ${(fresh || []).length} waiting for a decision &middot; ${(queue || []).length} in the build queue</p>${summary || (list ? "" : "<p>No new suggestions this week.</p>")}${list ? "<h3>All new suggestions</h3><p style=\"color:#6b7385;font-size:13px\">One tap files it. Add a priority in admin.</p><ul style=\"padding-left:18px;list-style:none\">" + list + "</ul>" : ""}${q ? "<h3>Build queue</h3><ul>" + q + "</ul>" : ""}<p style="margin-top:16px"><a href="${SITE}/admin/#videos" style="background:#1f6feb;color:#fff;text-decoration:none;padding:10px 16px;border-radius:8px;font-weight:bold">Queue, park or decline in admin</a></p>`);
@@ -259,7 +261,8 @@ Deno.serve(async (req) => {
       if (email && !okEmail(email)) return out({ error: "That email doesn't look right." }, 400);
       const { count } = await sb.from("portal_feedback").select("id", { count: "exact", head: true }).eq("source", "site").gte("created_at", new Date(Date.now() - 3600e3).toISOString());
       if ((count || 0) > 60) return out({ error: "Lots of suggestions right now. Try again in a bit." }, 429);
-      await sb.from("portal_feedback").insert({ source: "site", kind: ["idea", "problem", "other"].includes(b.kind) ? b.kind : "idea", body, email: email || null, page: clip(b.page, 200) || null, plan: "site" });
+      const shots = (Array.isArray(b.shots) ? b.shots : []).map(String).filter((x: string) => /^f\/[0-9a-f-]{36}\.(png|jpg|webp|gif)$/.test(x)).slice(0, 3);
+      await sb.from("portal_feedback").insert({ shots, source: "site", kind: ["idea", "problem", "other"].includes(b.kind) ? b.kind : "idea", body, email: email || null, page: clip(b.page, 200) || null, plan: "site" });
       return out({ ok: true });
     }
     if (b.action === "profile_submit") {
@@ -279,6 +282,16 @@ Deno.serve(async (req) => {
       if (error) return out({ error: error.message }, 400);
       await mail(email, "Confirm your FixAFlood profile", box(`<h2 style="margin:0 0 10px">One click to confirm</h2><p>Thanks for ${prospect_id ? "claiming" : "adding"} <b>${esc(company)}</b> on the FixAFlood Adjuster &amp; Estimator Directory. Confirm your email and our team will verify your profile, usually within one business day.</p><p style="margin:18px 0"><a href="${FN}?pconfirm=${row.token}" style="background:#1f6feb;color:#fff;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:bold">Confirm my email</a></p><p style="font-size:13px;color:#6b7385">Listing on FixAFlood is free. Didn't request this? Ignore this email.</p>`));
       return out({ ok: true });
+    }
+    if (b.action === "fb_shot_url") {
+      // one-time signed link for a suggestion screenshot (private bucket, staff-only viewing)
+      const ext = String(b.ext || "png").toLowerCase().replace(/[^a-z0-9]/g, "").replace("jpeg", "jpg").slice(0, 4);
+      if (!["png", "jpg", "webp", "gif"].includes(ext)) return out({ error: "Use a PNG or JPG screenshot." }, 400);
+      if (Number(b.size) > 8388608) return out({ error: "That screenshot is over 8 MB." }, 400);
+      const path = "f/" + crypto.randomUUID() + "." + ext;
+      const { data, error } = await sb.storage.from("feedback-shots").createSignedUploadUrl(path);
+      if (error) return out({ error: error.message }, 500);
+      return out({ path, url: data.signedUrl });
     }
     if (b.action === "upload_url") {
       // one-time signed link so the browser can upload the video file straight to storage
@@ -375,7 +388,10 @@ Deno.serve(async (req) => {
     }
     if (b.action === "feedback_list") {
       const { data } = await sb.from("portal_feedback").select("*, companies(name,kind)").order("created_at", { ascending: false }).limit(500);
-      return out({ feedback: data || [] });
+      const all = (data || []).flatMap((x: any) => x.shots || []);
+      const urls: Record<string, string> = {};
+      if (all.length) { const { data: sg } = await sb.storage.from("feedback-shots").createSignedUrls(all, 3600); (sg || []).forEach((x: any) => { if (x.signedUrl) urls[x.path] = x.signedUrl; }); }
+      return out({ feedback: (data || []).map((x: any) => ({ ...x, shot_urls: (x.shots || []).map((p: string) => urls[p]).filter(Boolean) })) });
     }
     if (b.action === "feedback_set") {
       if (!["new", "planned", "later", "done", "declined"].includes(b.status)) return out({ error: "Bad status" }, 400);

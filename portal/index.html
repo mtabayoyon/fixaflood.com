@@ -158,6 +158,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
     <p class="small muted" style="margin:4px 0 8px">Tell us what would make FixAFlood more useful for you. The FixAFlood team reads every one.</p>
     <select id="fbKind"><option value="idea">Feature idea</option><option value="problem">Something isn't working</option><option value="other">Other</option></select>
     <textarea id="fbText" rows="5" style="width:100%;margin-top:8px" placeholder="What would you like it to do? What are you doing today instead?"></textarea>
+    <div class="small" style="margin-top:6px"><button type="button" class="link" id="fbShotBtn">+ Add a screenshot</button> <span class="muted">or paste one (Ctrl/Cmd+V)</span><input type="file" id="fbShotFile" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden><div id="fbShots" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px"></div></div>
     <div class="bar" style="margin-top:8px"><button class="act" id="fbSend">Send</button><button class="link" id="fbClose">Cancel</button><span class="small muted" id="fbMsg"></span></div>
     <div id="fbMine" class="small" style="margin-top:10px"></div>
   </div>
@@ -1942,12 +1943,23 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
   }
   $('#fbBtn').onclick = () => { $('#fbModal').classList.remove('hide'); $('#fbMsg').textContent = ''; loadMyFeedback(); setTimeout(() => $('#fbText').focus(), 50); };
   $('#fbClose').onclick = () => $('#fbModal').classList.add('hide');
+  let fbFiles = []; const upShots = function(files, fn){ // upload up to 3 screenshots through one-time signed links; returns storage paths
+      return Promise.all(files.slice(0,3).map(function(f){ var ext = (f.type.split('/')[1]||'png').replace('jpeg','jpg');
+        return fetch(fn, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ action:'fb_shot_url', ext: ext, size: f.size }) }).then(function(r){ return r.json(); })
+          .then(function(j){ if (j.error) throw new Error(j.error); return fetch(j.url, { method:'PUT', headers:{ 'Content-Type': f.type || 'image/png', 'x-upsert':'false' }, body: f }).then(function(r){ if (!r.ok) throw new Error('Screenshot upload failed'); return j.path; }); }); })); };
+  const drawShots = () => { $('#fbShots').innerHTML = fbFiles.map((f, i) => '<span style="position:relative"><img src="'+URL.createObjectURL(f)+'" style="height:60px;border-radius:6px;border:1px solid var(--line)"><button type="button" class="link" data-fbrm="'+i+'" style="position:absolute;top:-6px;right:-6px;background:#fff;border-radius:50%;padding:0 5px">&times;</button></span>').join('');
+    $('#fbShots').querySelectorAll('[data-fbrm]').forEach(b => b.onclick = () => { fbFiles.splice(+b.dataset.fbrm, 1); drawShots(); }); };
+  const addShots = list => { [...list].filter(f => /^image\//.test(f.type)).forEach(f => { if (fbFiles.length < 3 && f.size <= 8388608) fbFiles.push(f); }); drawShots(); };
+  $('#fbShotBtn').onclick = () => $('#fbShotFile').click();
+  $('#fbShotFile').onchange = () => { addShots($('#fbShotFile').files); $('#fbShotFile').value = ''; };
+  $('#fbModal').addEventListener('paste', e => { const it = [...(e.clipboardData && e.clipboardData.files || [])]; if (it.length) { e.preventDefault(); addShots(it); } });
   $('#fbSend').onclick = async () => {
     const body = $('#fbText').value.trim(); if (body.length < 5) return $('#fbMsg').textContent = 'Write a little more first.';
     const { data: u } = await db.auth.getUser();
-    const { error } = await db.from('portal_feedback').insert({ company_id: co ? co.id : null, email: u && u.user ? u.user.email : null, kind: $('#fbKind').value, body: body.slice(0, 4000), page: (document.querySelector('.tabs button.on')||{}).textContent || null, plan: feats ? feats._plan : null });
+    let shots = []; if (fbFiles.length) { $('#fbMsg').textContent = 'Uploading screenshot...'; try { shots = await upShots(fbFiles, (window.FAF_CONFIG||{}).SUPABASE_URL + '/functions/v1/learn'); } catch (e) { return $('#fbMsg').textContent = e.message; } }
+    const { error } = await db.from('portal_feedback').insert({ shots, company_id: co ? co.id : null, email: u && u.user ? u.user.email : null, kind: $('#fbKind').value, body: body.slice(0, 4000), page: (document.querySelector('.tabs button.on')||{}).textContent || null, plan: feats ? feats._plan : null });
     if (error) return $('#fbMsg').textContent = error.message;
-    $('#fbText').value = ''; $('#fbMsg').textContent = 'Thanks, it\'s in. We\'ll update the status here.'; loadMyFeedback();
+    fbFiles = []; drawShots(); $('#fbText').value = ''; $('#fbMsg').textContent = 'Thanks, it\'s in. We\'ll update the status here.'; loadMyFeedback();
   };
 
   // ================= Price list =================
