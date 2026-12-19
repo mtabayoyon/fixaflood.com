@@ -4,6 +4,8 @@ Runs in GitHub Actions. Reads and writes bd_prospects through the Supabase Manag
 Prints only counts: the repo is public, so no prospect data goes in the logs."""
 import asyncio, json, os, re, sys, urllib.parse
 import aiohttp
+import gender_guesser.detector as gd
+GD = gd.Detector(case_sensitive=False)
 
 REF = os.environ.get("PROJECT_REF", "ndmpnrolasnmififwhah")
 TOKEN = os.environ["SUPABASE_ACCESS_TOKEN"]
@@ -47,7 +49,7 @@ def pick_name(text):
             g = [x for x in m.groups() if x]
             title = next((x for x in g if re.fullmatch(TITLES, x)), None)
             name = next((x for x in g if not re.fullmatch(TITLES, x)), None)
-            if name and not BAD_NAME.search(name): return name.strip(), title
+            if name and not BAD_NAME.search(name) and GD.get_gender(name.split()[0]) != "unknown": return name.strip(), title
     return None, None
 
 async def fetch(session, url):

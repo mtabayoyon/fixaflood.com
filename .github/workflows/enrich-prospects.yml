@@ -14,5 +14,5 @@ jobs:
       LIMIT: ${{ inputs.limit }}
     steps:
       - uses: actions/checkout@v4
-      - run: pip install aiohttp==3.10.10
+      - run: pip install aiohttp==3.10.10 gender-guesser==0.4.0
       - run: python3 tools/enrich_prospects.py
