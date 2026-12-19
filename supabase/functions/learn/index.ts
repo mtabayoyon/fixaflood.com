@@ -170,6 +170,29 @@ async function makeWorkspace(c: any) {
   return co.id;
 }
 
+
+// Weekly digest of portal suggestions (Monday 7am Pacific via pg_cron, or on demand from admin).
+async function feedbackDigest(sendTo: string) {
+  const since = new Date(Date.now() - 7 * 864e5).toISOString();
+  const { data: fresh } = await sb.from("portal_feedback").select("id,kind,body,email,page,plan,created_at,companies(name,kind)").eq("status", "new").order("created_at");
+  const { data: queue } = await sb.from("portal_feedback").select("body,priority,theme,companies(name)").eq("status", "planned").order("priority", { ascending: true, nullsFirst: false }).limit(30);
+  const { count: weekCount } = await sb.from("portal_feedback").select("id", { count: "exact", head: true }).gte("created_at", since);
+  const items = (fresh || []).map((f: any, i: number) => `${i + 1}. [${f.kind}] ${(f.companies?.name || "") + (f.companies?.kind === "estimator" ? " (estimator)" : "")}: ${String(f.body).slice(0, 600)}`).join("\n");
+  let summary = "";
+  if (items && ANTHROPIC) {
+    try {
+      const r = await fetch("https://api.anthropic.com/v1/messages", { method: "POST", headers: { "x-api-key": ANTHROPIC, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+        body: JSON.stringify({ model: MODEL, max_tokens: 1500, messages: [{ role: "user", content: `These are new feature suggestions and problem reports from users of the FixAFlood Pro Portal (restoration companies and independent estimators). Write a short weekly digest for the owner in plain HTML (only <h3>, <p>, <ul>, <li>, <b>): 1) group them into themes with a count each and the item numbers, 2) list any problems that sound like bugs first, 3) recommend the top 3 to build next and why (value to paying users, how many asked, effort guess S/M/L), 4) note anything to decline. Be concise.\n\n${items}` }] }) });
+      if (r.ok) { const j = await r.json(); summary = (j.content || []).map((c: any) => c.text || "").join("").replace(/```html|```/g, "").trim(); }
+    } catch (e) { console.log("DIGEST AI " + (e as Error).message); }
+  }
+  const q = (queue || []).map((x: any) => `<li>${x.priority ? "#" + x.priority + " " : ""}${esc(String(x.body).slice(0, 160))}${x.companies?.name ? " <span style=\"color:#6b7385\">(" + esc(x.companies.name) + ")</span>" : ""}</li>`).join("");
+  const list = (fresh || []).map((f: any, i: number) => `<li><b>${i + 1}.</b> ${esc(String(f.body).slice(0, 300))} <span style="color:#6b7385">(${esc(f.companies?.name || f.email || "")}, ${esc(f.kind)})</span></li>`).join("");
+  const html = box(`<h2 style="margin:0 0 6px">Portal suggestions this week</h2><p style="color:#6b7385;margin:0 0 14px">${weekCount || 0} received this week &middot; ${(fresh || []).length} waiting for a decision &middot; ${(queue || []).length} in the build queue</p>${summary || (list ? "" : "<p>No new suggestions this week.</p>")}${list ? "<h3>All new suggestions</h3><ol style=\"padding-left:18px\">" + list.replace(/<li><b>\d+\.<\/b> /g, "<li>") + "</ol>" : ""}${q ? "<h3>Build queue</h3><ul>" + q + "</ul>" : ""}<p style="margin-top:16px"><a href="${SITE}/admin/#videos" style="background:#1f6feb;color:#fff;text-decoration:none;padding:10px 16px;border-radius:8px;font-weight:bold">Queue, park or decline in admin</a></p>`);
+  await mail(sendTo, `FixAFlood weekly: ${(fresh || []).length} new feature suggestion${(fresh || []).length === 1 ? "" : "s"}`, html);
+  return { fresh: (fresh || []).length, queued: (queue || []).length };
+}
+
 async function staff(token: string) {
   const { data: u } = await sb.auth.getUser(token); const email = u?.user?.email?.toLowerCase(); if (!email) return null;
   const { data: a } = await sb.from("admins").select("role").ilike("email", email).maybeSingle(); return a ? email : null;
@@ -198,6 +221,11 @@ Deno.serve(async (req) => {
       return Response.redirect(SITE + "/claims-pros/?r=confirmed", 302);
     }
     const b = await req.json().catch(() => ({}));
+    if (b.action === "feedback_digest" && req.headers.get("x-cron-secret")) {
+      const { data: sec } = await sb.from("app_secrets").select("value").eq("name", "cron_secret").maybeSingle();
+      if (!sec || req.headers.get("x-cron-secret") !== sec.value) return out({ error: "Not allowed" }, 403);
+      return out(await feedbackDigest(PARTNERS));
+    }
     if (b.action === "profile_submit") {
       if (b.website_url) return out({ ok: true });
       const email = clip(b.email, 200).toLowerCase(), company = clip(b.company, 160), name = clip(b.name, 120);
@@ -314,10 +342,12 @@ Deno.serve(async (req) => {
       return out({ feedback: data || [] });
     }
     if (b.action === "feedback_set") {
-      if (!["new", "planned", "done", "declined"].includes(b.status)) return out({ error: "Bad status" }, 400);
-      await sb.from("portal_feedback").update({ status: b.status, admin_note: clip(b.note, 1000) || null }).eq("id", b.id);
+      if (!["new", "planned", "later", "done", "declined"].includes(b.status)) return out({ error: "Bad status" }, 400);
+      const pr = Number(b.priority); 
+      await sb.from("portal_feedback").update({ status: b.status, admin_note: clip(b.note, 1000) || null, priority: Number.isFinite(pr) && pr > 0 ? Math.round(pr) : null }).eq("id", b.id);
       return out({ ok: true });
     }
+    if (b.action === "feedback_digest") return out(await feedbackDigest(who));
     if (b.action === "reward_applied") { await sb.from("video_rewards").update({ applied: true }).eq("id", b.id); return out({ ok: true }); }
     return out({ error: "Unknown action" }, 400);
   } catch (e) {

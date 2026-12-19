@@ -1870,7 +1870,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
   // ================= Feature suggestions =================
   async function loadMyFeedback(){
     if (!co) return; const { data } = await db.from('portal_feedback').select('kind,body,status,admin_note,created_at').eq('company_id', co.id).order('created_at', { ascending: false }).limit(10);
-    const ST = { new: 'Received', planned: 'Planned', done: 'Built', declined: 'Not planned' };
+    const ST = { new: 'Received', planned: 'Planned', later: 'Maybe later', done: 'Built', declined: 'Not planned' };
     $('#fbMine').innerHTML = (data||[]).length ? '<b>Your suggestions</b>' + data.map(f => '<div style="border-top:1px solid var(--line);padding:6px 0">'+esc(f.body.slice(0,160))+(f.body.length>160?'...':'')+' <span class="muted">('+ST[f.status]+(f.admin_note?': '+esc(f.admin_note):'')+')</span></div>').join('') : '';
   }
   $('#fbBtn').onclick = () => { $('#fbModal').classList.remove('hide'); $('#fbMsg').textContent = ''; loadMyFeedback(); setTimeout(() => $('#fbText').focus(), 50); };
