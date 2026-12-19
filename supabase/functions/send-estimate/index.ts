@@ -378,7 +378,7 @@ Deno.serve(async (req) => {
 
 
     // ---- Collaborate with a local estimator (Script 090)
-    if (["collab_estimators", "collab_share", "collab_message", "collab_return", "collab_status"].includes(b.action)) {
+    if (["collab_estimators", "collab_share", "collab_message", "collab_return", "collab_status", "collab_file"].includes(b.action)) {
       const auth = req.headers.get("Authorization") || "";
       if (!auth.startsWith("Bearer ")) return out({ error: "Please sign in again." }, 401);
       const userDb = createClient(URL_, ANON, { global: { headers: { Authorization: auth } }, auth: { persistSession: false } });
@@ -435,6 +435,25 @@ Deno.serve(async (req) => {
       const want = String(b.as_company || ""); const side = (want && ids.has(want) && [c.to_company, c.from_company].includes(want)) ? want : ids.has(c.to_company) ? c.to_company : c.from_company, other = side === c.to_company ? c.from_company : c.to_company;
       const [{ data: me1 }, { data: them }] = await Promise.all([admin.from("companies").select("*").eq("id", side).single(), admin.from("companies").select("*").eq("id", other).single()]);
       const otherLead = side === c.to_company ? c.from_lead : c.to_lead;
+      if (b.action === "collab_file") {
+        // The restoration company's whole job file, live and read-only, for the estimator they shared it with.
+        if (side !== c.to_company || c.status === "declined" || c.status === "closed") return out({ error: "Not shared with you." }, 403);
+        const L = c.from_lead;
+        const [ld, ph, mp, mr, at, eq, dc, es] = await Promise.all([
+          admin.from("leads").select("first_name,last_name,phone,email,address,zip,damage_type,date_of_loss,property_type,insurance_company,claim_number,policy_number,adjuster_name,adjuster_phone,adjuster_email,tpa,description,answers,intake,first_visit").eq("id", L).single(),
+          admin.from("job_photos").select("path,room,caption,created_at").eq("lead_id", L).order("room").order("created_at").limit(400),
+          admin.from("moisture_points").select("id,room,location,material,dry_standard,dried_at").eq("lead_id", L).eq("archived", false).order("room"),
+          admin.from("moisture_readings").select("point_id,room,location,material,reading,taken_at").eq("lead_id", L).eq("is_default", false).order("taken_at"),
+          admin.from("atmospheric_readings").select("location,temp_f,rh,gpp,taken_at").eq("lead_id", L).eq("is_default", false).order("taken_at"),
+          admin.from("job_equipment").select("equipment,quantity,room,placed_on,removed_on").eq("lead_id", L).order("placed_on"),
+          admin.from("job_documents").select("title,kind,status,signed_at,public_token").eq("lead_id", L).neq("status", "void").order("created_at"),
+          admin.from("estimates").select("id,estimate_no,title,status,total,public_token,estimate_lines(section,description,qty,unit,unit_price)").eq("lead_id", L).neq("status", "void").order("created_at")]);
+        const paths = (ph.data || []).map((x: any) => x.path);
+        const urls: Record<string, string> = {};
+        if (paths.length) { const { data: sg } = await admin.storage.from("job-photos").createSignedUrls(paths, 3600); (sg || []).forEach((x: any) => { if (x.signedUrl) urls[x.path] = x.signedUrl; }); }
+        return out({ from: them.name, lead: ld.data, photos: (ph.data || []).map((x: any) => ({ room: x.room, caption: x.caption, at: x.created_at, url: urls[x.path] || null })),
+          points: mp.data || [], readings: mr.data || [], atmosphere: at.data || [], equipment: eq.data || [], documents: dc.data || [], estimates: es.data || [] });
+      }
       if (b.action === "collab_message") {
         const body = String(b.body || "").trim().slice(0, 4000); if (!body) return out({ error: "Write a message first." }, 400);
         await admin.from("collab_messages").insert({ collab_id: c.id, company_id: side, author: who, body });

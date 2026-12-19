@@ -1461,17 +1461,34 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
       h = '<div class="bar"><strong>Shared by '+esc(nm(incoming.from_company))+'</strong><span class="small muted" style="margin-left:auto">'+esc(ST[incoming.status]||incoming.status)+'</span></div>'
         + (incoming.package_token ? '<p class="small" style="margin:4px 0"><a target="_blank" rel="noopener" href="/p/?t='+esc(incoming.package_token)+'">Open their job file</a> (photos, documents and estimates)</p>' : '')
         + (incoming.note ? '<p class="small" style="white-space:pre-wrap;background:#f4f6f9;padding:8px;border-radius:8px">'+esc(incoming.note)+'</p>' : '')
+        + (incoming.status !== 'declined' ? '<details id="cFile" style="margin:8px 0"><summary><b>Their full job file</b> <span class="small muted">(live, read-only: photos, moisture, atmosphere, equipment, intake, documents, estimates)</span></summary><div id="cFileBody" class="small" style="margin-top:8px">Loading...</div></details>' : '')
         + (incoming.status !== 'declined' ? '<div class="bar" style="margin-top:6px"><select id="cRetEst">'+((myEst||[]).map(e => '<option value="'+e.id+'">'+esc(e.estimate_no||'')+' '+esc(e.title||'')+' '+money(e.total)+'</option>').join('') || '<option value="">Write an estimate first</option>')+'</select>'
           + '<button class="act" id="cRet">Send back to '+esc(nm(incoming.from_company))+'</button>'+(incoming.status==='sent'?'<button class="link red" id="cDecl">Decline</button>':'')+'</div>' : '')
         + thread(incoming);
     } else {
       h = '<div class="bar"><strong>Collaborate with a local estimator</strong><span style="margin-left:auto"></span><button class="act alt" id="cPickBtn">Choose an estimator</button></div>'
-        + '<p class="small muted" style="margin:4px 0">Share this job with an estimator on FixAFlood. It lands as a lead in their workspace with your photos, documents and estimates, you can message each other here, and they send the finished estimate back into this job as a draft.</p>'
+        + '<p class="small muted" style="margin:4px 0">Share this job with an estimator on FixAFlood. It lands as a lead in their workspace, and they can see this whole job file, read-only and always current: photos, moisture and atmospheric readings, equipment, intake, documents and estimates. You message each other here, and they send the finished estimate back into this job as a draft.</p>'
         + C.map(c => '<div style="border-top:1px solid var(--line);padding:8px 0"><div class="bar" style="margin:0"><b>'+esc(nm(c.to_company))+'</b><span class="small muted" style="margin-left:auto">'+esc(ST[c.status]||c.status)+'</span></div>'
           + (c.returned_estimate_id ? '<p class="small" style="margin:4px 0"><a href="/portal/estimate/?id='+c.returned_estimate_id+'">Review the estimate they sent back</a></p>' : '') + thread(c) + '</div>').join('')
         + '<div id="cPick"></div>';
     }
     el.innerHTML = h;
+    if ($('#cFile')) $('#cFile').addEventListener('toggle', async () => { const body = $('#cFileBody'); if (!$('#cFile').open || body.dataset.done) return; body.dataset.done = '1';
+      const r = await db.functions.invoke('send-estimate', { body: { action: 'collab_file', collab_id: incoming.id, as_company: co.id } });
+      const F = r.data || {}; if (r.error || F.error) { body.textContent = (F && F.error) || 'Could not load the job file.'; return; }
+      const d = x => x ? new Date(x).toLocaleDateString() : '', L = F.lead || {}, sec = (t, inner) => inner ? '<div style="margin:10px 0"><b>'+t+'</b>'+inner+'</div>' : '';
+      const kv = o => Object.entries(o||{}).filter(([k,v]) => v !== null && v !== '' && typeof v !== 'object').map(([k,v]) => '<div><span class="muted">'+esc(k.replace(/_/g,' '))+':</span> '+esc(v)+'</div>').join('');
+      const byPt = {}; (F.readings||[]).forEach(x => (byPt[x.point_id] = byPt[x.point_id] || []).push(x));
+      body.innerHTML = sec('Claim and property', kv({ damage: L.damage_type, date_of_loss: L.date_of_loss, property: L.property_type, address: [L.address, L.zip].filter(Boolean).join(' '), insurance: L.insurance_company, claim: L.claim_number, policy: L.policy_number, adjuster: [L.adjuster_name, L.adjuster_phone, L.adjuster_email].filter(Boolean).join(' · '), tpa: L.tpa }))
+        + sec('Intake answers', kv(L.intake)) + sec('First visit', kv((L.first_visit||{}).values || L.first_visit))
+        + sec('Photos ('+(F.photos||[]).length+')', (F.photos||[]).length ? '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">'+F.photos.filter(p=>p.url).map(p => '<a href="'+esc(p.url)+'" target="_blank" rel="noopener" title="'+esc((p.room||'')+' '+(p.caption||''))+'"><img src="'+esc(p.url)+'" style="height:80px;border-radius:6px"></a>').join('')+'</div>' : '')
+        + sec('Moisture points', (F.points||[]).map(p => { const R = byPt[p.id]||[], last = R[R.length-1]; return '<div>'+esc([p.room,p.location,p.material].filter(Boolean).join(' · '))+': '+(R.length ? R.map(x => esc(x.reading)).join(' → ') : 'no readings')+(p.dry_standard!=null?' <span class="muted">(dry standard '+esc(p.dry_standard)+')</span>':'')+(last && p.dry_standard!=null && Number(last.reading) <= Number(p.dry_standard) ? ' <b class="ok">dry</b>' : '')+'</div>'; }).join(''))
+        + sec('Atmosphere', (F.atmosphere||[]).map(a => '<div>'+d(a.taken_at)+' · '+esc(a.location||'')+': '+esc(a.temp_f)+'°F, '+esc(a.rh)+'% RH, '+esc(a.gpp)+' GPP</div>').join(''))
+        + sec('Equipment', (F.equipment||[]).map(q => '<div>'+esc(q.quantity)+' × '+esc(q.equipment)+(q.room?' in '+esc(q.room):'')+': '+d(q.placed_on)+' to '+(q.removed_on?d(q.removed_on):'still placed')+'</div>').join(''))
+        + sec('Documents', (F.documents||[]).map(x => '<div>'+(x.public_token ? '<a href="/sign/?doc='+esc(x.public_token)+'" target="_blank" rel="noopener">'+esc(x.title)+'</a>' : esc(x.title))+' <span class="muted">'+esc(x.status)+(x.signed_at?' '+d(x.signed_at):'')+'</span></div>').join(''))
+        + sec('Their estimates', (F.estimates||[]).map(x => '<div><b>'+esc(x.estimate_no||'')+'</b> '+esc(x.title||'')+' · '+money(x.total)+' <span class="muted">'+esc(x.status)+'</span>'+((x.estimate_lines||[]).length ? '<details><summary class="muted">'+x.estimate_lines.length+' lines</summary>'+x.estimate_lines.map(li => '<div>'+esc(li.section ? li.section+': ' : '')+esc(li.description)+' · '+esc(li.qty)+' '+esc(li.unit||'')+' @ '+money(li.unit_price)+'</div>').join('')+'</details>' : '')+'</div>').join(''))
+        + (L.description ? sec('Their notes', '<div style="white-space:pre-wrap">'+esc(L.description)+'</div>') : '');
+    });
     el.querySelectorAll('[data-csend]').forEach(b => b.onclick = async () => { const i = el.querySelector('[data-cmsg="'+b.dataset.csend+'"]'); const body = i.value.trim(); if (!body) return;
       b.disabled = true; const r = await db.functions.invoke('send-estimate', { body: { action: 'collab_message', collab_id: b.dataset.csend, body, as_company: co.id } }); b.disabled = false;
       if (r.error || (r.data && r.data.error)) return flash((r.data && r.data.error) || 'Could not send.', false); renderCollab(l); });
