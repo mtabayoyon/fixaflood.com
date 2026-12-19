@@ -1446,10 +1446,11 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
       b.disabled = true; const r = await db.functions.invoke('send-estimate', { body: { action: 'collab_message', collab_id: b.dataset.csend, body, as_company: co.id } }); b.disabled = false;
       if (r.error || (r.data && r.data.error)) return flash((r.data && r.data.error) || 'Could not send.', false); renderCollab(l); });
     if ($('#cRet')) $('#cRet').onclick = async () => { const id = $('#cRetEst').value; if (!id) return flash('Write the estimate on this job first.', false);
-      if (!confirm('Send this estimate back to '+nm(incoming.from_company)+'? It goes into their job as a draft.')) return;
+      const rb = $('#cRet'); if (!rb.dataset.sure) { rb.dataset.sure = '1'; rb.textContent = 'Tap again to send it (goes into their job as a draft)'; return; }
       const r = await db.functions.invoke('send-estimate', { body: { action: 'collab_return', collab_id: incoming.id, estimate_id: id, as_company: co.id } });
       if (r.error || (r.data && r.data.error)) return flash((r.data && r.data.error) || 'Could not send it back.', false); flash('Sent back. They got an email.', true); renderCollab(l); };
-    if ($('#cDecl')) $('#cDecl').onclick = async () => { const reason = prompt('Decline this job? Optional note for them:'); if (reason === null) return;
+    if ($('#cDecl')) $('#cDecl').onclick = async () => { const db2 = $('#cDecl'); if (!db2.dataset.sure) { db2.dataset.sure = '1'; db2.insertAdjacentHTML('afterend', '<input id="cDeclWhy" placeholder="Optional note for them" style="flex:1">'); db2.textContent = 'Confirm decline'; return; }
+      const reason = ($('#cDeclWhy')||{}).value || '';
       await db.functions.invoke('send-estimate', { body: { action: 'collab_status', collab_id: incoming.id, status: 'declined', reason, as_company: co.id } }); renderCollab(l); };
     if ($('#cPickBtn')) $('#cPickBtn').onclick = async () => { const box = $('#cPick'); box.innerHTML = '<p class="small muted">Loading estimators...</p>';
       const r = await db.functions.invoke('send-estimate', { body: { action: 'collab_estimators', lead_id: l.id } });
