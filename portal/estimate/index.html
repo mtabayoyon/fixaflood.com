@@ -98,6 +98,7 @@ tr.sec td{background:#f3f7fb;font-weight:700;color:var(--navy)}
     <div class="bar">
       <select id="tpl" style="min-width:280px"><option value="">Start from a template...</option></select> <select id="plist" title="Price list for this estimate"><option value="">My default price list</option></select>
       <button class="act alt hide" id="applyTpl">Add these lines again</button>
+      <button class="act alt" id="impPdf" title="Read the line items from an Xactimate, Symbility or carrier estimate PDF">Import Xactimate / PDF</button><input type="file" id="impFile" accept="application/pdf,.pdf" hidden>
       <span class="muted small" id="tplDesc"></span>
     </div>
     <div class="small" id="adjNote" style="margin-top:8px"></div>
@@ -341,6 +342,35 @@ tr.sec td{background:#f3f7fb;font-weight:700;color:var(--navy)}
   }
 
   // ---- add from template
+
+  // ---- Import an estimate PDF (Xactimate, Symbility, carrier or contractor): AI reads the line items
+  $('#impPdf').onclick = () => $('#impFile').click();
+  $('#impFile').onchange = async () => {
+    const f = $('#impFile').files[0]; $('#impFile').value = ''; if (!f) return;
+    if (f.size > 18 * 1024 * 1024) return flash('That PDF is over 18 MB. Export a smaller copy, or split it.', false);
+    const btn = $('#impPdf'); btn.disabled = true; btn.textContent = 'Reading the PDF... (up to a minute)';
+    try {
+      const b64 = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1]); r.onerror = rej; r.readAsDataURL(f); });
+      const { data: { session: s2 } } = await db.auth.getSession();
+      const C = window.FAF_CONFIG || {};
+      const j = await (await fetch(C.SUPABASE_URL + '/functions/v1/estimate-import', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: C.SUPABASE_KEY },
+        body: JSON.stringify({ access_token: s2 && s2.access_token, company_id: lead.company_id, pdf_base64: b64, filename: f.name }) })).json();
+      if (j.error) throw new Error(j.error);
+      const n = j.lines.length, m = j.matched || 0, total = j.lines.reduce((a, l) => a + (l.qty||0) * (l.unit_price||0), 0);
+      const repr = m ? confirm('Found ' + n + ' line items (' + money(total) + ') in ' + f.name + '. ' + m + ' match items on your price list.\n\nOK = reprice the matched items from your price list.\nCancel = keep the prices from the PDF.') : false;
+      let last = null;
+      j.lines.forEach(l => {
+        if (l.section && l.section !== last){ lines.push({ is_section: true, section: l.section, description: '', qty: 0, unit_price: 0 }); last = l.section; }
+        const p = l.item_code ? priceFor(l.item_code) : null;
+        lines.push({ item_code: l.item_code || null, section: l.section || null, description: l.description + (l.source_code && !l.item_code ? ' [' + l.source_code + ']' : ''), unit: l.unit || (p && p.unit) || 'EA',
+          qty: l.qty, unit_price: repr && p ? adjPrice(p.price) : l.unit_price, unit_cost: p && p.unit_cost != null ? Number(p.unit_cost) : null, _edited: true });
+      });
+      const mt = j.meta || {};
+      dirty = true; renderLines();
+      flash('Imported ' + n + ' lines' + (mt.source ? ' from ' + mt.source : '') + (mt.claim_number ? ', claim ' + mt.claim_number : '') + (j.truncated ? '. The estimate was very long, so the last lines may be missing: check the end.' : '. Check them, then Save.'), !j.truncated);
+    } catch (e) { flash(e.message || 'Import failed.', false); }
+    btn.disabled = false; btn.textContent = 'Import Xactimate / PDF';
+  };
   $('#applyTpl').onclick = () => { const t = templates.find(x=>x.id===$('#tpl').value); if (!t) return flash('Pick a template first.', false); loadTemplate(t, false); };
   function loadTemplate(t, replace){
     const tl = (t.estimate_template_lines||[]).slice().sort((a,b)=>(a.seq||0)-(b.seq||0));

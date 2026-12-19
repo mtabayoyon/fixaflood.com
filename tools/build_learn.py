@@ -299,7 +299,10 @@ CP_JS = """<script>
     var t0=new URLSearchParams(location.search).get('city'); if(t0)sel.value=t0; render();
   });
   var f=document.getElementById('cpf'), msg=document.getElementById('cpmsg');
-  f.addEventListener('submit',function(e){e.preventDefault(); var d=Object.fromEntries(new FormData(f).entries()); d.agree=!!f.agree.checked; d.xactimate=!!f.xactimate.checked; d.action='profile_submit';
+  function estMode(){ f.vertical.value='estimator'; f.prospect_id.value=''; document.getElementById('cpformh').textContent='Get free estimating access'; }
+  document.getElementById('cpEstGo').addEventListener('click',estMode);
+  if(/[?&]estimating=1/.test(location.search)||location.hash==='#estimating'){ estMode(); setTimeout(function(){document.getElementById('cpform').scrollIntoView();},300); }
+  f.addEventListener('submit',function(e){e.preventDefault(); var d=Object.fromEntries(new FormData(f).entries()); d.agree=!!f.agree.checked; d.xactimate=!!f.xactimate.checked; d.wants_tool=!!f.wants_tool.checked; d.action='profile_submit';
     var b=f.querySelector('button[type=submit]'); b.disabled=true; msg.textContent='Sending...';
     fetch(C.SUPABASE_URL+'/functions/v1/learn',{method:'POST',headers:{'Content-Type':'application/json',apikey:C.SUPABASE_KEY},body:JSON.stringify(d)}).then(function(x){return x.json()}).then(function(j){
       b.disabled=false; if(j.error){msg.style.color='#b42318';msg.textContent=j.error;return;}
@@ -315,7 +318,8 @@ def build_claims():
 <h1>Adjuster &amp; Estimator Directory</h1>
 <p class="lead">Public adjusters, independent insurance adjusters and estimating services in FixAFlood cities. Restoration companies use it to find the people who move claims forward; homeowners use it to find a public adjuster.</p>
 <div id="cpdone"></div>
-<p><a class="btn btn-primary" href="#cpform">Claim or add your free listing</a></p>
+<div class="lnote" style="border-color:#bcd3ee;background:#f3f8fe"><b>Estimators and adjusters: get free access to the FixAFlood estimating tool.</b> Write line-item restoration estimates from a 400+ item price list priced for your market, import Xactimate or carrier estimate PDFs, save price lists for carriers and TPAs, use templates, send e-sign documents and PDF claim packages. Sign up below and your workspace login arrives as soon as you confirm your email.
+<p style="margin:10px 0 0"><a class="btn btn-primary" href="#cpform" id="cpEstGo">Get free estimating access</a> <a class="btn btn-ghost" href="#cpform">Claim or add your free listing</a></p></div>
 <div class="bar" style="flex-wrap:wrap;gap:8px;margin:12px 0"><select id="cpcity" style="padding:9px;border:1px solid var(--line);border-radius:8px"><option value="">All cities</option></select>
 <select id="cptype" style="padding:9px;border:1px solid var(--line);border-radius:8px"><option value="">All types</option><option value="public_adjuster">Public adjusters</option><option value="adjuster">Independent adjusters</option><option value="estimator">Estimating services</option></select>
 <input id="cpq" placeholder="Search by name" style="padding:9px;border:1px solid var(--line);border-radius:8px;min-width:200px"> <span class="m" id="cpcount"></span></div>
@@ -324,7 +328,7 @@ def build_claims():
 <section class="wrap narrow" id="cpform" style="max-width:820px;padding:20px 0">
 <h2 id="cpformh">Claim your listing or add your profile</h2>
 <p>Listing is <b>free</b>. Verified profiles show a Verified badge, your license, the areas you cover and a short bio, and sort to the top in your city.</p>
-<p class="lnote"><b>Estimators:</b> you also get a <b>free FixAFlood estimating workspace</b> as soon as you confirm your email. Write line-item restoration estimates from a 400+ item price list priced for your market, save lists for carriers and TPAs, start from templates and send PDF claim packages. Then tell us what to build next with the "Suggest a feature" button.</p>
+<p class="lnote"><b>Estimators:</b> pick "Estimating service" and you also get a <b>free FixAFlood estimating workspace</b> as soon as you confirm your email. Then tell us what to build next with the "Suggest a feature" button in the portal.</p>
 <form id="cpf" class="lform" novalidate>
 <input type="hidden" name="prospect_id">
 <label>You are a</label><select name="vertical"><option value="public_adjuster">Public adjuster</option><option value="adjuster">Independent adjuster</option><option value="estimator">Estimating service</option></select>
@@ -342,6 +346,7 @@ def build_claims():
 <label>Short bio</label><textarea name="bio" maxlength="1500" placeholder="Claim types you handle, years in the field, certifications."></textarea>
 <label>Languages (optional)</label><input name="languages" maxlength="120">
 <label style="font-weight:400;display:flex;gap:8px"><input type="checkbox" name="xactimate" style="width:auto"> I write estimates in Xactimate</label>
+<label style="font-weight:400;display:flex;gap:8px"><input type="checkbox" name="wants_tool" checked style="width:auto"> Give me free access to the FixAFlood estimating tool</label>
 <input name="website_url" tabindex="-1" autocomplete="off" style="position:absolute;left:-9999px" aria-hidden="true">
 <label style="font-weight:400;display:flex;gap:8px;align-items:flex-start"><input type="checkbox" name="agree" style="width:auto;margin-top:4px"> I work for this business and the information is accurate. I agree to the <a href="/terms/">terms</a>.</label>
 <p><button class="btn btn-primary" type="submit">Submit</button> <span id="cpmsg" class="m"></span></p>

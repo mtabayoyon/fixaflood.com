@@ -146,7 +146,7 @@ async function approvedEmail(v: any) {
 // Free estimator workspace: a portal company (kind "estimator") with estimates, price lists, templates and the claim
 // package, priced for its city. Created when an estimating service confirms its email.
 async function makeWorkspace(c: any) {
-  if (c.company_id || c.vertical !== "estimator") return null;
+  if (c.company_id || !(c.vertical === "estimator" || c.wants_tool)) return null;
   const email = String(c.email).toLowerCase();
   const { data: mem } = await sb.from("company_members").select("company_id").ilike("email", email).limit(1);
   if (mem && mem.length) { await sb.from("claims_pro_profiles").update({ company_id: mem[0].company_id }).eq("id", c.id); return null; }
@@ -169,7 +169,7 @@ async function makeWorkspace(c: any) {
   // starter estimate templates (Allied's job templates; they reprice from the new company's own list)
   const { data: src } = await sb.from("companies").select("id").eq("name", "Allied Restoration Company").order("created_at").limit(1);
   if (src && src.length) { const ct = await sb.rpc("copy_estimate_templates", { src: src[0].id, dst: co.id }); if (ct.error) console.log("TEMPLATE COPY " + ct.error.message); }
-  await mail(email, "Your free FixAFlood estimating workspace is ready", box(`<h2 style="margin:0 0 10px">Your estimating workspace is ready</h2><p>Hi ${esc(String(c.name || "").split(" ")[0] || "there")},</p><p>Along with your directory profile, <b>${esc(c.company)}</b> now has a free estimator workspace in the FixAFlood Pro Portal:</p><ul><li>Write line-item restoration estimates from a 400+ item price list${terr ? ", already priced for " + esc(terr.city) : ""}</li><li>Raise or lower the whole list, change single items, and save lists for TPA, carrier or cash jobs</li><li>Start from templates, add photos, and send a PDF claim package</li><li>Tell us what to build next with the <b>Suggest a feature</b> button. Estimators shape this tool.</li></ul><p style="margin:18px 0"><a href="${link}" style="background:#1f6feb;color:#fff;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:bold">Set your password and sign in</a></p><p style="font-size:13px;color:#6b7385">This link works once. After that, sign in at fixaflood.com/portal with ${esc(email)}.</p>`));
+  await mail(email, "Your free FixAFlood estimating workspace is ready", box(`<h2 style="margin:0 0 10px">Your estimating workspace is ready</h2><p>Hi ${esc(String(c.name || "").split(" ")[0] || "there")},</p><p>Along with your directory profile, <b>${esc(c.company)}</b> now has a free estimating workspace in the FixAFlood Pro Portal:</p><ul><li>Write line-item restoration estimates from a 400+ item price list${terr ? ", already priced for " + esc(terr.city) : ""}</li><li>Raise or lower the whole list, change single items, and save lists for TPA, carrier or cash jobs</li><li>Import Xactimate or carrier estimate PDFs, start from templates, send e-sign documents and PDF claim packages</li><li>Tell us what to build next with the <b>Suggest a feature</b> button. Estimators shape this tool.</li></ul><p style="margin:18px 0"><a href="${link}" style="background:#1f6feb;color:#fff;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:bold">Set your password and sign in</a></p><p style="font-size:13px;color:#6b7385">This link works once. After that, sign in at fixaflood.com/portal with ${esc(email)}.</p>`));
   return co.id;
 }
 
@@ -243,7 +243,7 @@ Deno.serve(async (req) => {
       if ((count || 0) >= 5) return out({ error: "Too many submissions today. Try again tomorrow." }, 429);
       const { data: row, error } = await sb.from("claims_pro_profiles").insert({ prospect_id, vertical: b.vertical, territory_slug: clip(b.territory_slug, 80) || null, name, company, title: clip(b.title, 80),
         email, phone: clip(b.phone, 40), website: clip(b.website, 200), address: clip(b.address, 200), license_no: clip(b.license_no, 80), license_states: clip(b.license_states, 120),
-        areas: clip(b.areas, 300), bio: clip(b.bio, 1500), xactimate: !!b.xactimate, languages: clip(b.languages, 120) }).select("token").single();
+        areas: clip(b.areas, 300), bio: clip(b.bio, 1500), xactimate: !!b.xactimate, languages: clip(b.languages, 120), wants_tool: b.vertical === "estimator" || !!b.wants_tool }).select("token").single();
       if (error) return out({ error: error.message }, 400);
       await mail(email, "Confirm your FixAFlood profile", box(`<h2 style="margin:0 0 10px">One click to confirm</h2><p>Thanks for ${prospect_id ? "claiming" : "adding"} <b>${esc(company)}</b> on the FixAFlood Adjuster &amp; Estimator Directory. Confirm your email and our team will verify your profile, usually within one business day.</p><p style="margin:18px 0"><a href="${FN}?pconfirm=${row.token}" style="background:#1f6feb;color:#fff;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:bold">Confirm my email</a></p><p style="font-size:13px;color:#6b7385">Listing on FixAFlood is free. Didn't request this? Ignore this email.</p>`));
       return out({ ok: true });
