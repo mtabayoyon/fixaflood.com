@@ -413,7 +413,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
     estimate_sent: ['Follow up for the signature', 5], won: ['Place equipment and start the drying log', 1], drying: ['Daily readings until every point is dry', 5],
     dry: ['Pick up equipment, get the removal form signed', 3], repairs: ['Finish repairs and do the final walkthrough', 30], completed: ['Send the invoice', 3],
     invoiced: ['Collect payment', 30], paid: ['Request a review', 7], review_requested: ['Done', 9999], lost: ['', 9999], in_progress: ['Daily readings until every point is dry', 5] };
-  const flowIdx = k => { const i = STAGES.findIndex(s => s[0] === (k === 'in_progress' ? 'drying' : k)); return i < 0 ? 0 : i; };
+  const flowIdx = k => { const i = STAGES.findIndex(s => s[0] === (k === 'in_progress' && STAGES.some(x => x[0] === 'drying') ? 'drying' : k)); return i < 0 ? 0 : i; };
   const daysIn = l => (Date.now() - new Date(l.stage_changed_at || l.received_at)) / 86400000;
   const stageName = k => (STAGES.find(s=>s[0]===k)||[k,k])[1];
   const ago = d => { const m = (Date.now()-new Date(d))/60000; return m<60 ? Math.max(1,Math.round(m))+'m ago' : m<1440 ? Math.round(m/60)+'h ago' : Math.round(m/1440)+'d ago'; };
@@ -621,7 +621,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
     const ownOpt = document.querySelector('#tmRole option[value="owner"]'); if (ownOpt) ownOpt.disabled = myRole !== 'owner';
     // New companies only get the profile until FixAFlood verifies them (staff always see everything)
     const cr = await db.from('companies').select('verified,onboarding_status,portal_suite').eq('id', co.id).single();
-    feats = null; try { const fr = await db.rpc('company_features', { cid: co.id }); if (!fr.error) feats = fr.data; } catch(_){}
+    feats = null; try { const fr = await db.rpc('company_features', { cid: co.id }); if (!fr.error) feats = fr.data; } catch(_){} setWorkflowMode(feats && feats._kind === 'estimator');
     isStaffNow = !!st;
     $('#estBanner').classList.toggle('hide', !(feats && feats._kind === 'estimator'));
     if (feats && feats._kind === 'estimator') { const pb = document.querySelector('.tabs button[data-tab="profile"]'); if (pb) pb.textContent = 'Branding & profile'; }
@@ -772,7 +772,16 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
     const ptsD = (pts.data||[]).filter(p => p.dry_standard != null), allDry = ptsD.length > 0 && ptsD.every(p => last[p.id] && Number(last[p.id].reading) <= Number(p.dry_standard));
     const days = new Set((rds.data||[]).map(r => new Date(r.taken_at).toDateString())).size;
     const eqs = eq.data||[], invs = inv.data||[], r = flowIdx(l.stage), past = k => r >= flowIdx(k);
-    const steps = [
+    const nEstQ = (es.data||[]).length, estOut = (es.data||[]).some(e => ['sent','signed'].includes(e.status));
+    const steps = estMode ? [
+      ['Contacted', !!l.first_contact_at || past('contacted')],
+      ['Claim and insurance info', !!l.insurance_company],
+      ['Site visit, scan or photos', (ph.count||0) > 0 || past('in_progress')],
+      ['Estimate written', nEstQ > 0 || past('estimate_sent')],
+      ['Sent for review', estOut || past('estimate_sent')],
+      ['Approved', past('won')],
+      ['Invoice sent', invs.length > 0 && invs.some(i => i.status !== 'draft') || past('invoiced')],
+      ['Paid in full', invs.length > 0 && invs.every(i => i.status === 'paid') || past('paid')]] : [
       ['Contacted', !!l.first_contact_at || past('contacted')],
       ['Inspection done', past('estimate_sent')],
       ['Work authorization signed', signed(['eswa_residential','eswa_commercial','eswa_tpa']) || past('won')],
@@ -820,6 +829,21 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
   // Phases: the 12 stages grouped into 5 columns so the whole pipeline fits on one screen
   const PHASES = [['Leads', ['new','contacted','inspection_scheduled','estimate_sent']], ['Mitigation / Production', ['won','drying','dry','in_progress']],
     ['Repairs', ['repairs','completed']], ['Billing', ['invoiced','paid']], ['Closed', ['review_requested','lost']]];
+  // Estimator workspaces get their own workflow on the same stage values: intake, scan, write, with the adjuster, approved, billed.
+  const R_STAGES = STAGES.slice(), R_FLOW = Object.assign({}, FLOW), R_PHASES = PHASES.slice();
+  const E_STAGES = [['new','File received'],['contacted','Contacted'],['inspection_scheduled','Site visit / scan'],['in_progress','Writing estimate'],['estimate_sent','Sent for review'],
+    ['repairs','Revisions & supplements'],['won','Approved'],['invoiced','Invoiced'],['paid','Paid'],['lost','Lost']];
+  const E_FLOW = { new: ['Call the client and get the file', 0.1], contacted: ['Book the site visit or get the scan', 1], inspection_scheduled: ['Inspect, scan and photograph', 2],
+    in_progress: ['Write the estimate', 2], estimate_sent: ['Follow up with the adjuster', 5], repairs: ['Answer the revision or write the supplement', 3],
+    won: ['Send your invoice', 2], invoiced: ['Collect payment', 30], paid: ['Done', 9999], lost: ['', 9999] };
+  const E_PHASES = [['Intake', ['new','contacted','inspection_scheduled']], ['Writing', ['in_progress']], ['With the adjuster', ['estimate_sent','repairs']], ['Approved & billing', ['won','invoiced']], ['Closed', ['paid','lost']]];
+  let estMode = false;
+  function setWorkflowMode(on){
+    estMode = !!on;
+    STAGES.splice(0, STAGES.length, ...(on ? E_STAGES : R_STAGES));
+    Object.keys(FLOW).forEach(k => delete FLOW[k]); Object.assign(FLOW, on ? E_FLOW : R_FLOW);
+    PHASES.splice(0, PHASES.length, ...(on ? E_PHASES : R_PHASES));
+  }
   let boardMode = (() => { try { return localStorage.getItem('fafBoard') || 'phases'; } catch(_){ return 'phases'; } })();
   function renderBoard(){
     const list = filtered($('#q').value);
@@ -878,18 +902,19 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
       + '<div class="contact">'+(l.phone?'<a href="tel:'+esc(l.phone)+'">Call '+esc(l.phone)+'</a><a class="alt" href="sms:'+esc(l.phone)+'">Text</a>':'')
       + (l.email?'<a class="alt" href="mailto:'+esc(l.email)+'">Email</a>':'')+(l.address?'<a class="alt" target="_blank" href="https://maps.google.com/?q='+encodeURIComponent((l.address||'')+' '+(l.zip||''))+'">Map</a>':'')
       + (l.photos_url?'<a class="alt" target="_blank" href="'+esc(l.photos_url)+'">Photos</a>':'')+'</div>'
-      + (hasSuite ? '<div class="faf-qa">'+[['intake','Intake &amp; insurance'],['visit','First visit'],['photos','Photos'],['moisture','Moisture'],['equip','Equipment'],['est','Estimate'],['docs','Sign documents'],['inv','Invoice'],['pkg','Job package'],['note','Add note']]
+      + (hasSuite ? '<div class="faf-qa">'+(estMode ? [['intake','Intake &amp; claim'],['photos','Site photos'],['est','Scan &amp; write estimate'],['docs','Send for signature'],['pkg','Send to adjuster'],['inv','Invoice'],['note','Add note']]
+            : [['intake','Intake &amp; insurance'],['visit','First visit'],['photos','Photos'],['moisture','Moisture'],['equip','Equipment'],['est','Estimate'],['docs','Sign documents'],['inv','Invoice'],['pkg','Job package'],['note','Add note']])
           .map((q, i) => '<button type="button" data-qa="'+q[0]+'">'+(q[0] !== 'note' ? '<span class="n">Step '+(i+1)+'</span>' : '<span class="n">Anytime</span>')+q[1]+'</button>').join('')+'</div>' : '<div class="faf-qa"><button type="button" data-qa="intake">Intake &amp; insurance</button><button type="button" data-qa="note">Add note</button></div>')
       + '<div class="card faf-next" id="flowCard"></div>'
       + (l.description||l.answers ? '<div class="card"><strong>What the customer told us</strong><pre class="small" style="margin-top:6px">'+esc(l.description||'')+(l.answers?'\n\n'+esc(l.answers):'')+'</pre></div>' : '')
       + '<div class="card" id="intakeCard" data-step="Step 1 &middot; Intake"></div>'
       + '<div class="card" id="insCard" data-step="Step 1 &middot; Insurance"></div>'
-      + '<div class="card" id="jobCard" data-step="Steps 2-5 &middot; First visit, photos, moisture, equipment"></div>'
-      + '<div class="card" id="estCard" data-step="Step 6 &middot; Estimate"></div>'
+      + '<div class="card" id="jobCard" data-step="'+(estMode?'Step 2 &middot; Site photos and notes':'Steps 2-5 &middot; First visit, photos, moisture, equipment')+'"></div>'
+      + '<div class="card" id="estCard" data-step="'+(estMode?'Step 3 &middot; Scan and write the estimate':'Step 6 &middot; Estimate')+'"></div>'
       + '<div class="card" id="collabCard"></div>'
-      + '<div class="card" id="docCard" data-step="Step 7 &middot; Sign documents"></div>'
-      + '<div class="card" id="invCard" data-step="Step 8 &middot; Invoice"></div>'
-      + '<div class="card" id="pkgCard" data-step="Step 9 &middot; Job package"></div>'
+      + '<div class="card" id="docCard" data-step="'+(estMode?'Step 4 &middot; Send for signature':'Step 7 &middot; Sign documents')+'"></div>'
+      + '<div class="card" id="invCard" data-step="'+(estMode?'Step 6 &middot; Invoice':'Step 8 &middot; Invoice')+'"></div>'
+      + '<div class="card" id="pkgCard" data-step="'+(estMode?'Step 5 &middot; Send to the adjuster':'Step 9 &middot; Job package')+'"></div>'
       + '<div class="card"><strong>Activity</strong><div class="bar" style="margin-top:8px"><select id="aKind"><option value="note">Note</option><option value="call">Call</option><option value="text">Text</option><option value="email">Email</option></select>'
       + '<input id="aBody" placeholder="What happened?" style="flex:1"><button class="act alt" id="aAdd">Add</button></div>'
       + '<div class="tl">'+(acts||[]).map(a=>'<div><div class="k">'+esc(a.kind)+' &middot; '+esc(a.author_email||'')+' &middot; '+new Date(a.created_at).toLocaleString()+'</div>'+esc(a.body)+'</div>').join('')+'</div></div>'
