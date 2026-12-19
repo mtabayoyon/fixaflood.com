@@ -350,6 +350,22 @@ Deno.serve(async (req) => {
       await mail(email, "Confirm your FixAFlood Learn video", box(`<h2 style="margin:0 0 10px">One click to send it for review</h2><p>Thanks for sharing "${esc(title)}". Confirm your email and we'll review it right away.</p><p style="margin:18px 0"><a href="${FN}?confirm=${row.token}" style="background:#1f6feb;color:#fff;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:bold">Confirm and submit</a></p><p style="font-size:13px;color:#6b7385">Didn't share a video? Ignore this email.</p>`));
       return out({ ok: true });
     }
+    // ---- a workspace member edits its own directory listing (adjusters and estimators)
+    if (b.action === "my_listing" || b.action === "my_listing_save") {
+      const { data: u } = await sb.auth.getUser(String(b.access_token || "")); const em = u?.user?.email?.toLowerCase();
+      if (!em) return out({ error: "Please sign in again." }, 401);
+      const cid = clip(b.company_id, 60);
+      const { data: m } = await sb.from("company_members").select("role").eq("company_id", cid).ilike("email", em).maybeSingle();
+      if (!m) return out({ error: "Not allowed" }, 403);
+      const { data: p } = await sb.from("claims_pro_profiles").select("id,status,vertical,name,company,title,phone,website,address,license_no,license_states,areas,bio,xactimate,languages,territory_slug").eq("company_id", cid).order("created_at", { ascending: false }).limit(1).maybeSingle();
+      if (b.action === "my_listing") return out({ listing: p || null });
+      if (!p) return out({ error: "No directory listing for this workspace." }, 404);
+      const patch: any = { name: clip(b.name, 120) || p.name, company: clip(b.company, 160) || p.company, title: clip(b.title, 120) || null, phone: clip(b.phone, 40) || null,
+        website: clip(b.website, 200) || null, address: clip(b.address, 300) || null, license_no: clip(b.license_no, 120) || null, license_states: clip(b.license_states, 200) || null,
+        areas: clip(b.areas, 600) || null, bio: clip(b.bio, 1500) || null, xactimate: !!b.xactimate, languages: clip(b.languages, 200) || null };
+      const { error } = await sb.from("claims_pro_profiles").update(patch).eq("id", p.id);
+      return error ? out({ error: error.message }, 400) : out({ ok: true });
+    }
     // ---- staff
     const who = await staff(String(b.access_token || ""));
     if (!who) return out({ error: "Not allowed" }, 403);
@@ -382,7 +398,7 @@ Deno.serve(async (req) => {
       if (!["verified", "rejected", "removed"].includes(b.status)) return out({ error: "Bad status" }, 400);
       await sb.from("claims_pro_profiles").update({ status: b.status, ...(b.status === "verified" ? { verified_at: new Date().toISOString() } : {}) }).eq("id", c.id);
       if (b.status === "verified" && !c.company_id) { try { await makeWorkspace(c); } catch (e) { console.log("WORKSPACE ERROR " + (e as Error).message); } }
-      if (b.status === "verified" && c.status !== "verified") await mail(c.email, "Your FixAFlood profile is verified", box(`<h2 style="margin:0 0 10px">You're verified</h2><p><b>${esc(c.company)}</b> now shows as Verified on the FixAFlood Adjuster &amp; Estimator Directory, where restoration companies in your area look for adjusters and estimators.</p><p><a href="${SITE}/claims-pros/">See the directory</a></p><p>Want more visibility? Share a short how-to video on <a href="${SITE}/learn/share/">FixAFlood Learn</a> and earn an Expert badge.</p>`));
+      if (b.status === "verified" && c.status !== "verified") await mail(c.email, "Your FixAFlood profile is verified", box(`<h2 style="margin:0 0 10px">You're verified</h2><p><b>${esc(c.company)}</b> now shows as Verified on the FixAFlood Adjuster &amp; Estimator Directory, where restoration companies in your area look for adjusters and estimators.</p><p><a href="${SITE}/claims-pros/">See the directory</a></p>${(c.company_id || c.wants_tool || c.vertical === "estimator") ? `<p><b>Your estimating workspace and listing</b></p><ol><li>Sign in at <a href="${SITE}/portal/">fixaflood.com/portal</a> with ${esc(c.email)} (use "Forgot password" if you haven't set one).</li><li>Open <b>Company</b>, then <b>Branding &amp; profile</b>: upload your logo and set your address and license so every estimate and PDF carries your brand.</li><li>On the same page, <b>Your directory listing</b> lets you edit your bio, service areas, licenses and contact details anytime.</li><li>Click <b>+ Add lead</b> to start a project, open it and click <b>Estimate</b>.</li></ol>` : ""}<p>Want more visibility? Share a short how-to video on <a href="${SITE}/learn/share/">FixAFlood Learn</a> and earn an Expert badge.</p>`));
       if (b.status === "rejected" && c.status !== "rejected" && b.reason) await mail(c.email, "About your FixAFlood profile", box(`<p>We couldn't verify <b>${esc(c.company)}</b>: ${esc(clip(b.reason, 600))}</p><p>Reply to this email if you have questions.</p>`));
       return out({ ok: true });
     }

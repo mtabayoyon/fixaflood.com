@@ -227,6 +227,11 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
       <div class="bar owner-edit" style="margin-top:12px"><button class="act" id="profSave">Save profile</button></div>
       <p class="muted small" id="profNote"></p>
     </div>
+    <div class="card hide" id="listingCard" style="max-width:820px">
+      <div class="bar"><strong>Your directory listing</strong><span class="muted small">How you appear on the FixAFlood Adjuster &amp; Estimator Directory.</span><span style="margin-left:auto"></span><a href="/claims-pros/" target="_blank" rel="noopener" class="small">View the directory</a></div>
+      <div id="listingForm" class="form3" style="margin-top:10px"></div>
+      <div class="bar" style="margin-top:10px"><button class="act owner-edit" id="listingSave">Save listing</button><span id="listingMsg" class="small muted"></span></div>
+    </div>
   </section>
   <section id="tab-gphuddle" class="hide">
     <div class="card"><div class="bar"><strong>Weekly Huddle</strong><span class="small muted" id="gpWeekLbl"></span><span style="margin-left:auto"></span>
@@ -1862,7 +1867,22 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
     ['default_terms','Default estimate terms']];
   const REVIEW_SITES = [["google_review_url", "Google", "From Google Business Profile: Ask for reviews"], ["yelp_url", "Yelp", "Your Yelp business page"], ["facebook_url", "Facebook", "Your Facebook page reviews tab"], ["bbb_url", "BBB", "Your Better Business Bureau profile"], ["angi_url", "Angi", "Your Angi profile"], ["homeadvisor_url", "HomeAdvisor", "Your HomeAdvisor profile"], ["nextdoor_url", "Nextdoor", "Your Nextdoor business page"], ["houzz_url", "Houzz", "Your Houzz profile"], ["thumbtack_url", "Thumbtack", "Your Thumbtack profile"], ["other_review_url", "Other site", "Any other review site"]];
   let prof = null;
+  async function loadListing(){
+    const card = $('#listingCard'); if (!card) return;
+    const { data: { session: s2 } } = await db.auth.getSession(); const C = window.FAF_CONFIG || {};
+    const call = body => fetch(C.SUPABASE_URL + '/functions/v1/learn', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: C.SUPABASE_KEY }, body: JSON.stringify(Object.assign({ access_token: s2 && s2.access_token, company_id: co.id }, body)) }).then(r => r.json());
+    const j = await call({ action: 'my_listing' }); const L = j.listing;
+    card.classList.toggle('hide', !L); if (!L) return;
+    const F = [['name','Your name'],['title','Title'],['company','Company'],['phone','Phone'],['website','Website'],['address','Address'],['license_no','License number'],['license_states','Licensed states'],['languages','Languages'],['areas','Service areas'],['bio','About you']];
+    $('#listingForm').innerHTML = F.map(([k,n]) => '<label'+(k==='bio'||k==='areas'?' style="grid-column:1/-1"':'')+'>'+n+(k==='bio'?'<textarea data-lk="bio" rows="4" style="width:100%">'+esc(L.bio||'')+'</textarea>':'<input data-lk="'+k+'" value="'+esc(L[k]||'')+'">')+'</label>').join('')
+      + '<label style="grid-column:1/-1"><input type="checkbox" data-lk="xactimate"'+(L.xactimate?' checked':'')+'> I write in Xactimate</label>'
+      + '<p class="small muted" style="grid-column:1/-1;margin:0">Status: '+esc(L.status)+(L.status==='verified'?' (shows the Verified badge)':'')+'</p>';
+    $('#listingSave').onclick = async () => { const body = { action: 'my_listing_save' };
+      $('#listingForm').querySelectorAll('[data-lk]').forEach(x => body[x.dataset.lk] = x.type === 'checkbox' ? x.checked : x.value);
+      $('#listingMsg').textContent = 'Saving...'; const r = await call(body); $('#listingMsg').textContent = r.error ? r.error : 'Saved. The directory shows it now.'; };
+  }
   async function loadProfile(){
+    loadListing().catch(() => {});
     const { data, error } = await db.from('companies').select('*').eq('id', co.id).single(); if (error) return flash(error.message, false);
     prof = data; const canEdit = isOwner;
     $('#profForm').innerHTML = PROF.map(([k,n]) => '<label'+(k==='default_terms'||k==='license_info'||k==='insurance_info'?' style="grid-column:1/-1"':'')+'>'+n
