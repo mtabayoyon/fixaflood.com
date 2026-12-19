@@ -166,6 +166,9 @@ async function makeWorkspace(c: any) {
   await sb.from("company_members").insert({ company_id: co.id, email, name: c.name, role: "owner", notify_leads: false, invited_at: new Date().toISOString() });
   await sb.from("claims_pro_profiles").update({ company_id: co.id }).eq("id", c.id);
   const rb = await sb.rpc("rebuild_company_prices", { cid: co.id }); if (rb.error) console.log("PRICE REBUILD " + rb.error.message);
+  // starter estimate templates (Allied's job templates; they reprice from the new company's own list)
+  const { data: src } = await sb.from("companies").select("id").eq("name", "Allied Restoration Company").order("created_at").limit(1);
+  if (src && src.length) { const ct = await sb.rpc("copy_estimate_templates", { src: src[0].id, dst: co.id }); if (ct.error) console.log("TEMPLATE COPY " + ct.error.message); }
   await mail(email, "Your free FixAFlood estimating workspace is ready", box(`<h2 style="margin:0 0 10px">Your estimating workspace is ready</h2><p>Hi ${esc(String(c.name || "").split(" ")[0] || "there")},</p><p>Along with your directory profile, <b>${esc(c.company)}</b> now has a free estimator workspace in the FixAFlood Pro Portal:</p><ul><li>Write line-item restoration estimates from a 400+ item price list${terr ? ", already priced for " + esc(terr.city) : ""}</li><li>Raise or lower the whole list, change single items, and save lists for TPA, carrier or cash jobs</li><li>Start from templates, add photos, and send a PDF claim package</li><li>Tell us what to build next with the <b>Suggest a feature</b> button. Estimators shape this tool.</li></ul><p style="margin:18px 0"><a href="${link}" style="background:#1f6feb;color:#fff;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:bold">Set your password and sign in</a></p><p style="font-size:13px;color:#6b7385">This link works once. After that, sign in at fixaflood.com/portal with ${esc(email)}.</p>`));
   return co.id;
 }
