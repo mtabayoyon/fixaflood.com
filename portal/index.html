@@ -618,6 +618,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
     feats = null; try { const fr = await db.rpc('company_features', { cid: co.id }); if (!fr.error) feats = fr.data; } catch(_){}
     isStaffNow = !!st;
     $('#estBanner').classList.toggle('hide', !(feats && feats._kind === 'estimator'));
+    if (feats && feats._kind === 'estimator') { const pb = document.querySelector('.tabs button[data-tab="profile"]'); if (pb) pb.textContent = 'Branding & profile'; }
     $('#fbBtn').classList.remove('hide');
     hasSuite = !!st || (feats ? feats.suite !== false : !!(cr.data && cr.data.portal_suite));
     const pending = !st && cr.data && cr.data.onboarding_status && cr.data.onboarding_status !== 'live' && !cr.data.verified;

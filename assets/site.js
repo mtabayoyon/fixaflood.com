@@ -377,3 +377,42 @@
   if (p === "/" || p === "/index.html" || /^\/(portal|admin|sign|invoice|worker|r|p|pros|pricing|territories|coaching)\//.test(p) || window.__fafChat) return;
   var s = document.createElement("script"); s.src = "/assets/answer-chat.js"; s.defer = true; document.body.appendChild(s);
 })();
+
+// "Suggest an idea" tab on public pages: goes into the same build queue as portal suggestions.
+(function () {
+  var p = location.pathname;
+  if (/^\/(portal|admin|sign|invoice|worker)\//.test(p) || window.__fafNoIdea) return;
+  var FN = "https://ndmpnrolasnmififwhah.supabase.co/functions/v1/learn";
+  function go() {
+    var b = document.createElement("button");
+    b.textContent = "Suggest an idea"; b.type = "button";
+    b.setAttribute("style", "position:fixed;left:12px;bottom:12px;z-index:9998;background:#fff;color:#14213d;border:1px solid #c9d3e0;border-radius:18px;padding:7px 13px;font:600 13px Arial,sans-serif;box-shadow:0 2px 8px rgba(0,0,0,.12);cursor:pointer");
+    var m = document.createElement("div");
+    m.setAttribute("style", "display:none;position:fixed;inset:0;z-index:9999;background:rgba(10,20,40,.45);align-items:center;justify-content:center;padding:16px");
+    m.innerHTML = '<div style="background:#fff;max-width:440px;width:100%;border-radius:12px;padding:18px;font:14px Arial,sans-serif;color:#14213d">'
+      + '<b style="font-size:16px">How could FixAFlood work better?</b><p style="color:#55607a;margin:6px 0 10px">Ideas, something confusing, or something broken. We read every one.</p>'
+      + '<select id="fafIdK" style="width:100%;padding:8px;margin-bottom:8px"><option value="idea">Idea or feature</option><option value="problem">Something broken or confusing</option><option value="other">Other</option></select>'
+      + '<textarea id="fafIdB" rows="4" maxlength="4000" style="width:100%;box-sizing:border-box;padding:8px" placeholder="Your suggestion"></textarea>'
+      + '<input id="fafIdE" type="email" placeholder="Email (optional, if you want a reply)" style="width:100%;box-sizing:border-box;padding:8px;margin-top:8px">'
+      + '<input id="fafIdW" name="website_url" tabindex="-1" autocomplete="off" style="position:absolute;left:-9999px">'
+      + '<div id="fafIdM" style="margin-top:8px;color:#55607a"></div>'
+      + '<div style="margin-top:10px;text-align:right"><button type="button" id="fafIdX" style="background:none;border:0;color:#55607a;margin-right:10px;cursor:pointer">Close</button><button type="button" id="fafIdS" style="background:#1f6feb;color:#fff;border:0;border-radius:8px;padding:8px 14px;cursor:pointer">Send</button></div></div>';
+    document.body.appendChild(b); document.body.appendChild(m);
+    var $ = function (id) { return document.getElementById(id); };
+    b.onclick = function () { m.style.display = "flex"; $("fafIdB").focus(); };
+    $("fafIdX").onclick = function () { m.style.display = "none"; };
+    m.onclick = function (e) { if (e.target === m) m.style.display = "none"; };
+    $("fafIdS").onclick = function () {
+      var body = $("fafIdB").value.trim(); if (body.length < 5) { $("fafIdM").textContent = "Write a little more first."; return; }
+      $("fafIdS").disabled = true; $("fafIdM").textContent = "Sending...";
+      fetch(FN, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "site_feedback", kind: $("fafIdK").value, body: body, email: $("fafIdE").value.trim(), page: p, website_url: $("fafIdW").value }) })
+        .then(function (r) { return r.json(); }).then(function (j) {
+          $("fafIdS").disabled = false;
+          if (j.error) { $("fafIdM").textContent = j.error; return; }
+          $("fafIdB").value = ""; $("fafIdM").textContent = "Thanks! It's in our queue.";
+          setTimeout(function () { m.style.display = "none"; $("fafIdM").textContent = ""; }, 1800);
+        }).catch(function () { $("fafIdS").disabled = false; $("fafIdM").textContent = "Couldn't send. Try again."; });
+    };
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", go); else go();
+})();

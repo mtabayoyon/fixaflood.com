@@ -174,10 +174,18 @@ async function makeWorkspace(c: any) {
 }
 
 
+
+async function fbSig(id: string, st: string) {
+  const { data: sec } = await sb.from("app_secrets").select("value").eq("name", "cron_secret").maybeSingle();
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(String(sec?.value || "x")), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const b = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(id + ":" + st)));
+  return Array.from(b.slice(0, 12)).map((x) => x.toString(16).padStart(2, "0")).join("");
+}
+
 // Weekly digest of portal suggestions (Monday 7am Pacific via pg_cron, or on demand from admin).
 async function feedbackDigest(sendTo: string) {
   const since = new Date(Date.now() - 7 * 864e5).toISOString();
-  const { data: fresh } = await sb.from("portal_feedback").select("id,kind,body,email,page,plan,created_at,companies(name,kind)").eq("status", "new").order("created_at");
+  const { data: fresh } = await sb.from("portal_feedback").select("id,kind,body,email,page,plan,source,created_at,companies(name,kind)").eq("status", "new").order("created_at");
   const { data: queue } = await sb.from("portal_feedback").select("body,priority,theme,companies(name)").eq("status", "planned").order("priority", { ascending: true, nullsFirst: false }).limit(30);
   const { count: weekCount } = await sb.from("portal_feedback").select("id", { count: "exact", head: true }).gte("created_at", since);
   const items = (fresh || []).map((f: any, i: number) => `${i + 1}. [${f.kind}] ${(f.companies?.name || "") + (f.companies?.kind === "estimator" ? " (estimator)" : "")}: ${String(f.body).slice(0, 600)}`).join("\n");
@@ -190,8 +198,14 @@ async function feedbackDigest(sendTo: string) {
     } catch (e) { console.log("DIGEST AI " + (e as Error).message); }
   }
   const q = (queue || []).map((x: any) => `<li>${x.priority ? "#" + x.priority + " " : ""}${esc(String(x.body).slice(0, 160))}${x.companies?.name ? " <span style=\"color:#6b7385\">(" + esc(x.companies.name) + ")</span>" : ""}</li>`).join("");
-  const list = (fresh || []).map((f: any, i: number) => `<li><b>${i + 1}.</b> ${esc(String(f.body).slice(0, 300))} <span style="color:#6b7385">(${esc(f.companies?.name || f.email || "")}, ${esc(f.kind)})</span></li>`).join("");
-  const html = box(`<h2 style="margin:0 0 6px">Portal suggestions this week</h2><p style="color:#6b7385;margin:0 0 14px">${weekCount || 0} received this week &middot; ${(fresh || []).length} waiting for a decision &middot; ${(queue || []).length} in the build queue</p>${summary || (list ? "" : "<p>No new suggestions this week.</p>")}${list ? "<h3>All new suggestions</h3><ol style=\"padding-left:18px\">" + list.replace(/<li><b>\d+\.<\/b> /g, "<li>") + "</ol>" : ""}${q ? "<h3>Build queue</h3><ul>" + q + "</ul>" : ""}<p style="margin-top:16px"><a href="${SITE}/admin/#videos" style="background:#1f6feb;color:#fff;text-decoration:none;padding:10px 16px;border-radius:8px;font-weight:bold">Queue, park or decline in admin</a></p>`);
+  const act = async (id: string, st: string, label: string, color: string) => `<a href="${FN}?fbq=${id}&s=${st}&k=${await fbSig(id, st)}" style="color:${color};font-weight:bold;text-decoration:none;margin-right:10px">${label}</a>`;
+  const rows: string[] = [];
+  for (let i = 0; i < (fresh || []).length; i++) {
+    const f: any = (fresh as any[])[i];
+    rows.push(`<li style="margin-bottom:10px"><b>${i + 1}.</b> ${esc(String(f.body).slice(0, 300))} <span style="color:#6b7385">(${f.source === "site" ? "website visitor" + (f.page ? " on " + esc(f.page) : "") : esc(f.companies?.name || f.email || "")}, ${esc(f.kind)})</span><br>${await act(f.id, "planned", "Add to build queue", "#1a7f37")}${await act(f.id, "later", "Later", "#8a5a00")}${await act(f.id, "declined", "Decline", "#b42318")}</li>`);
+  }
+  const list = rows.join("");
+  const html = box(`<h2 style="margin:0 0 6px">Portal suggestions this week</h2><p style="color:#6b7385;margin:0 0 14px">${weekCount || 0} received this week &middot; ${(fresh || []).length} waiting for a decision &middot; ${(queue || []).length} in the build queue</p>${summary || (list ? "" : "<p>No new suggestions this week.</p>")}${list ? "<h3>All new suggestions</h3><p style=\"color:#6b7385;font-size:13px\">One tap files it. Add a priority in admin.</p><ul style=\"padding-left:18px;list-style:none\">" + list + "</ul>" : ""}${q ? "<h3>Build queue</h3><ul>" + q + "</ul>" : ""}<p style="margin-top:16px"><a href="${SITE}/admin/#videos" style="background:#1f6feb;color:#fff;text-decoration:none;padding:10px 16px;border-radius:8px;font-weight:bold">Queue, park or decline in admin</a></p>`);
   await mail(sendTo, `FixAFlood weekly: ${(fresh || []).length} new feature suggestion${(fresh || []).length === 1 ? "" : "s"}`, html);
   return { fresh: (fresh || []).length, queued: (queue || []).length };
 }
@@ -212,6 +226,14 @@ Deno.serve(async (req) => {
       if (v.status === "unverified") { await sb.from("pro_videos").update({ status: "reviewing", verified_at: new Date().toISOString() }).eq("id", v.id); later(review(v.id)); }
       return Response.redirect(SITE + "/learn/share/?r=confirmed", 302);
     }
+    const fbq = u.searchParams.get("fbq");
+    if (req.method === "GET" && fbq) {
+      const st = String(u.searchParams.get("s") || ""), k = String(u.searchParams.get("k") || "");
+      const ok = ["planned", "later", "declined"].includes(st) && k === (await fbSig(fbq, st));
+      if (ok) await sb.from("portal_feedback").update({ status: st }).eq("id", fbq);
+      const msg = ok ? { planned: "Added to the build queue.", later: "Parked for later.", declined: "Declined." }[st] : "That link didn't work. Use admin instead.";
+      return new Response(`<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><body style="font-family:Arial;padding:40px;color:#14213d"><h2>${msg}</h2><p><a href="${SITE}/admin/#videos">Open the suggestion queue in admin</a></p></body>`, { headers: { "Content-Type": "text/html; charset=utf-8" } });
+    }
     const pconfirm = u.searchParams.get("pconfirm");
     if (req.method === "GET" && pconfirm) {
       const { data: c } = await sb.from("claims_pro_profiles").select("*").eq("token", pconfirm).maybeSingle();
@@ -229,6 +251,16 @@ Deno.serve(async (req) => {
       if (!sec || req.headers.get("x-cron-secret") !== sec.value) return out({ error: "Not allowed" }, 403);
       later(feedbackDigest(PARTNERS).then((r) => console.log("DIGEST SENT " + JSON.stringify(r))));
       return out({ ok: true, started: true });
+    }
+    if (b.action === "site_feedback") {
+      if (b.website_url) return out({ ok: true });
+      const body = clip(b.body, 4000), email = clip(b.email, 200).toLowerCase();
+      if (body.length < 5) return out({ error: "Write a little more first." }, 400);
+      if (email && !okEmail(email)) return out({ error: "That email doesn't look right." }, 400);
+      const { count } = await sb.from("portal_feedback").select("id", { count: "exact", head: true }).eq("source", "site").gte("created_at", new Date(Date.now() - 3600e3).toISOString());
+      if ((count || 0) > 60) return out({ error: "Lots of suggestions right now. Try again in a bit." }, 429);
+      await sb.from("portal_feedback").insert({ source: "site", kind: ["idea", "problem", "other"].includes(b.kind) ? b.kind : "idea", body, email: email || null, page: clip(b.page, 200) || null, plan: "site" });
+      return out({ ok: true });
     }
     if (b.action === "profile_submit") {
       if (b.website_url) return out({ ok: true });
@@ -342,7 +374,7 @@ Deno.serve(async (req) => {
       return out({ ok: true });
     }
     if (b.action === "feedback_list") {
-      const { data } = await sb.from("portal_feedback").select("*, companies(name,kind)").order("created_at", { ascending: false }).limit(300);
+      const { data } = await sb.from("portal_feedback").select("*, companies(name,kind)").order("created_at", { ascending: false }).limit(500);
       return out({ feedback: data || [] });
     }
     if (b.action === "feedback_set") {
