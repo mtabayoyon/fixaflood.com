@@ -330,6 +330,9 @@ tr.dirty td{background:#fff8e6}
     }
     $('#app').classList.remove('hide');
     await loadAll();
+    // deep links from emails: /admin/#videos, #reviews, #inbox, #leads, #onboarding
+    const want = { '#videos': 'vids', '#reviews': 'revs', '#inbox': 'inbox', '#leads': 'leads', '#onboarding': 'onb' }[location.hash];
+    if (want) { const b = document.querySelector('.tabs button[data-tab="' + want + '"]'); if (b) { b.click(); b.scrollIntoView({ block: 'nearest' }); } }
   }
 
   $('#sendLink').onclick = async () => {
