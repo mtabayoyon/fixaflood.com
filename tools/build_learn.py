@@ -236,8 +236,97 @@ def inject(path, marker, blk):
     else: return
     if s2 != s: open(p, 'w').write(s2)
 
+
+CP_JS = """<script>
+(function(){
+  var C=window.FAF_CONFIG||{}, V={public_adjuster:'Public adjuster',adjuster:'Independent adjuster',estimator:'Estimating service'}, all=[], terr={};
+  var esc=function(x){return String(x==null?'':x).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})};
+  var r=new URLSearchParams(location.search).get('r');
+  if(r==='confirmed')document.getElementById('cpdone').innerHTML='<div class="lnote"><b>Thanks, your email is confirmed.</b> Our team will verify your profile, usually within one business day, and email you when it shows as Verified.</div>';
+  if(r==='missing')document.getElementById('cpdone').innerHTML='<div class="lnote">That link has expired or was already used.</div>';
+  var sel=document.getElementById('cpcity'), fsel=document.getElementById('cpfterr');
+  function render(){
+    var t=sel.value, v=document.getElementById('cptype').value, q=document.getElementById('cpq').value.toLowerCase().trim();
+    var l=all.filter(function(x){return (!t||x.territory_slug===t)&&(!v||x.vertical===v)&&(!q||(x.name+' '+(x.address||'')).toLowerCase().indexOf(q)>=0)});
+    l.sort(function(a,b){return (b.verified-a.verified)||((b.reviews||0)-(a.reviews||0))});
+    document.getElementById('cpcount').textContent=l.length+' listing'+(l.length===1?'':'s');
+    document.getElementById('cplist').innerHTML=l.slice(0,300).map(function(x){
+      return '<div class="lcard" style="padding:14px 16px"><div style="display:flex;justify-content:space-between;gap:8px"><b>'+esc(x.name)+'</b>'+(x.verified?'<span class="xbadge">Verified</span>':'')+'</div>'
+       +'<div class="m">'+esc(V[x.vertical])+(terr[x.territory_slug]?' &middot; '+esc(terr[x.territory_slug]):'')+(x.reviews?' &middot; '+x.rating+'&#9733; ('+x.reviews+')':'')+'</div>'
+       +(x.contact?'<div class="m">'+esc(x.contact)+(x.title?', '+esc(x.title):'')+'</div>':'')
+       +(x.bio?'<p style="margin:6px 0;font-size:14px">'+esc(x.bio)+'</p>':'')
+       +(x.license_no?'<div class="m">License '+esc(x.license_no)+(x.license_states?' ('+esc(x.license_states)+')':'')+'</div>':'')
+       +(x.xactimate?'<div class="m">Writes Xactimate estimates</div>':'')
+       +'<div style="margin-top:8px;font-size:14px">'+(x.phone?'<a href="tel:'+esc(x.phone.replace(/[^+0-9]/g,''))+'">'+esc(x.phone)+'</a> ':'')+(x.website?' &middot; <a href="https://'+esc(String(x.website).replace(/^https?:\\/\\//,''))+'" target="_blank" rel="noopener nofollow">Website</a>':'')
+       +(x.verified?'':' &middot; <a href="#cpform" data-claim="'+x.id+'" data-name="'+esc(x.name)+'" data-v="'+x.vertical+'" data-t="'+esc(x.territory_slug)+'">Claim this listing</a>')+'</div></div>';
+    }).join('')||'<p class="muted">No listings here yet. <a href="#cpform">Add your profile</a>.</p>';
+  }
+  document.getElementById('cplist').addEventListener('click',function(e){var a=e.target.closest('[data-claim]'); if(!a)return; var f=document.getElementById('cpf');
+    f.prospect_id.value=a.dataset.claim; f.company.value=a.dataset.name; f.vertical.value=a.dataset.v; fsel.value=a.dataset.t;
+    document.getElementById('cpformh').textContent='Claim '+a.dataset.name;});
+  ['cpcity','cptype','cpq'].forEach(function(id){document.getElementById(id).addEventListener('input',render)});
+  Promise.all([fetch(C.SUPABASE_URL+'/rest/v1/public_territories?select=slug,city,state&order=state,city',{headers:{apikey:C.SUPABASE_KEY}}).then(function(x){return x.json()}),
+    fetch(C.SUPABASE_URL+'/rest/v1/public_claims_pros?select=*&limit=5000',{headers:{apikey:C.SUPABASE_KEY}}).then(function(x){return x.json()})]).then(function(rr){
+    (rr[0]||[]).filter(function(x){return !/^mold-/.test(x.slug)}).forEach(function(x){terr[x.slug]=x.city+', '+x.state;});
+    all=Array.isArray(rr[1])?rr[1]:[]; var have={}; all.forEach(function(x){have[x.territory_slug]=1});
+    Object.keys(terr).forEach(function(k){var o=document.createElement('option');o.value=k;o.textContent=terr[k];fsel.appendChild(o); if(have[k]){var o2=o.cloneNode(true);sel.appendChild(o2);}});
+    var t0=new URLSearchParams(location.search).get('city'); if(t0)sel.value=t0; render();
+  });
+  var f=document.getElementById('cpf'), msg=document.getElementById('cpmsg');
+  f.addEventListener('submit',function(e){e.preventDefault(); var d=Object.fromEntries(new FormData(f).entries()); d.agree=!!f.agree.checked; d.xactimate=!!f.xactimate.checked; d.action='profile_submit';
+    var b=f.querySelector('button[type=submit]'); b.disabled=true; msg.textContent='Sending...';
+    fetch(C.SUPABASE_URL+'/functions/v1/learn',{method:'POST',headers:{'Content-Type':'application/json',apikey:C.SUPABASE_KEY},body:JSON.stringify(d)}).then(function(x){return x.json()}).then(function(j){
+      b.disabled=false; if(j.error){msg.style.color='#b42318';msg.textContent=j.error;return;}
+      f.outerHTML='<div class="lnote"><b>Check your email.</b> We sent a confirm link to '+esc(d.email)+'. After you click it, our team verifies your profile.</div>';
+    }).catch(function(){b.disabled=false;msg.textContent='Something went wrong. Try again.';});
+  });
+})();
+</script>"""
+
+def build_claims():
+    doc = head('Public Adjusters, Independent Adjusters & Estimators Directory | FixAFlood', 'Find public adjusters, independent insurance adjusters and estimating services by city. Pros: claim your free listing or add your profile.', 'https://fixaflood.com/claims-pros/') + CHROME_TOP + """<main><section class="wrap" style="padding:28px 0">
+<nav class="crumbs"><a href="/">Home</a> / Adjusters &amp; estimators</nav>
+<h1>Adjuster &amp; Estimator Directory</h1>
+<p class="lead">Public adjusters, independent insurance adjusters and estimating services in FixAFlood cities. Restoration companies use it to find the people who move claims forward; homeowners use it to find a public adjuster.</p>
+<div id="cpdone"></div>
+<p><a class="btn btn-primary" href="#cpform">Claim or add your free listing</a></p>
+<div class="bar" style="flex-wrap:wrap;gap:8px;margin:12px 0"><select id="cpcity" style="padding:9px;border:1px solid var(--line);border-radius:8px"><option value="">All cities</option></select>
+<select id="cptype" style="padding:9px;border:1px solid var(--line);border-radius:8px"><option value="">All types</option><option value="public_adjuster">Public adjusters</option><option value="adjuster">Independent adjusters</option><option value="estimator">Estimating services</option></select>
+<input id="cpq" placeholder="Search by name" style="padding:9px;border:1px solid var(--line);border-radius:8px;min-width:200px"> <span class="m" id="cpcount"></span></div>
+<div class="lgrid" id="cplist"><p class="muted">Loading...</p></div>
+<p class="m">Listings come from public business listings. FixAFlood doesn't take referral fees from adjusters, and listings aren't endorsements. Check licenses with your state insurance department before hiring a public adjuster.</p>
+<section class="wrap narrow" id="cpform" style="max-width:820px;padding:20px 0">
+<h2 id="cpformh">Claim your listing or add your profile</h2>
+<p>Listing is <b>free</b>. Verified profiles show a Verified badge, your license, the areas you cover and a short bio, and sort to the top in your city.</p>
+<form id="cpf" class="lform" novalidate>
+<input type="hidden" name="prospect_id">
+<label>You are a</label><select name="vertical"><option value="public_adjuster">Public adjuster</option><option value="adjuster">Independent adjuster</option><option value="estimator">Estimating service</option></select>
+<label>Company</label><input name="company" required maxlength="160">
+<label>Your name</label><input name="name" required maxlength="120">
+<label>Your title (optional)</label><input name="title" maxlength="80">
+<label>Main city</label><select name="territory_slug" id="cpfterr"><option value="">Choose a city</option></select>
+<label>Email</label><input name="email" type="email" required maxlength="200">
+<label>Phone</label><input name="phone" maxlength="40">
+<label>Website</label><input name="website" maxlength="200">
+<label>Office address (optional)</label><input name="address" maxlength="200">
+<label>License number (adjusters)</label><input name="license_no" maxlength="80">
+<label>States licensed in</label><input name="license_states" maxlength="120" placeholder="CA, NV">
+<label>Areas you cover</label><input name="areas" maxlength="300" placeholder="Bay Area, Sacramento, Reno">
+<label>Short bio</label><textarea name="bio" maxlength="1500" placeholder="Claim types you handle, years in the field, certifications."></textarea>
+<label>Languages (optional)</label><input name="languages" maxlength="120">
+<label style="font-weight:400;display:flex;gap:8px"><input type="checkbox" name="xactimate" style="width:auto"> I write estimates in Xactimate</label>
+<input name="website_url" tabindex="-1" autocomplete="off" style="position:absolute;left:-9999px" aria-hidden="true">
+<label style="font-weight:400;display:flex;gap:8px;align-items:flex-start"><input type="checkbox" name="agree" style="width:auto;margin-top:4px"> I work for this business and the information is accurate. I agree to the <a href="/terms/">terms</a>.</label>
+<p><button class="btn btn-primary" type="submit">Submit</button> <span id="cpmsg" class="m"></span></p>
+</form>
+<p class="m">Want more visibility? Share a how-to video on <a href="/learn/share/">FixAFlood Learn</a> and earn an Expert badge.</p>
+</section>
+</section></main>""" + CHROME_TAIL.replace('</body>', CP_JS + '\n</body>')
+    write('/claims-pros/', doc)
+
 def main():
     build_static()
+    build_claims()
     vs = [v for v in videos() if v.get('slug')]
     urls, built = [], {}
     for v in vs:
@@ -283,7 +372,7 @@ def main():
     smp = os.path.join(R, 'sitemap.xml'); sm = open(smp).read()
     sm = re.sub(r'<url><loc>https://fixaflood\.com/learn/v/[^<]*</loc>.*?</url>', '', sm)
     add = ''.join(f'<url><loc>{u}</loc><lastmod>{TODAY}</lastmod></url>' for u in urls)
-    for u in ['https://fixaflood.com/learn/', 'https://fixaflood.com/learn/share/']:
+    for u in ['https://fixaflood.com/learn/', 'https://fixaflood.com/learn/share/', 'https://fixaflood.com/claims-pros/']:
         if f'<loc>{u}</loc>' not in sm: add += f'<url><loc>{u}</loc><lastmod>{TODAY}</lastmod></url>'
     sm2 = sm.replace('</urlset>', add + '</urlset>')
     if sm2 != open(smp).read(): open(smp, 'w').write(sm2)

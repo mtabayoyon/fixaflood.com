@@ -26,6 +26,7 @@ declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void } | undefined;
 const later = (p: Promise<unknown>) => { try { if (typeof EdgeRuntime !== "undefined" && EdgeRuntime?.waitUntil) { EdgeRuntime.waitUntil(p); return; } } catch { /* */ } p.catch((e) => console.log("BG " + (e as Error).message)); };
 
 const TOPICS: Record<string, string> = { water: "Water damage", mold: "Mold", fire: "Fire & smoke", plumbing: "Plumbing & leaks", storm: "Storms & flooding", insurance: "Insurance & claims", prevention: "Prevention & maintenance", pros: "For restoration pros" };
+const PRO_V: Record<string, string> = { public_adjuster: "Public adjuster", adjuster: "Independent adjuster", estimator: "Estimating service" };
 const PROFESSIONS = ["Restoration company", "Mold inspector", "Plumber", "Public adjuster", "Independent adjuster", "Estimator", "Roofer", "Contractor", "Home inspector", "Other"];
 
 async function mail(to: string, subject: string, html: string) {
@@ -156,7 +157,35 @@ Deno.serve(async (req) => {
       if (v.status === "unverified") { await sb.from("pro_videos").update({ status: "reviewing", verified_at: new Date().toISOString() }).eq("id", v.id); later(review(v.id)); }
       return Response.redirect(SITE + "/learn/share/?r=confirmed", 302);
     }
+    const pconfirm = u.searchParams.get("pconfirm");
+    if (req.method === "GET" && pconfirm) {
+      const { data: c } = await sb.from("claims_pro_profiles").select("*").eq("token", pconfirm).maybeSingle();
+      if (!c) return Response.redirect(SITE + "/claims-pros/?r=missing", 302);
+      if (c.status === "unverified") {
+        await sb.from("claims_pro_profiles").update({ status: "pending", confirmed_at: new Date().toISOString() }).eq("id", c.id);
+        await mail(PARTNERS, "Profile to verify: " + c.company + " (" + (PRO_V[c.vertical] || c.vertical) + ")", box(`<p><b>${esc(c.company)}</b>, ${esc(c.name)}${c.title ? " (" + esc(c.title) + ")" : ""}, ${esc(PRO_V[c.vertical] || c.vertical)}.</p><p>${esc(c.email)} &middot; ${esc(c.phone || "")} &middot; ${esc(c.website || "")}<br>License: ${esc(c.license_no || "none given")} ${esc(c.license_states || "")}</p><p>${c.prospect_id ? "Claiming an existing listing." : "New profile."}</p><p><a href="${SITE}/admin/#videos">Verify in admin</a></p>`));
+      }
+      return Response.redirect(SITE + "/claims-pros/?r=confirmed", 302);
+    }
     const b = await req.json().catch(() => ({}));
+    if (b.action === "profile_submit") {
+      if (b.website_url) return out({ ok: true });
+      const email = clip(b.email, 200).toLowerCase(), company = clip(b.company, 160), name = clip(b.name, 120);
+      if (!okEmail(email)) return out({ error: "Enter a valid email." }, 400);
+      if (!company || !name) return out({ error: "Add your name and company." }, 400);
+      if (!PRO_V[b.vertical]) return out({ error: "Pick what you do." }, 400);
+      if (!b.agree) return out({ error: "Please confirm you work for this business." }, 400);
+      let prospect_id = null;
+      if (b.prospect_id) { const { data: pr } = await sb.from("bd_prospects").select("id,vertical").eq("id", b.prospect_id).maybeSingle(); if (pr && PRO_V[pr.vertical]) prospect_id = pr.id; }
+      const { count } = await sb.from("claims_pro_profiles").select("id", { count: "exact", head: true }).ilike("email", email).gte("created_at", new Date(Date.now() - 864e5).toISOString());
+      if ((count || 0) >= 5) return out({ error: "Too many submissions today. Try again tomorrow." }, 429);
+      const { data: row, error } = await sb.from("claims_pro_profiles").insert({ prospect_id, vertical: b.vertical, territory_slug: clip(b.territory_slug, 80) || null, name, company, title: clip(b.title, 80),
+        email, phone: clip(b.phone, 40), website: clip(b.website, 200), address: clip(b.address, 200), license_no: clip(b.license_no, 80), license_states: clip(b.license_states, 120),
+        areas: clip(b.areas, 300), bio: clip(b.bio, 1500), xactimate: !!b.xactimate, languages: clip(b.languages, 120) }).select("token").single();
+      if (error) return out({ error: error.message }, 400);
+      await mail(email, "Confirm your FixAFlood profile", box(`<h2 style="margin:0 0 10px">One click to confirm</h2><p>Thanks for ${prospect_id ? "claiming" : "adding"} <b>${esc(company)}</b> on the FixAFlood Adjuster &amp; Estimator Directory. Confirm your email and our team will verify your profile, usually within one business day.</p><p style="margin:18px 0"><a href="${FN}?pconfirm=${row.token}" style="background:#1f6feb;color:#fff;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:bold">Confirm my email</a></p><p style="font-size:13px;color:#6b7385">Listing on FixAFlood is free. Didn't request this? Ignore this email.</p>`));
+      return out({ ok: true });
+    }
     if (b.action === "submit") {
       if (b.website_url) return out({ ok: true }); // honeypot
       const email = clip(b.email, 200).toLowerCase(), title = clip(b.title, 140), summary = clip(b.summary, 3000);
@@ -207,6 +236,18 @@ Deno.serve(async (req) => {
       return out({ ok: true });
     }
     if (b.action === "rereview") { later(review(String(b.id))); return out({ ok: true }); }
+    if (b.action === "profiles_list") {
+      const { data } = await sb.from("claims_pro_profiles").select("*").neq("status", "removed").order("created_at", { ascending: false }).limit(300);
+      return out({ profiles: data || [] });
+    }
+    if (b.action === "profile_set") {
+      const { data: c } = await sb.from("claims_pro_profiles").select("*").eq("id", b.id).maybeSingle(); if (!c) return out({ error: "Not found" }, 404);
+      if (!["verified", "rejected", "removed"].includes(b.status)) return out({ error: "Bad status" }, 400);
+      await sb.from("claims_pro_profiles").update({ status: b.status, ...(b.status === "verified" ? { verified_at: new Date().toISOString() } : {}) }).eq("id", c.id);
+      if (b.status === "verified" && c.status !== "verified") await mail(c.email, "Your FixAFlood profile is verified", box(`<h2 style="margin:0 0 10px">You're verified</h2><p><b>${esc(c.company)}</b> now shows as Verified on the FixAFlood Adjuster &amp; Estimator Directory, where restoration companies in your area look for adjusters and estimators.</p><p><a href="${SITE}/claims-pros/">See the directory</a></p><p>Want more visibility? Share a short how-to video on <a href="${SITE}/learn/share/">FixAFlood Learn</a> and earn an Expert badge.</p>`));
+      if (b.status === "rejected" && c.status !== "rejected" && b.reason) await mail(c.email, "About your FixAFlood profile", box(`<p>We couldn't verify <b>${esc(c.company)}</b>: ${esc(clip(b.reason, 600))}</p><p>Reply to this email if you have questions.</p>`));
+      return out({ ok: true });
+    }
     if (b.action === "reward_applied") { await sb.from("video_rewards").update({ applied: true }).eq("id", b.id); return out({ ok: true }); }
     return out({ error: "Unknown action" }, 400);
   } catch (e) {

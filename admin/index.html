@@ -81,7 +81,7 @@ tr.dirty td{background:#fff8e6}
 
 <main id="app" class="hide">
   <div id="msg" class="msg"></div>
-  <div class="tabs"><button data-tab="terr" class="on">Territories</button><button data-tab="plans">Pricing plans</button><button data-tab="onb">Onboarding</button><button data-tab="cos">Companies</button><button data-tab="agr">Agreements</button><button data-tab="leads">Leads</button><button data-tab="inbox">Inbox</button><button data-tab="revs">Reviews</button><button data-tab="vids">Videos</button><button data-tab="team" class="owner-only">Team</button></div>
+  <div class="tabs"><button data-tab="terr" class="on">Territories</button><button data-tab="plans">Pricing plans</button><button data-tab="onb">Onboarding</button><button data-tab="cos">Companies</button><button data-tab="agr">Agreements</button><button data-tab="leads">Leads</button><button data-tab="inbox">Inbox</button><button data-tab="revs">Reviews</button><button data-tab="vids">Videos &amp; profiles</button><button data-tab="team" class="owner-only">Team</button></div>
   <div id="roNote" class="msg" style="display:none;background:#eef4fb;color:#0a3566"></div>
 
   <section id="tab-terr">
@@ -277,6 +277,7 @@ tr.dirty td{background:#fff8e6}
       <p class="muted small" style="margin:4px 0 10px">AI reviews every video after the pro confirms their email. Score 75+ with no flags goes live on its own; clear misses are rejected with a reason; the rest wait here. Approving or rejecting emails the pro.</p>
       <div id="vList"></div>
     </div>
+    <div class="card" style="margin-top:12px"><strong>Adjuster &amp; estimator profiles</strong> <a class="link" href="/claims-pros/" target="_blank">Open the directory</a><p class="muted small">Claims and new profiles wait here after the pro confirms their email. Verify adds a Verified badge on the public directory.</p><div id="pfList"></div></div>
     <div class="card" style="margin-top:12px"><strong>Rewards earned</strong><p class="muted small">A pro earns a free month of Pro at 3 approved videos. Apply it to their account, then mark it applied.</p><div id="vRewards"></div></div>
   </section>
 
@@ -391,7 +392,17 @@ tr.dirty td{background:#fff8e6}
   async function loadVideos(){
     const j = await learnFn({ action: 'admin_list' }); if (j.error) return flash($('#msg'), j.error, false);
     vData = j; renderVideos();
+    const pj = await learnFn({ action: 'profiles_list' }); const PV = { public_adjuster: 'Public adjuster', adjuster: 'Independent adjuster', estimator: 'Estimating service' };
+    $('#pfList').innerHTML = (pj.profiles||[]).map(c => '<div style="border-top:1px solid var(--line);padding:10px 0"><b>'+esc(c.company)+'</b> <span class="muted small">'+esc(PV[c.vertical]||c.vertical)+' &middot; '+esc(c.status)+(c.prospect_id?' &middot; claiming a listing':' &middot; new profile')+'</span>'
+      + '<div class="small">'+esc(c.name)+(c.title?', '+esc(c.title):'')+' &middot; '+esc(c.email)+' &middot; '+esc(c.phone||'')+' &middot; '+(c.website?'<a href="https://'+esc(String(c.website).replace(/^https?:\/\//,''))+'" target="_blank" rel="noopener">'+esc(c.website)+'</a>':'')+'</div>'
+      + '<div class="small">License: '+esc(c.license_no||'none given')+' '+esc(c.license_states||'')+' &middot; '+esc(c.territory_slug||'')+(c.xactimate?' &middot; Xactimate':'')+'</div>'
+      + (c.bio?'<div class="small muted">'+esc(c.bio)+'</div>':'')
+      + '<div class="bar" style="margin-top:4px">'+(c.status!=='verified'?'<button class="act" data-pf="verified" data-id="'+c.id+'">Verify</button>':'')+(c.status!=='rejected'?'<button class="act alt" data-pf="rejected" data-id="'+c.id+'">Reject</button>':'')+'<button class="link red" data-pf="removed" data-id="'+c.id+'">Remove</button></div></div>').join('') || '<p class="muted small">None yet.</p>';
   }
+  $('#pfList').addEventListener('click', async e => { const t = e.target; if (!t.dataset.pf) return; let reason = '';
+    if (t.dataset.pf === 'rejected') reason = prompt('Reason to send them (optional):') || '';
+    if (t.dataset.pf === 'removed' && !confirm('Remove this profile?')) return;
+    const j = await learnFn({ action: 'profile_set', id: t.dataset.id, status: t.dataset.pf, reason }); if (j.error) return flash($('#msg'), j.error, false); flash($('#msg'), 'Saved.', true); loadVideos(); });
   function renderVideos(){
     const f = $('#vFilter').value, T = vData.topics || {};
     const list = vData.videos.filter(v => !f || v.status === f);
