@@ -227,7 +227,8 @@ Deno.serve(async (req) => {
     if (b.action === "feedback_digest" && req.headers.get("x-cron-secret")) {
       const { data: sec } = await sb.from("app_secrets").select("value").eq("name", "cron_secret").maybeSingle();
       if (!sec || req.headers.get("x-cron-secret") !== sec.value) return out({ error: "Not allowed" }, 403);
-      return out(await feedbackDigest(PARTNERS));
+      later(feedbackDigest(PARTNERS).then((r) => console.log("DIGEST SENT " + JSON.stringify(r))));
+      return out({ ok: true, started: true });
     }
     if (b.action === "profile_submit") {
       if (b.website_url) return out({ ok: true });
