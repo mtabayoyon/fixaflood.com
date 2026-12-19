@@ -1,0 +1,18 @@
+name: Enrich prospects
+on:
+  workflow_dispatch:
+    inputs:
+      vertical: { description: "bd_prospects vertical (roofer, plumber, pm, ...)", default: "roofer" }
+      limit: { description: "max rows", default: "6000" }
+jobs:
+  enrich:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      VERTICAL: ${{ inputs.vertical }}
+      LIMIT: ${{ inputs.limit }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install aiohttp==3.10.10
+      - run: python3 tools/enrich_prospects.py
