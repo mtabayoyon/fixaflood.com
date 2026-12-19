@@ -488,6 +488,10 @@ tr.dirty td{background:#fff8e6}
   $('#vRewards').addEventListener('click', async e => { if (!e.target.dataset.rwd) return; await learnFn({ action: 'reward_applied', id: e.target.dataset.rwd }); loadVideos(); });
 
 
+  // Document preview modal: Close button, click outside, or Escape (works from any tab)
+  $('#agClose').addEventListener('click', () => $('#agModal').classList.add('hide'));
+  $('#agModal').addEventListener('click', e => { if (e.target.id === 'agModal') $('#agModal').classList.add('hide'); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') $('#agModal').classList.add('hide'); });
   // ================= Deals: house territories, partner house territories, network franchises (Script 094) =================
   const DL_TIER_FEE = { A: 7500, B: 5000, C: 3000, D: 2000, E: 1500 };
   const DL_DOCS = { partner: [['deal_term_sheet','Term sheet'],['deal_operating_terms','Operating agreement key terms'],['deal_brand_license','Brand and market license']],
