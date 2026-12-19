@@ -432,7 +432,7 @@ Deno.serve(async (req) => {
       if (!c) return out({ error: "Not found." }, 404);
       const { data: mineIds } = await userDb.rpc("my_company_ids");
       const ids = new Set((mineIds || []).map((x: any) => typeof x === "string" ? x : x.my_company_ids));
-      const side = ids.has(c.to_company) ? c.to_company : c.from_company, other = side === c.to_company ? c.from_company : c.to_company;
+      const want = String(b.as_company || ""); const side = (want && ids.has(want) && [c.to_company, c.from_company].includes(want)) ? want : ids.has(c.to_company) ? c.to_company : c.from_company, other = side === c.to_company ? c.from_company : c.to_company;
       const [{ data: me1 }, { data: them }] = await Promise.all([admin.from("companies").select("*").eq("id", side).single(), admin.from("companies").select("*").eq("id", other).single()]);
       const otherLead = side === c.to_company ? c.from_lead : c.to_lead;
       if (b.action === "collab_message") {
