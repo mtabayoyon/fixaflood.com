@@ -1,0 +1,216 @@
+// FixAFlood Edge Function: learn
+// Pro how-to videos for the public Learn hub.
+//   POST {action:"submit", ...form}          public: saves the video, emails a confirm link
+//   GET  ?confirm=<token>                    public: confirms the email, runs the AI review, redirects to a result page
+//   POST {action:"admin_list"|"set"|"rereview", access_token, ...}   staff only
+// AI review: Claude reads the title, the pro's summary, any transcript or captions we can get, and the thumbnail,
+// and scores how educational, accurate, safe and non-salesy it is. Score >= 75 with no flags goes live, clear misses
+// are rejected with a reason, the rest wait for FixAFlood staff in the admin Videos tab.
+import { createClient } from "npm:@supabase/supabase-js@2";
+
+const sb = createClient(Deno.env.get("SUPABASE_URL") || "", Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "", { auth: { persistSession: false } });
+const ANTHROPIC = Deno.env.get("ANTHROPIC_API_KEY") || "";
+const MODEL = Deno.env.get("ANTHROPIC_LEARN_MODEL") || "claude-sonnet-5-5";
+const RESEND = Deno.env.get("RESEND_API_KEY") || "";
+const FROM = Deno.env.get("FROM_EMAIL") || "estimates@fixaflood.com";
+const PARTNERS = Deno.env.get("PARTNERS_EMAIL") || "partners@fixaflood.com";
+const ADDRESS = Deno.env.get("BUSINESS_ADDRESS") || "";
+const SITE = (Deno.env.get("SITE_URL") || "https://fixaflood.com").replace(/\/$/, "");
+const FN = (Deno.env.get("SUPABASE_URL") || "").replace(/\/$/, "") + "/functions/v1/learn";
+const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type", "Access-Control-Allow-Methods": "GET, POST, OPTIONS" };
+const out = (o: unknown, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { ...cors, "Content-Type": "application/json" } });
+const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" } as Record<string, string>)[c]);
+const clip = (s: unknown, n = 300) => String(s ?? "").trim().slice(0, n);
+const okEmail = (e: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
+declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void } | undefined;
+const later = (p: Promise<unknown>) => { try { if (typeof EdgeRuntime !== "undefined" && EdgeRuntime?.waitUntil) { EdgeRuntime.waitUntil(p); return; } } catch { /* */ } p.catch((e) => console.log("BG " + (e as Error).message)); };
+
+const TOPICS: Record<string, string> = { water: "Water damage", mold: "Mold", fire: "Fire & smoke", plumbing: "Plumbing & leaks", storm: "Storms & flooding", insurance: "Insurance & claims", prevention: "Prevention & maintenance", pros: "For restoration pros" };
+const PROFESSIONS = ["Restoration company", "Mold inspector", "Plumber", "Public adjuster", "Independent adjuster", "Estimator", "Roofer", "Contractor", "Home inspector", "Other"];
+
+async function mail(to: string, subject: string, html: string) {
+  if (!RESEND) { console.log("EMAIL NOT SENT: " + subject); return; }
+  const r = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: "Bearer " + RESEND, "Content-Type": "application/json" },
+    body: JSON.stringify({ from: `FixAFlood Learn <${FROM}>`, to: [to], subject, html, reply_to: PARTNERS }) });
+  console.log((r.ok ? "Email sent to " : "EMAIL FAILED " + r.status + " to ") + to + ": " + subject);
+}
+const box = (inner: string) => `<div style="font-family:Arial,Helvetica,sans-serif;background:#f4f6f9;padding:24px"><div style="max-width:560px;margin:0 auto;background:#fff;border-radius:10px;padding:28px;color:#14213d"><img src="${SITE}/assets/fixaflood-logo.png" alt="FixAFlood" style="height:34px;margin-bottom:14px">${inner}<p style="font-size:12px;color:#8a93a6;margin-top:22px">FixAFlood Learn${ADDRESS ? ", " + esc(ADDRESS) : ""}</p></div></div>`;
+
+function parseVideo(u: string) {
+  const s = String(u || "").trim();
+  let m = s.match(/(?:youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|embed\/|live\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/);
+  if (m) return { provider: "youtube", id: m[1], url: "https://www.youtube.com/watch?v=" + m[1] };
+  m = s.match(/vimeo\.com\/(?:video\/)?(\d{6,})/);
+  if (m) return { provider: "vimeo", id: m[1], url: "https://vimeo.com/" + m[1] };
+  return null;
+}
+async function oembed(v: { provider: string; url: string }) {
+  try {
+    const u = v.provider === "youtube" ? "https://www.youtube.com/oembed?format=json&url=" + encodeURIComponent(v.url) : "https://vimeo.com/api/oembed.json?url=" + encodeURIComponent(v.url);
+    const r = await fetch(u); if (!r.ok) return null; return await r.json();
+  } catch { return null; }
+}
+// Best effort: English captions from YouTube. Often unavailable; the review still works without them.
+async function captions(id: string) {
+  try {
+    const page = await (await fetch("https://www.youtube.com/watch?v=" + id + "&hl=en", { headers: { "Accept-Language": "en-US,en;q=0.9", "User-Agent": "Mozilla/5.0" } })).text();
+    const m = page.match(/"captionTracks":(\[.*?\])/); if (!m) return "";
+    const tracks = JSON.parse(m[1]); const t = tracks.find((x: any) => /^en/.test(x.languageCode)) || tracks[0]; if (!t?.baseUrl) return "";
+    const xml = await (await fetch(t.baseUrl)).text();
+    return xml.replace(/<[^>]+>/g, " ").replace(/&amp;#39;/g, "'").replace(/&amp;quot;/g, '"').replace(/&amp;/g, "&").replace(/&#39;/g, "'").replace(/\s+/g, " ").trim().slice(0, 30000);
+  } catch { return ""; }
+}
+async function imageB64(url: string) {
+  try { const r = await fetch(url); if (!r.ok) return null; const b = new Uint8Array(await r.arrayBuffer()); if (b.length > 4_000_000) return null;
+    let s = ""; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000));
+    return { data: btoa(s), type: (r.headers.get("content-type") || "image/jpeg").split(";")[0] };
+  } catch { return null; }
+}
+const slugify = (s: string) => String(s).toLowerCase().replace(/&/g, " and ").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 70);
+
+async function review(id: string) {
+  const { data: v } = await sb.from("pro_videos").select("*").eq("id", id).maybeSingle();
+  if (!v) return;
+  await sb.from("pro_videos").update({ status: "reviewing" }).eq("id", id);
+  let caps = v.transcript || "";
+  if (!caps && v.provider === "youtube") { caps = await captions(v.video_id); if (caps) await sb.from("pro_videos").update({ transcript: caps }).eq("id", id); }
+  const img = v.thumb_url ? await imageB64(v.thumb_url) : null;
+  let ai: any = null, err = "";
+  if (!ANTHROPIC) err = "AI review isn't set up.";
+  else {
+    const tool = { name: "review", description: "Record the review of this video.", input_schema: { type: "object", properties: {
+      educational: { type: "integer", description: "0-10: does it actually teach something useful and specific?" },
+      accuracy: { type: "integer", description: "0-10: is the advice correct and consistent with IICRC/EPA/industry practice? 5 if you can't tell." },
+      promotional: { type: "integer", description: "0-10: how much is it a sales pitch or ad (10 = pure ad)?" },
+      production: { type: "integer", description: "0-10: from the thumbnail and text, is it clear and watchable?" },
+      relevant: { type: "boolean", description: "Is it about water, mold, fire/smoke, plumbing, storms, insurance claims, home maintenance or running a restoration business?" },
+      safety_issue: { type: "boolean", description: "Does it recommend or show something unsafe (no PPE on mold or sewage, electrical hazards near water, bleach-on-drywall mold advice, etc.)?" },
+      inappropriate: { type: "boolean", description: "Offensive, misleading, or attacks another business?" },
+      topic: { type: "string", enum: Object.keys(TOPICS) },
+      audience: { type: "string", enum: ["homeowners", "pros"] },
+      writeup: { type: "string", description: "180-320 word plain-English article for the video's page, based only on what the materials say: what the video covers and the key steps or advice. Third person ('In this video, [pro] explains...'). No hype, no markdown headings." },
+      takeaways: { type: "array", items: { type: "string" }, description: "3-6 short key takeaways." },
+      reason: { type: "string", description: "1-2 sentences for the pro explaining the decision, specific and polite." } },
+      required: ["educational", "accuracy", "promotional", "production", "relevant", "safety_issue", "inappropriate", "topic", "audience", "writeup", "takeaways", "reason"] } };
+    const text = `You review videos submitted to FixAFlood Learn, a free public library where restoration companies, mold inspectors, plumbers, adjusters and estimators teach homeowners and other pros. We want genuinely educational how-to content, not ads.\n\nYou can't watch the video. Judge from what's here; if there's no transcript, rely on the title, the pro's summary, the channel and the thumbnail, and be a bit more cautious on accuracy.\n\nSubmitted by: ${v.name || ""} (${v.profession || ""}) at ${v.company || ""}\nVideo: ${v.video_url}\nChannel: ${v.channel || ""}\nTitle: ${v.title}\nTopic picked by the pro: ${TOPICS[v.topic] || v.topic || ""}\nPro's summary of what it teaches:\n${v.summary || ""}\n\nTranscript or captions:\n${caps ? caps.slice(0, 25000) : "(not available)"}`;
+    const content: any[] = [];
+    if (img) content.push({ type: "image", source: { type: "base64", media_type: img.type, data: img.data } });
+    content.push({ type: "text", text });
+    try {
+      const r = await fetch("https://api.anthropic.com/v1/messages", { method: "POST", headers: { "x-api-key": ANTHROPIC, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+        body: JSON.stringify({ model: MODEL, max_tokens: 2000, tools: [tool], tool_choice: { type: "tool", name: "review" }, messages: [{ role: "user", content }] }) });
+      if (!r.ok) err = "AI " + r.status + " " + (await r.text()).slice(0, 200);
+      else { const j = await r.json(); ai = (j.content || []).find((c: any) => c.type === "tool_use")?.input || null; if (!ai) err = "No review came back."; }
+    } catch (e) { err = (e as Error).message; }
+  }
+  if (!ai) {
+    console.log("LEARN REVIEW FAILED " + err);
+    await sb.from("pro_videos").update({ status: "review", ai_reason: "Waiting for a FixAFlood review (" + err + ")", reviewed_at: new Date().toISOString() }).eq("id", id);
+    await mail(PARTNERS, "Video to review: " + v.title, box(`<p>AI review didn't run (${esc(err)}). Review it in the admin Videos tab.</p><p><a href="${SITE}/admin/#videos">Open Videos</a></p>`));
+    return;
+  }
+  const n = (x: unknown) => Math.max(0, Math.min(10, Number(x) || 0));
+  const score = Math.round((n(ai.educational) * 4 + n(ai.accuracy) * 3 + (10 - n(ai.promotional)) * 2 + n(ai.production)) * 10 / 10);
+  const flag = ai.safety_issue || ai.inappropriate || !ai.relevant;
+  let status = "review";
+  if (!flag && score >= 75 && n(ai.educational) >= 6 && n(ai.promotional) <= 5) status = "approved";
+  else if (!ai.relevant || ai.inappropriate || score < 40 || n(ai.promotional) >= 8) status = "rejected";
+  const now = new Date().toISOString();
+  let slug = v.slug;
+  if (!slug) { slug = slugify(v.title) || "video"; const { data: dup } = await sb.from("pro_videos").select("id").eq("slug", slug).neq("id", id).limit(1); if (dup && dup.length) slug += "-" + id.slice(0, 6); }
+  await sb.from("pro_videos").update({ status, ai, ai_score: score, ai_reason: clip(ai.reason, 600), writeup: clip(ai.writeup, 4000), takeaways: (ai.takeaways || []).slice(0, 6),
+    topic: TOPICS[ai.topic] ? ai.topic : v.topic, audience: ai.audience === "pros" ? "pros" : "homeowners", slug, reviewed_at: now, ...(status === "approved" ? { approved_at: now } : {}) }).eq("id", id);
+  if (status === "approved") await approvedEmail({ ...v, slug });
+  else if (status === "rejected") await mail(v.email, "About your FixAFlood Learn video", box(`<h2 style="margin:0 0 10px">Thanks for sharing "${esc(v.title)}"</h2><p>We can't add this one to FixAFlood Learn. ${esc(ai.reason)}</p><p>FixAFlood Learn is for how-to videos that teach, not ads. You're welcome to share another video any time.</p><p><a href="${SITE}/learn/share/">Share a different video</a></p>`));
+  else {
+    await mail(v.email, "Your FixAFlood Learn video is in review", box(`<h2 style="margin:0 0 10px">Got it, thanks</h2><p>"${esc(v.title)}" is with our team for a quick look. We'll email you when it's live, usually within a couple of days.</p>`));
+    await mail(PARTNERS, "Video to review: " + v.title, box(`<p><b>${esc(v.title)}</b> from ${esc(v.name)} at ${esc(v.company)} (${esc(v.profession)}). AI score ${score}${flag ? ", flagged" : ""}.</p><p>${esc(ai.reason)}</p><p><a href="${v.video_url}">Watch</a> &middot; <a href="${SITE}/admin/#videos">Approve or reject in admin</a></p>`));
+  }
+}
+
+async function approvedEmail(v: any) {
+  const { count } = await sb.from("pro_videos").select("id", { count: "exact", head: true }).ilike("email", v.email).eq("status", "approved");
+  const url = `${SITE}/learn/watch/?v=${encodeURIComponent(v.slug)}`;
+  let extra = "";
+  if (count === 3) {
+    await sb.from("video_rewards").insert({ email: v.email, company_id: v.company_id || null, reward: "1 free month of Pro", note: "3 approved Learn videos" });
+    await mail(PARTNERS, "Reward earned: 1 free month of Pro", box(`<p>${esc(v.name)} at ${esc(v.company)} (${esc(v.email)}) has 3 approved Learn videos and earned a free month of Pro. Apply it in admin, Videos tab, Rewards.</p>`));
+    extra = `<p><b>That's 3 approved videos. You've earned a free month of FixAFlood Pro.</b> We'll apply it to your account and confirm by email.</p>`;
+  }
+  await mail(v.email, "Your video is live on FixAFlood Learn", box(`<h2 style="margin:0 0 10px">You're a FixAFlood Expert</h2><p>"${esc(v.title)}" is now live on FixAFlood Learn.</p><p style="margin:18px 0"><a href="${url}" style="background:#1f6feb;color:#fff;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:bold">See your video</a></p><p>Your video also shows on your city page and with your FixAFlood listing, with an Expert badge. ${count && count < 3 ? `Share ${3 - count} more approved video${3 - count === 1 ? "" : "s"} to earn a free month of FixAFlood Pro.` : ""}</p>${extra}<p><a href="${SITE}/learn/share/">Share another video</a></p>`));
+}
+
+async function staff(token: string) {
+  const { data: u } = await sb.auth.getUser(token); const email = u?.user?.email?.toLowerCase(); if (!email) return null;
+  const { data: a } = await sb.from("admins").select("role").ilike("email", email).maybeSingle(); return a ? email : null;
+}
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
+  try {
+    const u = new URL(req.url);
+    const confirm = u.searchParams.get("confirm");
+    if (req.method === "GET" && confirm) {
+      const { data: v } = await sb.from("pro_videos").select("id,status").eq("token", confirm).maybeSingle();
+      if (!v) return Response.redirect(SITE + "/learn/share/?r=missing", 302);
+      if (v.status === "unverified") { await sb.from("pro_videos").update({ status: "reviewing", verified_at: new Date().toISOString() }).eq("id", v.id); later(review(v.id)); }
+      return Response.redirect(SITE + "/learn/share/?r=confirmed", 302);
+    }
+    const b = await req.json().catch(() => ({}));
+    if (b.action === "submit") {
+      if (b.website_url) return out({ ok: true }); // honeypot
+      const email = clip(b.email, 200).toLowerCase(), title = clip(b.title, 140), summary = clip(b.summary, 3000);
+      if (!okEmail(email)) return out({ error: "Enter a valid email." }, 400);
+      if (title.length < 8) return out({ error: "Add a title for the video." }, 400);
+      if (summary.length < 120) return out({ error: "Tell us what the video teaches in at least a few sentences (120 characters or more)." }, 400);
+      if (!b.agree) return out({ error: "Please confirm the video is yours to share and is educational." }, 400);
+      const v = parseVideo(b.video_url); if (!v) return out({ error: "Paste a YouTube or Vimeo link to your video." }, 400);
+      const { data: dupe } = await sb.from("pro_videos").select("id,status").eq("video_id", v.id).neq("status", "removed").limit(1);
+      if (dupe && dupe.length) return out({ error: "That video has already been shared on FixAFlood Learn." }, 400);
+      const { count: recent } = await sb.from("pro_videos").select("id", { count: "exact", head: true }).ilike("email", email).gte("created_at", new Date(Date.now() - 864e5).toISOString());
+      if ((recent || 0) >= 5) return out({ error: "That's 5 videos today. Please share more tomorrow." }, 429);
+      const meta = await oembed(v);
+      if (!meta) return out({ error: "We couldn't open that video. Make sure it's public or unlisted, not private." }, 400);
+      let company_id = null;
+      const { data: mem } = await sb.from("company_members").select("company_id").ilike("email", email).limit(1);
+      if (mem && mem.length) company_id = mem[0].company_id;
+      const { data: row, error } = await sb.from("pro_videos").insert({
+        email, name: clip(b.name, 120), company: clip(b.company, 160), profession: PROFESSIONS.includes(b.profession) ? b.profession : "Other",
+        phone: clip(b.phone, 40), website: clip(b.website, 200), territory_slug: clip(b.territory_slug, 80) || null, listing_id: clip(b.listing_id, 200) || null, company_id,
+        video_url: v.url, provider: v.provider, video_id: v.id, thumb_url: meta.thumbnail_url || (v.provider === "youtube" ? `https://i.ytimg.com/vi/${v.id}/hqdefault.jpg` : null),
+        channel: clip(meta.author_name, 160), title, topic: TOPICS[b.topic] ? b.topic : "water", summary, transcript: clip(b.transcript, 30000) || null,
+      }).select("id,token").single();
+      if (error) return out({ error: error.message }, 400);
+      await mail(email, "Confirm your FixAFlood Learn video", box(`<h2 style="margin:0 0 10px">One click to send it for review</h2><p>Thanks for sharing "${esc(title)}". Confirm your email and we'll review it right away.</p><p style="margin:18px 0"><a href="${FN}?confirm=${row.token}" style="background:#1f6feb;color:#fff;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:bold">Confirm and submit</a></p><p style="font-size:13px;color:#6b7385">Didn't share a video? Ignore this email.</p>`));
+      return out({ ok: true });
+    }
+    // ---- staff
+    const who = await staff(String(b.access_token || ""));
+    if (!who) return out({ error: "Not allowed" }, 403);
+    if (b.action === "admin_list") {
+      const { data } = await sb.from("pro_videos").select("id,slug,status,email,name,company,profession,territory_slug,listing_id,video_url,thumb_url,channel,title,topic,audience,summary,ai,ai_score,ai_reason,featured,views,created_at,approved_at").neq("status", "removed").order("created_at", { ascending: false }).limit(300);
+      const { data: rw } = await sb.from("video_rewards").select("*").order("created_at", { ascending: false }).limit(100);
+      return out({ videos: data || [], rewards: rw || [], topics: TOPICS });
+    }
+    if (b.action === "set") {
+      const { data: v } = await sb.from("pro_videos").select("*").eq("id", b.id).maybeSingle(); if (!v) return out({ error: "Not found" }, 404);
+      const p: Record<string, unknown> = {};
+      if (b.status && ["approved", "rejected", "review", "removed"].includes(b.status)) { p.status = b.status; if (b.status === "approved" && !v.approved_at) p.approved_at = new Date().toISOString(); }
+      if (typeof b.featured === "boolean") p.featured = b.featured;
+      if (b.topic && TOPICS[b.topic]) p.topic = b.topic;
+      if ("listing_id" in b) p.listing_id = clip(b.listing_id, 200) || null;
+      if ("territory_slug" in b) p.territory_slug = clip(b.territory_slug, 80) || null;
+      if (b.status === "approved" && !v.slug) p.slug = slugify(v.title) + "-" + v.id.slice(0, 6);
+      await sb.from("pro_videos").update(p).eq("id", v.id);
+      if (b.status === "approved" && v.status !== "approved") await approvedEmail({ ...v, ...p });
+      if (b.status === "rejected" && v.status !== "rejected" && b.reason) await mail(v.email, "About your FixAFlood Learn video", box(`<p>Thanks for sharing "${esc(v.title)}". We can't add it to FixAFlood Learn: ${esc(clip(b.reason, 600))}</p><p><a href="${SITE}/learn/share/">Share a different video</a></p>`));
+      return out({ ok: true });
+    }
+    if (b.action === "rereview") { later(review(String(b.id))); return out({ ok: true }); }
+    if (b.action === "reward_applied") { await sb.from("video_rewards").update({ applied: true }).eq("id", b.id); return out({ ok: true }); }
+    return out({ error: "Unknown action" }, 400);
+  } catch (e) {
+    console.log("LEARN ERROR " + (e as Error).message);
+    return out({ error: (e as Error).message }, 500);
+  }
+});

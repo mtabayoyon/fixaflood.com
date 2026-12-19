@@ -1,0 +1,21 @@
+name: Build Learn pages
+on:
+  schedule:
+    - cron: "17 11 * * *"   # nightly
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: python tools/build_learn.py
+      - name: Commit changes
+        run: |
+          git config user.name "fixaflood-bot"
+          git config user.email "bot@fixaflood.com"
+          git add -A
+          git diff --cached --quiet || (git commit -m "Learn: rebuild video pages" && git push)

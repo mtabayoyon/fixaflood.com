@@ -81,7 +81,7 @@ tr.dirty td{background:#fff8e6}
 
 <main id="app" class="hide">
   <div id="msg" class="msg"></div>
-  <div class="tabs"><button data-tab="terr" class="on">Territories</button><button data-tab="plans">Pricing plans</button><button data-tab="onb">Onboarding</button><button data-tab="cos">Companies</button><button data-tab="agr">Agreements</button><button data-tab="leads">Leads</button><button data-tab="inbox">Inbox</button><button data-tab="revs">Reviews</button><button data-tab="team" class="owner-only">Team</button></div>
+  <div class="tabs"><button data-tab="terr" class="on">Territories</button><button data-tab="plans">Pricing plans</button><button data-tab="onb">Onboarding</button><button data-tab="cos">Companies</button><button data-tab="agr">Agreements</button><button data-tab="leads">Leads</button><button data-tab="inbox">Inbox</button><button data-tab="revs">Reviews</button><button data-tab="vids">Videos</button><button data-tab="team" class="owner-only">Team</button></div>
   <div id="roNote" class="msg" style="display:none;background:#eef4fb;color:#0a3566"></div>
 
   <section id="tab-terr">
@@ -268,6 +268,18 @@ tr.dirty td{background:#fff8e6}
     </div>
   </section>
 
+  <section id="tab-vids" class="hide">
+    <div class="card">
+      <div class="bar">
+        <select id="vFilter"><option value="review">Needs a look</option><option value="approved">Live</option><option value="rejected">Rejected</option><option value="reviewing">Being reviewed</option><option value="unverified">Waiting on email confirm</option><option value="">All</option></select>
+        <span class="muted" id="vCount"></span><a class="link" href="/learn/" target="_blank">Open the Learn hub</a>
+      </div>
+      <p class="muted small" style="margin:4px 0 10px">AI reviews every video after the pro confirms their email. Score 75+ with no flags goes live on its own; clear misses are rejected with a reason; the rest wait here. Approving or rejecting emails the pro.</p>
+      <div id="vList"></div>
+    </div>
+    <div class="card" style="margin-top:12px"><strong>Rewards earned</strong><p class="muted small">A pro earns a free month of Pro at 3 approved videos. Apply it to their account, then mark it applied.</p><div id="vRewards"></div></div>
+  </section>
+
   <section id="tab-team" class="hide">
     <div class="card">
       <strong>Team members</strong>
@@ -358,14 +370,68 @@ tr.dirty td{background:#fff8e6}
 
   document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
     document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x === b));
-    ['terr','plans','onb','cos','agr','leads','inbox','revs','team'].forEach(t => $('#tab-'+t).classList.toggle('hide', b.dataset.tab !== t));
+    ['terr','plans','onb','cos','agr','leads','inbox','revs','vids','team'].forEach(t => $('#tab-'+t).classList.toggle('hide', b.dataset.tab !== t));
     if (b.dataset.tab === 'revs') loadReviews();
+    if (b.dataset.tab === 'vids') loadVideos();
     if (b.dataset.tab === 'leads') loadLeads();
     if (b.dataset.tab === 'inbox') loadInbox();
     if (b.dataset.tab === 'onb') loadOnb();
     if (b.dataset.tab === 'team') loadTeam();
     if (b.dataset.tab === 'agr') loadAgr();
   });
+
+
+  // ================= Learn videos =================
+  let vData = { videos: [], rewards: [], topics: {} };
+  async function learnFn(body){
+    const { data: { session } } = await db.auth.getSession();
+    const r = await fetch(window.FAF_CONFIG.SUPABASE_URL + '/functions/v1/learn', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: window.FAF_CONFIG.SUPABASE_KEY }, body: JSON.stringify(Object.assign({ access_token: session && session.access_token }, body)) });
+    return r.json();
+  }
+  async function loadVideos(){
+    const j = await learnFn({ action: 'admin_list' }); if (j.error) return flash($('#msg'), j.error, false);
+    vData = j; renderVideos();
+  }
+  function renderVideos(){
+    const f = $('#vFilter').value, T = vData.topics || {};
+    const list = vData.videos.filter(v => !f || v.status === f);
+    $('#vCount').textContent = list.length + ' video' + (list.length===1?'':'s');
+    $('#vList').innerHTML = list.map(v => {
+      const a = v.ai || {}, sc = v.ai_score;
+      const flags = [a.safety_issue && 'safety', a.inappropriate && 'inappropriate', a.relevant === false && 'off-topic'].filter(Boolean);
+      return '<div style="display:flex;gap:14px;border-top:1px solid var(--line);padding:12px 0;flex-wrap:wrap">'
+        + '<a href="'+esc(v.video_url)+'" target="_blank" rel="noopener"><img src="'+esc(v.thumb_url||'')+'" alt="" style="width:200px;border-radius:8px;aspect-ratio:16/9;object-fit:cover;background:#eef2f6"></a>'
+        + '<div style="flex:1;min-width:260px"><b>'+esc(v.title)+'</b> <span class="muted small">'+esc(v.status)+(v.featured?' &middot; featured':'')+(v.views?' &middot; '+v.views+' views':'')+'</span>'
+        + '<div class="small">'+esc(v.name||'')+' &middot; '+esc(v.company||'')+' &middot; '+esc(v.profession||'')+' &middot; '+esc(v.territory_slug||'no city')+' &middot; '+esc(v.email)+'</div>'
+        + '<div class="small" style="margin:4px 0">'+(sc!=null?'<b>AI score '+sc+'</b> (teaches '+(a.educational??'-')+', accurate '+(a.accuracy??'-')+', salesy '+(a.promotional??'-')+')':'No AI score yet')+(flags.length?' <span style="color:#b42318">flagged: '+flags.join(', ')+'</span>':'')+'</div>'
+        + (v.ai_reason?'<div class="small muted">'+esc(v.ai_reason)+'</div>':'')
+        + '<details class="small"><summary>Pro\'s summary</summary>'+esc(v.summary||'')+'</details>'
+        + '<div class="bar" style="margin-top:6px"><select data-vtopic="'+v.id+'">'+Object.entries(T).map(([k,n])=>'<option value="'+k+'"'+(k===v.topic?' selected':'')+'>'+esc(n)+'</option>').join('')+'</select>'
+        + '<input data-vlist="'+v.id+'" placeholder="Listing id (optional)" value="'+esc(v.listing_id||'')+'" style="width:220px">'
+        + (v.status!=='approved'?'<button class="act" data-vset="approved" data-id="'+v.id+'">Approve</button>':'')
+        + (v.status!=='rejected'?'<button class="act alt" data-vset="rejected" data-id="'+v.id+'">Reject</button>':'')
+        + '<button class="link" data-vfeat="'+v.id+'">'+(v.featured?'Unfeature':'Feature')+'</button><button class="link" data-vre="'+v.id+'">Re-run AI review</button><button class="link red" data-vset="removed" data-id="'+v.id+'">Remove</button></div></div></div>'; }).join('') || '<p class="muted">Nothing here.</p>';
+    $('#vRewards').innerHTML = (vData.rewards||[]).map(r => '<div class="bar small"><span>'+esc(r.reward)+' &middot; '+esc(r.email)+' &middot; '+esc(r.note||'')+' &middot; '+new Date(r.created_at).toLocaleDateString()+'</span>'+(r.applied?'<span class="muted">applied</span>':'<button class="link" data-rwd="'+r.id+'">Mark applied</button>')+'</div>').join('') || '<p class="muted small">None yet.</p>';
+  }
+  $('#vFilter').onchange = renderVideos;
+  $('#vList').addEventListener('click', async e => {
+    const t = e.target; let body = null;
+    if (t.dataset.vset){ const st = t.dataset.vset; let reason = '';
+      if (st === 'rejected'){ reason = prompt('Reason to send the pro (optional):') || ''; }
+      if (st === 'removed' && !confirm('Remove this video from the site?')) return;
+      body = { action: 'set', id: t.dataset.id, status: st, reason }; }
+    if (t.dataset.vfeat){ const v = vData.videos.find(x => x.id === t.dataset.vfeat); body = { action: 'set', id: v.id, featured: !v.featured }; }
+    if (t.dataset.vre) body = { action: 'rereview', id: t.dataset.vre };
+    if (!body) return;
+    const j = await learnFn(body); if (j.error) return flash($('#msg'), j.error, false);
+    flash($('#msg'), body.action === 'rereview' ? 'AI review started. Refresh in a minute.' : 'Saved.', true); loadVideos();
+  });
+  $('#vList').addEventListener('change', async e => {
+    const t = e.target;
+    if (t.dataset.vtopic){ await learnFn({ action: 'set', id: t.dataset.vtopic, topic: t.value }); flash($('#msg'), 'Topic saved.', true); }
+    if (t.dataset.vlist){ await learnFn({ action: 'set', id: t.dataset.vlist, listing_id: t.value.trim() }); flash($('#msg'), 'Listing linked.', true); }
+  });
+  $('#vRewards').addEventListener('click', async e => { if (!e.target.dataset.rwd) return; await learnFn({ action: 'reward_applied', id: e.target.dataset.rwd }); loadVideos(); });
 
   async function loadAll(){
     const [t, c, p, ci] = await Promise.all([
