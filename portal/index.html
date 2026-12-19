@@ -1468,9 +1468,9 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
     } else {
       h = '<div class="bar"><strong>Collaborate with a local estimator</strong><span style="margin-left:auto"></span><button class="act alt" id="cPickBtn">Choose an estimator</button></div>'
         + '<p class="small muted" style="margin:4px 0">Share this job with an estimator on FixAFlood. It lands as a lead in their workspace, and they can see this whole job file, read-only and always current: photos, moisture and atmospheric readings, equipment, intake, documents and estimates. You message each other here, and they send the finished estimate back into this job as a draft.</p>'
+        + '<div id="cPick"></div>'
         + C.map(c => '<div style="border-top:1px solid var(--line);padding:8px 0"><div class="bar" style="margin:0"><b>'+esc(nm(c.to_company))+'</b><span class="small muted" style="margin-left:auto">'+esc(ST[c.status]||c.status)+'</span></div>'
-          + (c.returned_estimate_id ? '<p class="small" style="margin:4px 0"><a href="/portal/estimate/?id='+c.returned_estimate_id+'">Review the estimate they sent back</a></p>' : '') + thread(c) + '</div>').join('')
-        + '<div id="cPick"></div>';
+          + (c.returned_estimate_id ? '<p class="small" style="margin:4px 0"><a href="/portal/estimate/?id='+c.returned_estimate_id+'">Review the estimate they sent back</a></p>' : '') + thread(c) + '</div>').join('');
     }
     el.innerHTML = h;
     if ($('#cFile')) $('#cFile').addEventListener('toggle', async () => { const body = $('#cFileBody'); if (!$('#cFile').open || body.dataset.done) return; body.dataset.done = '1';
@@ -1499,14 +1499,15 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
     if ($('#cDecl')) $('#cDecl').onclick = async () => { const db2 = $('#cDecl'); if (!db2.dataset.sure) { db2.dataset.sure = '1'; db2.insertAdjacentHTML('afterend', '<input id="cDeclWhy" placeholder="Optional note for them" style="flex:1">'); db2.textContent = 'Confirm decline'; return; }
       const reason = ($('#cDeclWhy')||{}).value || '';
       await db.functions.invoke('send-estimate', { body: { action: 'collab_status', collab_id: incoming.id, status: 'declined', reason, as_company: co.id } }); renderCollab(l); };
-    if ($('#cPickBtn')) $('#cPickBtn').onclick = async () => { const box = $('#cPick'); box.innerHTML = '<p class="small muted">Loading estimators...</p>';
+    if ($('#cPickBtn')) $('#cPickBtn').onclick = async () => { const box = $('#cPick'); box.innerHTML = '<p class="small muted">Loading estimators...</p>'; box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
       const r = await db.functions.invoke('send-estimate', { body: { action: 'collab_estimators', lead_id: l.id } });
       const E = (r.data && r.data.estimators) || [];
       box.innerHTML = !E.length ? '<p class="small muted">No estimators on FixAFlood yet. Invite yours: they get free access at fixaflood.com/claims-pros.</p>'
         : '<textarea id="cNote" placeholder="Note for the estimator (scope, deadline, what you need)" style="width:100%;min-height:60px;margin:6px 0"></textarea>'
           + E.map(e => '<div style="display:flex;gap:10px;align-items:center;border-top:1px solid var(--line);padding:8px 0">'+(e.logo_url?'<img src="'+esc(e.logo_url)+'" style="max-width:60px;max-height:36px">':'')
             + '<div style="flex:1"><b>'+esc(e.name)+'</b> <span class="small muted">'+esc([e.city, e.state].filter(Boolean).join(', '))+(e.same_state?' &middot; your state':'')+(e.xactimate?' &middot; Xactimate':'')+'</span>'+(e.bio?'<div class="small muted">'+esc(e.bio)+'</div>':'')+'</div>'
-            + '<button class="act" data-cshare="'+e.id+'">Share this job</button></div>').join('');
+            + (C.some(c => c.to_company === e.id && ['sent','accepted'].includes(c.status)) ? '<span class="tag">Shared</span>' : '<button class="act" data-cshare="'+e.id+'">'+(C.some(c => c.to_company === e.id) ? 'Share again' : 'Share this job')+'</button>')+'</div>').join('');
+      box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
       box.querySelectorAll('[data-cshare]').forEach(b => b.onclick = async () => { b.disabled = true; b.textContent = 'Sharing...';
         const r2 = await db.functions.invoke('send-estimate', { body: { action: 'collab_share', lead_id: l.id, estimator_company_id: b.dataset.cshare, message: ($('#cNote')||{}).value || '' } });
         if (r2.error || (r2.data && r2.data.error)) { b.disabled = false; b.textContent = 'Share this job'; return flash((r2.data && r2.data.error) || 'Could not share.', false); }
