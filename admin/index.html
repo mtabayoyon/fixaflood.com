@@ -81,7 +81,7 @@ tr.dirty td{background:#fff8e6}
 
 <main id="app" class="hide">
   <div id="msg" class="msg"></div>
-  <div class="tabs"><button data-tab="terr" class="on">Territories</button><button data-tab="plans">Pricing plans</button><button data-tab="onb">Onboarding</button><button data-tab="cos">Companies</button><button data-tab="agr">Agreements</button><button data-tab="leads">Leads</button><button data-tab="inbox">Inbox</button><button data-tab="revs">Reviews</button><button data-tab="vids">Videos, profiles &amp; ideas</button><button data-tab="team" class="owner-only">Team</button></div>
+  <div class="tabs"><button data-tab="terr" class="on">Territories</button><button data-tab="plans">Pricing plans</button><button data-tab="onb">Onboarding</button><button data-tab="cos">Companies</button><button data-tab="agr">Agreements</button><button data-tab="deals">Deals</button><button data-tab="leads">Leads</button><button data-tab="inbox">Inbox</button><button data-tab="revs">Reviews</button><button data-tab="vids">Videos, profiles &amp; ideas</button><button data-tab="team" class="owner-only">Team</button></div>
   <div id="roNote" class="msg" style="display:none;background:#eef4fb;color:#0a3566"></div>
 
   <section id="tab-terr">
@@ -268,6 +268,31 @@ tr.dirty td{background:#fff8e6}
     </div>
   </section>
 
+  <section id="tab-deals" class="hide">
+    <div class="card">
+      <h2 style="margin-top:0">Franchise compliance</h2>
+      <p class="muted small">Franchise agreements, owner guaranties and FDD receipts cannot be sent until every item is checked. Partner deal documents other than the term sheet need "Attorney reviewed" on the deal.</p>
+      <div id="dlComp"></div><div id="dlCompMsg" class="msg"></div>
+    </div>
+    <div class="card">
+      <h2 style="margin-top:0" id="dlFormTitle">New deal</h2>
+      <input type="hidden" id="dlId">
+      <div class="bar"><label class="small">Model <select id="dlModel"><option value="partner">Partner house territory (Reno model)</option><option value="house">100% house territory</option><option value="franchise">Network franchise</option></select></label>
+        <label class="small">Territory <input id="dlTerr" list="dlTerrList" placeholder="Type a city" style="min-width:220px"><datalist id="dlTerrList"></datalist></label>
+        <label class="small">Market name <input id="dlMarket" placeholder="Reno, NV"></label>
+        <label class="small">Status <select id="dlStatus"><option value="prospect">Prospect</option><option value="term_sheet">Term sheet out</option><option value="negotiating">Negotiating</option><option value="signed">Signed</option><option value="active">Active</option><option value="ended">Ended</option></select></label></div>
+      <div class="bar"><label class="small">Partner name <input id="dlPName"></label><label class="small">Company <input id="dlPCo"></label><label class="small">Email <input id="dlPEmail" type="email"></label><label class="small">Phone <input id="dlPPhone"></label><label class="small" style="flex:1">Address <input id="dlPAddr" style="width:100%"></label></div>
+      <div class="bar dl-house"><label class="small">FixAFlood share % <input id="dlShare" class="num" type="number" min="0" max="100"></label><label class="small">Partner capital $ <input id="dlCap" class="num" type="number" min="0"></label><label class="small">Equipment package $ <input id="dlEq" class="num" type="number" min="0"></label>
+        <label class="small">Market fee $/mo <input id="dlFee" class="num" type="number" min="0"></label><label class="small">License holder <input id="dlRmo"></label><label class="small">Salary $/yr <input id="dlSal" class="num" type="number" min="0"></label></div>
+      <div class="bar dl-fr"><label class="small">Initial fee $ <input id="dlInit" class="num" type="number" min="0"></label><label class="small">Monthly fee $ <input id="dlMon" class="num" type="number" min="0"></label><label class="small">Transfer fee $ <input id="dlTr" class="num" type="number" min="0"></label></div>
+      <div class="bar"><label class="small">Term (years) <input id="dlTerm" class="num" type="number" min="1" value="5"></label><label class="small"><input type="checkbox" id="dlAtty"> Attorney reviewed (unlocks definitive documents)</label></div>
+      <label class="small" style="display:block">Special terms (printed in every document)<textarea id="dlNotes" rows="2" style="width:100%"></textarea></label>
+      <div id="dlEcon" class="small" style="margin-top:8px;padding:10px;background:#f4f6f9;border-radius:8px"></div>
+      <div class="bar" style="margin-top:10px"><button class="act" id="dlSave">Save deal</button><button class="link" id="dlNew">Clear</button></div>
+      <div id="dlMsg" class="msg"></div>
+    </div>
+    <div class="card"><h2 style="margin-top:0">Deals</h2><div id="dlList" class="small"></div></div>
+  </section>
   <section id="tab-vids" class="hide">
     <div class="card">
       <div class="bar">
@@ -375,7 +400,7 @@ tr.dirty td{background:#fff8e6}
 
   document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
     document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x === b));
-    ['terr','plans','onb','cos','agr','leads','inbox','revs','vids','team'].forEach(t => $('#tab-'+t).classList.toggle('hide', b.dataset.tab !== t));
+    ['terr','plans','onb','cos','agr','deals','leads','inbox','revs','vids','team'].forEach(t => $('#tab-'+t).classList.toggle('hide', b.dataset.tab !== t));
     if (b.dataset.tab === 'revs') loadReviews();
     if (b.dataset.tab === 'vids') loadVideos();
     if (b.dataset.tab === 'leads') loadLeads();
@@ -383,6 +408,7 @@ tr.dirty td{background:#fff8e6}
     if (b.dataset.tab === 'onb') loadOnb();
     if (b.dataset.tab === 'team') loadTeam();
     if (b.dataset.tab === 'agr') loadAgr();
+    if (b.dataset.tab === 'deals') loadDeals();
   });
 
 
@@ -460,6 +486,96 @@ tr.dirty td{background:#fff8e6}
     if (t.dataset.vlist){ await learnFn({ action: 'set', id: t.dataset.vlist, listing_id: t.value.trim() }); flash($('#msg'), 'Listing linked.', true); }
   });
   $('#vRewards').addEventListener('click', async e => { if (!e.target.dataset.rwd) return; await learnFn({ action: 'reward_applied', id: e.target.dataset.rwd }); loadVideos(); });
+
+
+  // ================= Deals: house territories, partner house territories, network franchises (Script 094) =================
+  const DL_TIER_FEE = { A: 7500, B: 5000, C: 3000, D: 2000, E: 1500 };
+  const DL_DOCS = { partner: [['deal_term_sheet','Term sheet'],['deal_operating_terms','Operating agreement key terms'],['deal_brand_license','Brand and market license']],
+    house: [['deal_brand_license','Brand and market license']], franchise: [['fdd_receipt','FDD receipt (Item 23)'],['franchise_agreement','Franchise agreement'],['franchise_guaranty','Owner guaranty']] };
+  let dlRows = [], dlDocs = [], dlComp = [];
+  const dlV = id => $('#'+id).value.trim(), dlN = id => $('#'+id).value === '' ? null : Number($('#'+id).value);
+  const dlTerrOf = label => terr.find(r => r.service !== 'mold' && terrLabel(r) === label);
+  function dlDefaults(force){
+    const m = $('#dlModel').value, t = dlTerrOf(dlV('dlTerr'));
+    $('#tab-deals').querySelectorAll('.dl-house').forEach(x => x.classList.toggle('hide', m === 'franchise'));
+    $('#tab-deals').querySelectorAll('.dl-fr').forEach(x => x.classList.toggle('hide', m !== 'franchise'));
+    const set = (id, v) => { if (force || $('#'+id).value === '') $('#'+id).value = v; };
+    if (m === 'franchise'){ const init = DL_TIER_FEE[t && t.tier] || 3000; set('dlInit', init); set('dlMon', t ? Number(t.price_monthly)||0 : ''); set('dlTr', Math.max(2500, Math.round(init * 0.25))); }
+    else { set('dlShare', m === 'house' ? 100 : 50); set('dlCap', m === 'house' ? 0 : 75000); set('dlEq', 40000); set('dlFee', 4000); set('dlRmo', 'Michael Tabayoyon'); set('dlSal', 75000); }
+    if (t && !dlV('dlMarket')) $('#dlMarket').value = terrLabel(t);
+    dlEcon();
+  }
+  function dlEcon(){
+    const m = $('#dlModel').value, el = $('#dlEcon');
+    if (m === 'franchise'){ const i = dlN('dlInit')||0, mo = dlN('dlMon')||0;
+      el.innerHTML = '<b>First year to FixAFlood:</b> '+money(i + 12*mo)+' (initial fee '+money(i)+' + 12 x '+money(mo)+'). No royalty.'; return; }
+    const fee = dlN('dlFee')||0, sal = dlN('dlSal')||0, cap = dlN('dlCap')||0, fixed = 12*fee + sal, share = dlN('dlShare')||0;
+    el.innerHTML = '<b>Fixed cost ahead of profit:</b> '+money(fixed)+' a year ('+money(12*fee)+' market fees + '+money(sal)+' salary). '
+      + (cap ? 'Partner capital covers about <b>'+(fixed ? (cap / (fixed/12)).toFixed(1) : '-')+' months</b> of it. ' : '')
+      + 'FixAFlood side: '+money(12*fee)+' a year in fees + '+share+'% of profit'+(sal && dlV('dlRmo') ? ' (salary paid to '+esc(dlV('dlRmo'))+')' : '')+'.';
+  }
+  ['dlModel','dlTerr'].forEach(id => $('#'+id).addEventListener('change', () => dlDefaults(id === 'dlModel')));
+  $('#tab-deals').addEventListener('input', e => { if (e.target.closest('.dl-house,.dl-fr')) dlEcon(); });
+  async function loadDeals(){
+    $('#dlTerrList').innerHTML = terr.filter(r => r.service !== 'mold').map(r => '<option value="'+esc(terrLabel(r))+'">').join('');
+    const [d, a, c] = await Promise.all([db.from('deals').select('*').order('created_at', { ascending: false }), db.from('partner_agreements').select('id,deal_id,doc_key,title,status,sent_to,signed_at,signer_name,public_token,created_at').not('deal_id', 'is', null).order('created_at'), db.from('compliance_items').select('*').order('sort')]);
+    if (d.error) return flash($('#dlMsg'), 'Run Script 94 (094_deals.sql) first: ' + d.error.message, false);
+    dlRows = d.data || []; dlDocs = a.data || []; dlComp = c.data || [];
+    const allDone = dlComp.length && dlComp.every(x => x.done);
+    $('#dlComp').innerHTML = '<p class="small"><b>'+(allDone ? 'Franchise documents unlocked.' : 'Franchise documents locked.')+'</b></p>' + dlComp.map(x => '<label class="small" style="display:block;margin:4px 0"><input type="checkbox" data-ci="'+esc(x.key)+'"'+(x.done?' checked':'')+'> '+esc(x.label)+(x.done && x.done_at ? ' <span class="muted">('+new Date(x.done_at).toLocaleDateString()+(x.done_by?', '+esc(x.done_by):'')+')</span>' : '')+'</label>').join('');
+    dlRender(); if (!dlV('dlModel')) dlDefaults(true); else dlDefaults(false);
+  }
+  $('#dlComp').addEventListener('change', async e => { const k = e.target.dataset.ci; if (!k) return;
+    if (e.target.checked && !confirm('Confirm this item is really done? Checking all five lets franchise documents be sent.')) { e.target.checked = false; return; }
+    const { data: s0 } = await db.auth.getSession();
+    const { error } = await db.from('compliance_items').update({ done: e.target.checked, done_at: e.target.checked ? new Date().toISOString() : null, done_by: e.target.checked ? s0?.session?.user?.email : null }).eq('key', k);
+    if (error) return flash($('#dlCompMsg'), error.message, false); loadDeals(); });
+  function dlRender(){
+    const MODEL = { house: '100% house', partner: 'Partner house', franchise: 'Franchise' };
+    $('#dlList').innerHTML = dlRows.map(d => { const docs = dlDocs.filter(x => x.deal_id === d.id);
+      const econ = d.model === 'franchise' ? 'Initial '+money(d.initial_fee)+' · '+money(d.monthly_fee)+'/mo' : 'Fee '+money(d.market_fee)+'/mo · capital '+money(d.partner_capital)+' · '+(d.faf_share??'')+'% FixAFlood';
+      return '<div style="border-top:1px solid var(--line);padding:10px 0"><div class="bar" style="margin:0"><b>#'+d.deal_no+' '+esc(d.market_name||d.territory_slug||'')+'</b> <span class="tag">'+MODEL[d.model]+'</span> <span class="muted">'+esc(d.partner_company||d.partner_name||'')+' · '+esc(d.status)+' · '+econ+(d.attorney_reviewed?' · attorney reviewed':'')+'</span><span style="margin-left:auto"></span><button class="link" data-dle="'+d.id+'">Edit</button></div>'
+        + '<div style="margin-top:6px">' + DL_DOCS[d.model].map(([k, label]) => { const x = docs.filter(y => y.doc_key === k).slice(-1)[0];
+            return '<div class="bar" style="margin:3px 0"><span style="min-width:220px">'+esc(label)+'</span>'
+              + (x ? '<span class="muted">'+esc(x.status)+(x.signed_at?' by '+esc(x.signer_name)+' '+new Date(x.signed_at).toLocaleDateString():'')+(x.sent_to&&!x.signed_at?' to '+esc(x.sent_to):'')+'</span> <a target="_blank" rel="noopener" href="/sign/?a='+esc(x.public_token)+'">View</a>'
+                  + (x.status !== 'signed' && x.status !== 'void' ? ' <button class="link" data-dls="'+x.id+'">'+(x.status==='draft'?'Send':'Resend')+'</button> <button class="link" data-dlv="'+x.id+'">Void</button>' : '')
+                : '<button class="link" data-dlg="'+d.id+'|'+k+'|'+esc(label)+'">Create from deal</button>') + '</div>'; }).join('') + '</div></div>'; }).join('') || '<p class="muted">No deals yet.</p>';
+  }
+  $('#dlSave').onclick = async () => {
+    const m = $('#dlModel').value, t = dlTerrOf(dlV('dlTerr'));
+    const row = { model: m, status: $('#dlStatus').value, territory_slug: t ? t.slug : null, market_name: dlV('dlMarket') || (t ? terrLabel(t) : null),
+      partner_name: dlV('dlPName') || null, partner_company: dlV('dlPCo') || null, partner_email: dlV('dlPEmail').toLowerCase() || null, partner_phone: dlV('dlPPhone') || null, partner_address: dlV('dlPAddr') || null,
+      faf_share: dlN('dlShare'), partner_capital: dlN('dlCap'), equipment_value: dlN('dlEq'), market_fee: dlN('dlFee'), rmo_name: dlV('dlRmo') || null, rmo_salary: dlN('dlSal'),
+      initial_fee: dlN('dlInit'), monthly_fee: dlN('dlMon'), transfer_fee: dlN('dlTr'), term_years: dlN('dlTerm') || 5, attorney_reviewed: $('#dlAtty').checked, notes: dlV('dlNotes') || null, updated_at: new Date().toISOString() };
+    if (!row.market_name) return flash($('#dlMsg'), 'Pick a territory or type a market name.', false);
+    if (!row.partner_name && m !== 'house') return flash($('#dlMsg'), 'Add the partner or franchisee name.', false);
+    const id = dlV('dlId'); const { data: s0 } = await db.auth.getSession();
+    const r = id ? await db.from('deals').update(row).eq('id', id) : await db.from('deals').insert(Object.assign(row, { created_by: s0?.session?.user?.email }));
+    if (r.error) return flash($('#dlMsg'), r.error.message, false);
+    flash($('#dlMsg'), 'Deal saved.', true); $('#dlNew').click(); loadDeals();
+  };
+  $('#dlNew').onclick = () => { ['dlId','dlTerr','dlMarket','dlPName','dlPCo','dlPEmail','dlPPhone','dlPAddr','dlShare','dlCap','dlEq','dlFee','dlRmo','dlSal','dlInit','dlMon','dlTr','dlNotes'].forEach(i => $('#'+i).value = ''); $('#dlAtty').checked = false; $('#dlStatus').value = 'prospect'; $('#dlTerm').value = 5; $('#dlFormTitle').textContent = 'New deal'; dlDefaults(true); };
+  $('#dlList').addEventListener('click', async e => { const b = e.target;
+    if (b.dataset.dle){ const d = dlRows.find(x => x.id === b.dataset.dle); const t = terr.find(r => r.slug === d.territory_slug && r.service !== 'mold');
+      $('#dlId').value = d.id; $('#dlModel').value = d.model; $('#dlTerr').value = t ? terrLabel(t) : ''; $('#dlMarket').value = d.market_name||''; $('#dlStatus').value = d.status;
+      [['dlPName','partner_name'],['dlPCo','partner_company'],['dlPEmail','partner_email'],['dlPPhone','partner_phone'],['dlPAddr','partner_address'],['dlShare','faf_share'],['dlCap','partner_capital'],['dlEq','equipment_value'],['dlFee','market_fee'],['dlRmo','rmo_name'],['dlSal','rmo_salary'],['dlInit','initial_fee'],['dlMon','monthly_fee'],['dlTr','transfer_fee'],['dlTerm','term_years'],['dlNotes','notes']].forEach(([i,k]) => $('#'+i).value = d[k] ?? '');
+      $('#dlAtty').checked = !!d.attorney_reviewed; $('#dlFormTitle').textContent = 'Edit deal #' + d.deal_no; dlDefaults(false); $('#dlFormTitle').scrollIntoView({ behavior: 'smooth' }); return; }
+    if (b.dataset.dlg){ const [did, key, label] = b.dataset.dlg.split('|');
+      const { data: tp, error: te } = await db.from('agreement_templates').select('name,body').eq('key', key).maybeSingle();
+      if (te || !tp) return flash($('#dlMsg'), 'Template missing: run Script 94.', false);
+      const { data: s0 } = await db.auth.getSession();
+      const { error } = await db.from('partner_agreements').insert({ deal_id: did, doc_key: key, title: tp.name, body: tp.body, terms: {}, created_by: s0?.session?.user?.email });
+      if (error) return flash($('#dlMsg'), error.message, false); flash($('#dlMsg'), label + ' created as a draft. View it, then Send.', true); return loadDeals(); }
+    if (b.dataset.dlv){ if (!confirm('Void this document? Its signing link stops working.')) return; await db.from('partner_agreements').update({ status: 'void' }).eq('id', b.dataset.dlv); return loadDeals(); }
+    if (b.dataset.dls){ const x = dlDocs.find(y => y.id === b.dataset.dls), d = dlRows.find(y => y.id === x.deal_id);
+      const to = prompt('Email it to:', x.sent_to || d.partner_email || ''); if (!to) return;
+      const name = prompt('FixAFlood signer name:', 'Michael Tabayoyon'); if (!name) return;
+      const { data, error } = await db.functions.invoke('send-estimate', { body: { action: 'send_agreement', agreement_id: x.id, to, signer_name: name, signer_title: 'CEO, FixAFlood, Inc.' } });
+      const err = (data && data.error) || (error && (await error.context?.json?.().catch(() => null))?.error) || (error && error.message);
+      if (err) return flash($('#dlMsg'), err, false);
+      if (d.status === 'prospect' && x.doc_key === 'deal_term_sheet') await db.from('deals').update({ status: 'term_sheet' }).eq('id', d.id);
+      flash($('#dlMsg'), 'Sent to ' + to + '.', true); loadDeals(); }
+  });
 
   async function loadAll(){
     const [t, c, p, ci] = await Promise.all([
@@ -789,7 +905,7 @@ tr.dirty td{background:#fff8e6}
       if (!canEditPricing) $('#agTplCard').classList.add('hide');
       agDrawTerrs();
     }
-    const [t, a] = await Promise.all([db.from('agreement_templates').select('*').eq('key','territory_services').maybeSingle(), db.from('partner_agreements').select('*').order('created_at', { ascending: false })]);
+    const [t, a] = await Promise.all([db.from('agreement_templates').select('*').eq('key','territory_services').maybeSingle(), db.from('partner_agreements').select('*').is('deal_id', null).order('created_at', { ascending: false })]);
     if (t.error || a.error) return flash($('#agMsg'), 'Run Script 25 (025_partner_agreements.sql) in Supabase first.', false);
     agTpl = t.data;
     if (agTpl){ const st = agTpl.settings||{}; $('#agBody').value = agTpl.body; $('#agLegal').value = st.faf_legal_name||''; $('#agAddr').value = st.faf_address||''; $('#agFafEmail').value = st.faf_email||'';

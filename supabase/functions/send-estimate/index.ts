@@ -315,11 +315,23 @@ Deno.serve(async (req) => {
       if (!okEmail(to)) return out({ error: "Please enter a valid email." }, 400);
       const signer = String(b.signer_name || "").trim(), title = String(b.signer_title || "").trim();
       if (signer.length < 2) return out({ error: "Type the name of the FixAFlood person signing." }, 400);
-      const { data: co } = await admin.from("companies").select("name").eq("id", a.company_id).single();
+      let co: any = a.company_id ? (await admin.from("companies").select("name").eq("id", a.company_id).single()).data : null;
+      if (a.deal_id) {
+        // Deal documents (Script 094): the legal gate decides what can go out
+        const { data: d } = await admin.from("deals").select("*").eq("id", a.deal_id).single();
+        co = { name: d?.partner_company || d?.partner_name || "your company" };
+        const k = String(a.doc_key || "");
+        if (k !== "deal_term_sheet" && !d?.attorney_reviewed) return out({ error: "Locked: tick \"Attorney reviewed\" on this deal after Tim approves the documents." }, 403);
+        if (["franchise_agreement", "franchise_guaranty", "fdd_receipt"].includes(k)) {
+          const { data: ci } = await admin.from("compliance_items").select("label,done");
+          const open = (ci || []).filter((x: any) => !x.done);
+          if (open.length) return out({ error: "Locked until the franchise compliance checklist is complete: " + open.map((x: any) => x.label).join("; ") }, 403);
+        }
+      }
       const link = `${SITE}/sign/?a=${a.public_token}`;
       const note = String(b.message || "").trim().slice(0, 2000);
       const faf = { name: "FixAFlood", logo_url: "https://fixaflood.com/assets/fixaflood-logo@2x.png", phone: "(855) 349-2356", email: "partners@fixaflood.com", website: "fixaflood.com" };
-      const html = shell(faf, `<p>Hello,</p><p>Here is the FixAFlood <b>${esc(a.title)}</b> for <b>${esc(co?.name)}</b>, with your territories, services and monthly fees.</p>
+      const html = shell(faf, `<p>Hello,</p><p>Here is the FixAFlood <b>${esc(a.title)}</b> for <b>${esc(co?.name)}</b>${a.deal_id ? "" : ", with your territories, services and monthly fees"}.</p>
         ${note ? `<p style="white-space:pre-wrap;background:#f4f6f9;padding:12px;border-radius:8px">${esc(note)}</p>` : ""}
         <p>Please read it and sign online. It takes a few minutes from a phone or computer.</p>${button(link, "Review and sign the agreement")}
         <p style="font-size:13px;color:#6b7385">Questions? Reply to this email or call (855) 349-2356.</p>`);
@@ -335,7 +347,13 @@ Deno.serve(async (req) => {
       if (!a || a.status !== "signed" || a.signed_notified_at) return out({ ok: true, skipped: true });
       const { data: claimed } = await admin.from("partner_agreements").update({ signed_notified_at: new Date().toISOString() }).eq("id", a.id).is("signed_notified_at", null).select("id");
       if (!claimed?.length) return out({ ok: true, skipped: true });
-      const { data: co } = await admin.from("companies").select("name").eq("id", a.company_id).single();
+      let co: any = a.company_id ? (await admin.from("companies").select("name").eq("id", a.company_id).single()).data : null;
+      if (a.deal_id) {
+        const { data: d } = await admin.from("deals").select("*").eq("id", a.deal_id).single();
+        co = { name: d?.partner_company || d?.partner_name || "" };
+        const next = a.doc_key === "deal_term_sheet" ? "negotiating" : ["deal_operating_terms", "deal_brand_license", "franchise_agreement"].includes(a.doc_key) ? "signed" : null;
+        if (d && next && ["prospect", "term_sheet", "negotiating"].includes(d.status)) await admin.from("deals").update({ status: next, updated_at: new Date().toISOString() }).eq("id", d.id);
+      }
       const { data: tp } = await admin.from("agreement_templates").select("settings").eq("key", "territory_services").maybeSingle();
       const fafEmail = String(tp?.settings?.faf_email || "partners@fixaflood.com");
       const faf = { name: "FixAFlood", logo_url: "https://fixaflood.com/assets/fixaflood-logo@2x.png", phone: "(855) 349-2356", email: fafEmail, website: "fixaflood.com" };
@@ -343,7 +361,7 @@ Deno.serve(async (req) => {
       const link = `${SITE}/sign/?a=${a.public_token}`;
       const notify = [fafEmail, a.created_by].filter((x, i, arr) => x && okEmail(x) && arr.indexOf(x) === i).join(",");
       if (notify) await mail(notify, `Agreement signed: ${co?.name} (${a.signer_name})`, shell(faf, `<p><b>${esc(a.signer_name)}</b>${a.signer_title ? ", " + esc(a.signer_title) : ""} signed the <b>${esc(a.title)}</b> for <b>${esc(co?.name)}</b> on ${esc(when)}.</p>
-        <p>Next: collect the first payment, then open Admin, Agreements, and click Activate to assign the territories and turn on the portal suite.</p>${button(SITE + "/admin/", "Open Admin")}${button(link, "View the signed agreement")}`), "FixAFlood");
+        <p>${a.deal_id ? "Next: open Admin, Deals, to see the deal and send the next document." : "Next: collect the first payment, then open Admin, Agreements, and click Activate to assign the territories and turn on the portal suite."}</p>${button(SITE + "/admin/", "Open Admin")}${button(link, "View the signed agreement")}`), "FixAFlood");
       if (a.signer_email && okEmail(a.signer_email)) await mail(a.signer_email, `Your signed copy: FixAFlood ${a.title}`, shell(faf, `<p>Thank you, ${esc(a.signer_name)}. We received your signature on the <b>${esc(a.title)}</b> for <b>${esc(co?.name)}</b>.</p>
         <p>We will be in touch shortly to finish setup. You can view or print your signed copy anytime:</p>${button(link, "View signed agreement")}`), "FixAFlood Partners", fafEmail);
       return out({ ok: true });
