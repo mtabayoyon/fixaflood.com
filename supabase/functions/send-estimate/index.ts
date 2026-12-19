@@ -376,6 +376,93 @@ Deno.serve(async (req) => {
       return out({ ok: true, to });
     }
 
+
+    // ---- Collaborate with a local estimator (Script 090)
+    if (["collab_estimators", "collab_share", "collab_message", "collab_return", "collab_status"].includes(b.action)) {
+      const auth = req.headers.get("Authorization") || "";
+      if (!auth.startsWith("Bearer ")) return out({ error: "Please sign in again." }, 401);
+      const userDb = createClient(URL_, ANON, { global: { headers: { Authorization: auth } }, auth: { persistSession: false } });
+      const { data: u } = await userDb.auth.getUser(auth.slice(7));
+      if (!u?.user) return out({ error: "Please sign in again." }, 401);
+      const who = u.user.email || "";
+      const membersOf = async (cid: string) => ((await admin.from("company_members").select("email").eq("company_id", cid)).data || []).map((m: any) => m.email).filter(okEmail);
+      const tellCo = async (cid: string, subject: string, inner: string, from: any) => {
+        const to = await membersOf(cid); const { data: tco } = await admin.from("companies").select("email").eq("id", cid).single();
+        const list = [...new Set([...to, tco?.email].filter((x: any) => x && okEmail(x)).map((x: string) => x.toLowerCase()))].slice(0, 10);
+        for (const e of list) await mail(e, subject, shell(from, inner), from.name || "FixAFlood", from.email || undefined).catch(() => {});
+      };
+      if (b.action === "collab_estimators") {
+        const { data: lead } = await userDb.from("leads").select("id,address,zip,company_id").eq("id", b.lead_id).maybeSingle();
+        if (!lead) return out({ error: "Job not found." }, 404);
+        const { data: mine } = await admin.from("companies").select("state").eq("id", lead.company_id).single();
+        const { data: ests } = await admin.from("companies").select("id,name,city,state,logo_url,phone,website").eq("kind", "estimator").eq("onboarding_status", "live").neq("id", lead.company_id).limit(500);
+        const { data: prof } = await admin.from("claims_pro_profiles").select("company_id,bio,xactimate,areas,license_states").not("company_id", "is", null);
+        const pm: any = {}; (prof || []).forEach((p: any) => pm[p.company_id] = p);
+        const list = (ests || []).map((e: any) => ({ ...e, bio: pm[e.id]?.bio ? String(pm[e.id].bio).slice(0, 200) : null, xactimate: pm[e.id]?.xactimate ?? null, same_state: !!mine?.state && e.state === mine.state }))
+          .sort((a: any, z: any) => Number(z.same_state) - Number(a.same_state) || String(a.city || "").localeCompare(String(z.city || "")));
+        return out({ estimators: list });
+      }
+      if (b.action === "collab_share") {
+        const { data: lead } = await userDb.from("leads").select("*").eq("id", b.lead_id).maybeSingle();
+        if (!lead) return out({ error: "Job not found, or you do not have access to it." }, 404);
+        const { data: est } = await admin.from("companies").select("*").eq("id", b.estimator_company_id).eq("kind", "estimator").maybeSingle();
+        if (!est) return out({ error: "That estimator isn't on FixAFlood." }, 404);
+        const { data: dup } = await admin.from("estimate_collabs").select("id").eq("from_lead", lead.id).eq("to_company", est.id).in("status", ["sent", "accepted"]).maybeSingle();
+        if (dup) return out({ error: "This job is already shared with " + est.name + "." }, 409);
+        const { data: from } = await admin.from("companies").select("*").eq("id", lead.company_id).single();
+        const [ph, dc, es] = await Promise.all([
+          admin.from("job_photos").select("id").eq("lead_id", lead.id).limit(400),
+          admin.from("job_documents").select("id").eq("lead_id", lead.id).neq("status", "void").limit(60),
+          admin.from("estimates").select("id").eq("lead_id", lead.id).neq("status", "void").limit(30)]);
+        const note = String(b.message || "").trim().slice(0, 3000);
+        const { data: pk } = await admin.from("job_packages").insert({ lead_id: lead.id, company_id: lead.company_id, title: "Job file for " + est.name, message: note || null,
+          photo_ids: (ph.data || []).map((x: any) => x.id), document_ids: (dc.data || []).map((x: any) => x.id), estimate_ids: (es.data || []).map((x: any) => x.id), invoice_ids: [],
+          sent_to: est.email || null, created_by: who }).select("token").single();
+        const link = pk ? `${SITE}/p/?t=${pk.token}` : null;
+        const copy: any = {}; ["first_name", "last_name", "phone", "email", "address", "zip", "damage_type", "date_of_loss", "property_type", "insurance_company", "claim_number", "policy_number", "adjuster_name", "adjuster_phone", "adjuster_email", "tpa", "service"].forEach((k) => copy[k] = lead[k] ?? null);
+        const desc = `Shared by ${from.name} for estimating.${note ? "\n\n" + note : ""}${lead.description ? "\n\nJob notes: " + lead.description : ""}${link ? "\n\nJob file (photos, documents, estimates): " + link : ""}`;
+        const { data: nl, error: le } = await admin.from("leads").insert({ ...copy, company_id: est.id, source: "collab", page: "collab:" + from.name, description: desc.slice(0, 8000), alerted_at: new Date().toISOString(), received_at: new Date().toISOString() }).select("id").single();
+        if (le) return out({ error: "Could not share: " + le.message }, 500);
+        const { data: c } = await admin.from("estimate_collabs").insert({ from_company: from.id, from_lead: lead.id, to_company: est.id, to_lead: nl.id, package_token: pk?.token || null, note: note || null, created_by: who }).select("id").single();
+        await tellCo(est.id, `New estimating job from ${from.name}`, `<p>${esc(from.name)} shared a job with you on FixAFlood${lead.address ? " at " + esc(lead.address) : ""}${lead.claim_number ? " (claim " + esc(lead.claim_number) + ")" : ""}.</p>${note ? `<p style="white-space:pre-wrap;background:#f4f6f9;padding:12px;border-radius:8px">${esc(note)}</p>` : ""}<p>It's a new lead in your workspace with the photos, documents and any estimates attached. Write the estimate there and tap <b>Send back to ${esc(from.name)}</b> when it's ready.</p>${button(SITE + "/portal/?lead=" + nl.id, "Open the job")}${link ? `<p style="font-size:13px"><a href="${esc(link)}">View the job file</a></p>` : ""}`, from);
+        return out({ ok: true, collab_id: c?.id });
+      }
+      // the rest act on one collaboration the user is part of
+      const { data: c } = await userDb.from("estimate_collabs").select("*").eq("id", b.collab_id).maybeSingle();
+      if (!c) return out({ error: "Not found." }, 404);
+      const { data: mineIds } = await userDb.rpc("my_company_ids");
+      const ids = new Set((mineIds || []).map((x: any) => typeof x === "string" ? x : x.my_company_ids));
+      const side = ids.has(c.to_company) ? c.to_company : c.from_company, other = side === c.to_company ? c.from_company : c.to_company;
+      const [{ data: me1 }, { data: them }] = await Promise.all([admin.from("companies").select("*").eq("id", side).single(), admin.from("companies").select("*").eq("id", other).single()]);
+      const otherLead = side === c.to_company ? c.from_lead : c.to_lead;
+      if (b.action === "collab_message") {
+        const body = String(b.body || "").trim().slice(0, 4000); if (!body) return out({ error: "Write a message first." }, 400);
+        await admin.from("collab_messages").insert({ collab_id: c.id, company_id: side, author: who, body });
+        if (c.status === "sent" && side === c.to_company) await admin.from("estimate_collabs").update({ status: "accepted", updated_at: new Date().toISOString() }).eq("id", c.id);
+        await tellCo(other, `Message from ${me1.name}`, `<p><b>${esc(me1.name)}</b> wrote about a shared job:</p><p style="white-space:pre-wrap;background:#f4f6f9;padding:12px;border-radius:8px">${esc(body)}</p>${otherLead ? button(SITE + "/portal/?lead=" + otherLead, "Reply in the portal") : ""}`, me1);
+        return out({ ok: true });
+      }
+      if (b.action === "collab_status") {
+        const st = String(b.status || ""); if (!["accepted", "declined", "closed"].includes(st)) return out({ error: "Bad status" }, 400);
+        await admin.from("estimate_collabs").update({ status: st, updated_at: new Date().toISOString() }).eq("id", c.id);
+        if (st === "declined") await tellCo(other, `${me1.name} can't take this estimate`, `<p>${esc(me1.name)} declined the job you shared.${b.reason ? " Note: " + esc(String(b.reason).slice(0, 500)) : ""} You can share it with another estimator from the job.</p>${otherLead ? button(SITE + "/portal/?lead=" + otherLead, "Open the job") : ""}`, me1);
+        return out({ ok: true });
+      }
+      if (b.action === "collab_return") {
+        if (side !== c.to_company) return out({ error: "Only the estimator sends the estimate back." }, 403);
+        const { data: e } = await userDb.from("estimates").select("*").eq("id", b.estimate_id).eq("lead_id", c.to_lead).maybeSingle();
+        if (!e) return out({ error: "Pick an estimate on this job." }, 404);
+        const { data: ls } = await admin.from("estimate_lines").select("*").eq("estimate_id", e.id).order("seq");
+        const { data: ne, error: ee } = await admin.from("estimates").insert({ company_id: c.from_company, lead_id: c.from_lead, status: "draft", title: (e.title || "Estimate") + " (from " + me1.name + ")",
+          template_code: e.template_code, measures: e.measures, op_pct: e.op_pct, tax_pct: e.tax_pct, minimum: e.minimum, subtotal: e.subtotal, op_amount: e.op_amount, tax_amount: e.tax_amount, total: e.total,
+          notes: [e.notes, "Written by " + me1.name + " on FixAFlood."].filter(Boolean).join("\n\n"), terms: e.terms, created_by: who }).select("id,estimate_no").single();
+        if (ee) return out({ error: "Could not send it back: " + ee.message }, 500);
+        if ((ls || []).length) await admin.from("estimate_lines").insert((ls || []).map((l: any) => ({ estimate_id: ne.id, seq: l.seq, section: l.section, item_code: l.item_code, description: l.description, unit: l.unit, qty: l.qty, unit_price: l.unit_price, unit_cost: null, note: l.note })));
+        await admin.from("estimate_collabs").update({ status: "returned", returned_estimate_id: ne.id, returned_at: new Date().toISOString(), updated_at: new Date().toISOString() }).eq("id", c.id);
+        await tellCo(c.from_company, `Estimate ready from ${me1.name}`, `<p>${esc(me1.name)} finished the estimate for your job: <b>${money(e.total)}</b>. It's in the job as a draft (${esc(ne.estimate_no || "")}), ready for you to review, adjust and send.</p>${button(SITE + "/portal/estimate/?id=" + ne.id, "Review the estimate")}`, me1);
+        return out({ ok: true, estimate_id: ne.id });
+      }
+    }
     if (b.action === "send_package") {
       // A company user emails a package of documents and photos from one job
       const auth = req.headers.get("Authorization") || "";

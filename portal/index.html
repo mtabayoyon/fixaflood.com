@@ -880,6 +880,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
       + '<div class="card" id="insCard" data-step="Step 1 &middot; Insurance"></div>'
       + '<div class="card" id="jobCard" data-step="Steps 2-5 &middot; First visit, photos, moisture, equipment"></div>'
       + '<div class="card" id="estCard" data-step="Step 6 &middot; Estimate"></div>'
+      + '<div class="card" id="collabCard"></div>'
       + '<div class="card" id="docCard" data-step="Step 7 &middot; Sign documents"></div>'
       + '<div class="card" id="invCard" data-step="Step 8 &middot; Invoice"></div>'
       + '<div class="card" id="pkgCard" data-step="Step 9 &middot; Job package"></div>'
@@ -908,7 +909,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
       if (q === 'inv') return qaGo('invCard');
       if (q === 'pkg'){ renderPackage(l, true); return setTimeout(() => qaGo('pkgCard'), 300); }
       const n = $('#aBody'); if (n){ n.scrollIntoView({ behavior: 'smooth', block: 'center' }); setTimeout(() => n.focus(), 300); } });
-    if (hasSuite){ renderJob(l); renderEstimates(l); renderInvoices(l); renderDocs(l); renderPackage(l); }
+    if (hasSuite){ renderJob(l); renderEstimates(l); renderCollab(l); renderInvoices(l); renderDocs(l); renderPackage(l); }
     else ['docCard','estCard','jobCard','pkgCard','invCard'].forEach((id, i) => { const el = $('#'+id); if (!el) return;
       el.innerHTML = i ? '' : '<strong>Estimates, e-signature documents and the job file</strong><p class="small muted" style="margin:6px 0 0">These come with the Pro Portal suite: estimates customers sign online, work authorizations and change orders for e-signature, the job file with photos, moisture and drying logs, and automatic review requests. Ask FixAFlood to turn it on: (855) 349-2356 or partners@fixaflood.com.</p>';
       if (i) el.classList.add('hide'); });
@@ -1409,6 +1410,60 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
     el.querySelectorAll('[data-ix]').forEach(b => b.onclick = async () => { if (!confirm('Void this invoice? Its link stops working.')) return;
       const { error: e } = await db.from('invoices').update({ status: 'void' }).eq('id', b.dataset.ix); if (e) return flash(e.message, false); renderInvoices(l); });
   }
+
+  // ================= Collaborate with a local estimator (Script 090) =================
+  async function renderCollab(l, openPick){
+    const el = $('#collabCard'); if (!el) return;
+    const { data: cs } = await db.from('estimate_collabs').select('*').or('from_lead.eq.'+l.id+',to_lead.eq.'+l.id).order('created_at', { ascending: false });
+    const C = cs || [], ids = C.map(c => c.id);
+    const msgs = ids.length ? ((await db.from('collab_messages').select('*').in('collab_id', ids).order('created_at')).data || []) : [];
+    const coIds = [...new Set(C.flatMap(c => [c.from_company, c.to_company]))];
+    const names = {}; if (coIds.length){ const r = await db.rpc('company_names', { ids: coIds }).then(x => x, () => ({})); (r && r.data || []).forEach(x => names[x.id] = x.name); }
+    const nm = id => names[id] || (id === co.id ? co.name : 'the other company');
+    const ST = { sent: 'Shared, waiting on the estimator', accepted: 'Estimator is working on it', returned: 'Estimate sent back', declined: 'Declined', closed: 'Closed' };
+    const thread = c => '<div style="margin-top:6px">' + msgs.filter(m => m.collab_id === c.id).map(m => '<div class="small" style="padding:6px 8px;margin:4px 0;border-radius:8px;background:'+(m.company_id===co.id?'#eaf3ff':'#f4f6f9')+'"><b>'+esc(nm(m.company_id))+'</b> <span class="muted">'+new Date(m.created_at).toLocaleString()+'</span><div style="white-space:pre-wrap">'+esc(m.body)+'</div></div>').join('')
+      + '<div class="bar" style="margin:4px 0 0"><input data-cmsg="'+c.id+'" placeholder="Message '+esc(nm(c.from_lead===l.id?c.to_company:c.from_company))+'" style="flex:1"><button class="link" data-csend="'+c.id+'">Send</button></div></div>';
+    const incoming = C.find(c => c.to_lead === l.id);
+    let h = '';
+    if (incoming){
+      const { data: myEst } = await db.from('estimates').select('id,estimate_no,title,total').eq('lead_id', l.id).neq('status','void').order('created_at', { ascending: false });
+      h = '<div class="bar"><strong>Shared by '+esc(nm(incoming.from_company))+'</strong><span class="small muted" style="margin-left:auto">'+esc(ST[incoming.status]||incoming.status)+'</span></div>'
+        + (incoming.package_token ? '<p class="small" style="margin:4px 0"><a target="_blank" rel="noopener" href="/p/?t='+esc(incoming.package_token)+'">Open their job file</a> (photos, documents and estimates)</p>' : '')
+        + (incoming.note ? '<p class="small" style="white-space:pre-wrap;background:#f4f6f9;padding:8px;border-radius:8px">'+esc(incoming.note)+'</p>' : '')
+        + (incoming.status !== 'declined' ? '<div class="bar" style="margin-top:6px"><select id="cRetEst">'+((myEst||[]).map(e => '<option value="'+e.id+'">'+esc(e.estimate_no||'')+' '+esc(e.title||'')+' '+money(e.total)+'</option>').join('') || '<option value="">Write an estimate first</option>')+'</select>'
+          + '<button class="act" id="cRet">Send back to '+esc(nm(incoming.from_company))+'</button>'+(incoming.status==='sent'?'<button class="link red" id="cDecl">Decline</button>':'')+'</div>' : '')
+        + thread(incoming);
+    } else {
+      h = '<div class="bar"><strong>Collaborate with a local estimator</strong><span style="margin-left:auto"></span><button class="act alt" id="cPickBtn">Choose an estimator</button></div>'
+        + '<p class="small muted" style="margin:4px 0">Share this job with an estimator on FixAFlood. It lands as a lead in their workspace with your photos, documents and estimates, you can message each other here, and they send the finished estimate back into this job as a draft.</p>'
+        + C.map(c => '<div style="border-top:1px solid var(--line);padding:8px 0"><div class="bar" style="margin:0"><b>'+esc(nm(c.to_company))+'</b><span class="small muted" style="margin-left:auto">'+esc(ST[c.status]||c.status)+'</span></div>'
+          + (c.returned_estimate_id ? '<p class="small" style="margin:4px 0"><a href="/portal/estimate/?id='+c.returned_estimate_id+'">Review the estimate they sent back</a></p>' : '') + thread(c) + '</div>').join('')
+        + '<div id="cPick"></div>';
+    }
+    el.innerHTML = h;
+    el.querySelectorAll('[data-csend]').forEach(b => b.onclick = async () => { const i = el.querySelector('[data-cmsg="'+b.dataset.csend+'"]'); const body = i.value.trim(); if (!body) return;
+      b.disabled = true; const r = await db.functions.invoke('send-estimate', { body: { action: 'collab_message', collab_id: b.dataset.csend, body } }); b.disabled = false;
+      if (r.error || (r.data && r.data.error)) return flash((r.data && r.data.error) || 'Could not send.', false); renderCollab(l); });
+    if ($('#cRet')) $('#cRet').onclick = async () => { const id = $('#cRetEst').value; if (!id) return flash('Write the estimate on this job first.', false);
+      if (!confirm('Send this estimate back to '+nm(incoming.from_company)+'? It goes into their job as a draft.')) return;
+      const r = await db.functions.invoke('send-estimate', { body: { action: 'collab_return', collab_id: incoming.id, estimate_id: id } });
+      if (r.error || (r.data && r.data.error)) return flash((r.data && r.data.error) || 'Could not send it back.', false); flash('Sent back. They got an email.', true); renderCollab(l); };
+    if ($('#cDecl')) $('#cDecl').onclick = async () => { const reason = prompt('Decline this job? Optional note for them:'); if (reason === null) return;
+      await db.functions.invoke('send-estimate', { body: { action: 'collab_status', collab_id: incoming.id, status: 'declined', reason } }); renderCollab(l); };
+    if ($('#cPickBtn')) $('#cPickBtn').onclick = async () => { const box = $('#cPick'); box.innerHTML = '<p class="small muted">Loading estimators...</p>';
+      const r = await db.functions.invoke('send-estimate', { body: { action: 'collab_estimators', lead_id: l.id } });
+      const E = (r.data && r.data.estimators) || [];
+      box.innerHTML = !E.length ? '<p class="small muted">No estimators on FixAFlood yet. Invite yours: they get free access at fixaflood.com/claims-pros.</p>'
+        : '<textarea id="cNote" placeholder="Note for the estimator (scope, deadline, what you need)" style="width:100%;min-height:60px;margin:6px 0"></textarea>'
+          + E.map(e => '<div style="display:flex;gap:10px;align-items:center;border-top:1px solid var(--line);padding:8px 0">'+(e.logo_url?'<img src="'+esc(e.logo_url)+'" style="max-width:60px;max-height:36px">':'')
+            + '<div style="flex:1"><b>'+esc(e.name)+'</b> <span class="small muted">'+esc([e.city, e.state].filter(Boolean).join(', '))+(e.same_state?' &middot; your state':'')+(e.xactimate?' &middot; Xactimate':'')+'</span>'+(e.bio?'<div class="small muted">'+esc(e.bio)+'</div>':'')+'</div>'
+            + '<button class="act" data-cshare="'+e.id+'">Share this job</button></div>').join('');
+      box.querySelectorAll('[data-cshare]').forEach(b => b.onclick = async () => { b.disabled = true; b.textContent = 'Sharing...';
+        const r2 = await db.functions.invoke('send-estimate', { body: { action: 'collab_share', lead_id: l.id, estimator_company_id: b.dataset.cshare, message: ($('#cNote')||{}).value || '' } });
+        if (r2.error || (r2.data && r2.data.error)) { b.disabled = false; b.textContent = 'Share this job'; return flash((r2.data && r2.data.error) || 'Could not share.', false); }
+        flash('Shared. The estimator got an email and a new lead.', true); renderCollab(l); }); };
+  }
+
   async function renderEstimates(l){
     const el = $('#estCard'); if (!el) return;
     const { data } = await db.from('estimates').select('id,estimate_no,title,status,total,gross_margin,updated_at,created_at,signed_at').eq('lead_id', l.id).order('created_at', { ascending:false });
