@@ -2568,8 +2568,8 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
   $('#gpAStart').onclick = () => gpRunPlan('annual');
 
   const BD_CATS = ['Property management','HOA / community management','Multi-family','Commercial / facilities','Hospitality','Healthcare','Education','Government','Retail','Insurance agent','Adjuster / TPA','Plumber','Realtor','Contractor','Roofer','Home inspector','HVAC','Other'];
-  const BP_V = { pm: 'Property management', hoa: 'HOA / community management', apartments: 'Multi-family', plumber: 'Plumber', insurance: 'Insurance agent', realtor: 'Realtor', roofer: 'Roofer', gc: 'Contractor', inspector: 'Home inspector', hvac: 'HVAC' };
-  const BP_ORDER = ['pm','hoa','apartments','plumber','insurance','realtor','roofer','gc','inspector','hvac'];
+  const BP_V = { pm: 'Property management', hoa: 'HOA / community management', apartments: 'Multi-family', plumber: 'Plumber', insurance: 'Insurance agent', realtor: 'Realtor', roofer: 'Roofer', gc: 'Contractor', inspector: 'Home inspector', hvac: 'HVAC', public_adjuster: 'Public adjuster', adjuster: 'Independent adjuster', estimator: 'Estimating service' };
+  const BP_ORDER = ['pm','hoa','apartments','plumber','insurance','realtor','roofer','gc','inspector','hvac','public_adjuster','adjuster','estimator'];
   let bpRowsAll = [], bpTerrs = [], bpCo = null;
   async function loadProspects(){
     if (bpCo !== co.id) { bpCo = co.id; bpTerrs = []; bpRowsAll = []; }
