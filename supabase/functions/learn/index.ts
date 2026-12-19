@@ -97,10 +97,10 @@ async function review(id: string) {
     const text = `You review videos submitted to FixAFlood Learn, a free public library where restoration companies, mold inspectors, plumbers, adjusters and estimators teach homeowners and other pros. We want genuinely educational how-to content, not ads.\n\nYou can't watch the video. ${imgs.length > 1 ? "The images are still frames taken across the video, in order." : "The image is the video's thumbnail."} Judge from what's here; if there's no transcript, rely on the title, the pro's summary, the channel and the images, and be a bit more cautious on accuracy.\n\nSubmitted by: ${v.name || ""} (${v.profession || ""}) at ${v.company || ""}\nVideo: ${v.video_url}\nChannel: ${v.channel || ""}\nTitle: ${v.title}\nTopic picked by the pro: ${TOPICS[v.topic] || v.topic || ""}\nPro's summary of what it teaches:\n${v.summary || ""}\n\nTranscript or captions:\n${caps ? caps.slice(0, 25000) : "(not available)"}`;
     const content: any[] = [];
     for (const im of imgs) content.push({ type: "image", source: { type: "base64", media_type: im.type, data: im.data } });
-    content.push({ type: "text", text });
+    content.push({ type: "text", text: text + "\n\nRecord your review by calling the review tool." });
     try {
       const r = await fetch("https://api.anthropic.com/v1/messages", { method: "POST", headers: { "x-api-key": ANTHROPIC, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-        body: JSON.stringify({ model: MODEL, max_tokens: 2000, tools: [tool], tool_choice: { type: "tool", name: "review" }, messages: [{ role: "user", content }] }) });
+        body: JSON.stringify({ model: MODEL, max_tokens: 2000, tools: [tool], tool_choice: { type: "auto" }, messages: [{ role: "user", content }] }) });
       if (!r.ok) err = "AI " + r.status + " " + (await r.text()).slice(0, 200);
       else { const j = await r.json(); ai = (j.content || []).find((c: any) => c.type === "tool_use")?.input || null; if (!ai) err = "No review came back."; }
     } catch (e) { err = (e as Error).message; }
