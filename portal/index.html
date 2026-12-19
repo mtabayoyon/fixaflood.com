@@ -438,7 +438,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
     if (staff) $('#adminLink').classList.remove('hide');
     let q = db.from('companies').select('id,name,slug').order('name');
     if (!staff) q = q.in('id', (ids||[]).map(x => typeof x === 'string' ? x : x.my_company_ids));
-    else q = q.neq('listing_tier','free').limit(300);   // FixAFlood team: every paying company
+    else { const mine = (ids||[]).map(x => typeof x === 'string' ? x : x.my_company_ids); q = (mine.length ? q.or('listing_tier.neq.free,id.in.(' + mine.join(',') + ')') : q.neq('listing_tier','free')).limit(300); }   // FixAFlood team: every paying company, plus any they're a member of
     companies = (await q).data || [];
     if (!companies.length){ $('#noCoView').classList.remove('hide'); return; }
     if (companies.length > 1){ $('#coPick').innerHTML = companies.map(c=>'<option value="'+c.id+'">'+esc(c.name)+'</option>').join(''); $('#coPick').classList.remove('hide'); }
