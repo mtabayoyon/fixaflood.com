@@ -537,7 +537,7 @@ tr.dirty td{background:#fff8e6}
       return '<div style="border-top:1px solid var(--line);padding:10px 0"><div class="bar" style="margin:0"><b>#'+d.deal_no+' '+esc(d.market_name||d.territory_slug||'')+'</b> <span class="tag">'+MODEL[d.model]+'</span> <span class="muted">'+esc(d.partner_company||d.partner_name||'')+' · '+esc(d.status)+' · '+econ+(d.attorney_reviewed?' · attorney reviewed':'')+'</span><span style="margin-left:auto"></span><button class="link" data-dle="'+d.id+'">Edit</button></div>'
         + '<div style="margin-top:6px">' + DL_DOCS[d.model].map(([k, label]) => { const x = docs.filter(y => y.doc_key === k).slice(-1)[0];
             return '<div class="bar" style="margin:3px 0"><span style="min-width:220px">'+esc(label)+'</span>'
-              + (x ? '<span class="muted">'+esc(x.status)+(x.signed_at?' by '+esc(x.signer_name)+' '+new Date(x.signed_at).toLocaleDateString():'')+(x.sent_to&&!x.signed_at?' to '+esc(x.sent_to):'')+'</span> <a target="_blank" rel="noopener" href="/sign/?a='+esc(x.public_token)+'">View</a>'
+              + (x ? '<span class="muted">'+esc(x.status)+(x.signed_at?' by '+esc(x.signer_name)+' '+new Date(x.signed_at).toLocaleDateString():'')+(x.sent_to&&!x.signed_at?' to '+esc(x.sent_to):'')+'</span> <button class="link" data-dlp="'+x.id+'">Preview</button>'+(x.status !== 'draft' ? ' <a target="_blank" rel="noopener" href="/sign/?a='+esc(x.public_token)+'">Signing page</a>' : '')
                   + (x.status !== 'signed' && x.status !== 'void' ? ' <button class="link" data-dls="'+x.id+'">'+(x.status==='draft'?'Send':'Resend')+'</button> <button class="link" data-dlv="'+x.id+'">Void</button>' : '')
                 : '<button class="link" data-dlg="'+d.id+'|'+k+'|'+esc(label)+'">Create from deal</button>') + '</div>'; }).join('') + '</div></div>'; }).join('') || '<p class="muted">No deals yet.</p>';
   }
@@ -566,6 +566,11 @@ tr.dirty td{background:#fff8e6}
       const { data: s0 } = await db.auth.getSession();
       const { error } = await db.from('partner_agreements').insert({ deal_id: did, doc_key: key, title: tp.name, body: tp.body, terms: {}, created_by: s0?.session?.user?.email });
       if (error) return flash($('#dlMsg'), error.message, false); flash($('#dlMsg'), label + ' created as a draft. View it, then Send.', true); return loadDeals(); }
+    if (b.dataset.dlp){ const x = dlDocs.find(y => y.id === b.dataset.dlp);
+      const { data, error } = await db.rpc('agreement_for_staff', { aid: x.id });
+      if (error || data?.error) return flash($('#dlMsg'), (data && data.error) || error.message, false);
+      $('#agPaper').innerHTML = window.FAFDocs.render(data, { mode: x.status === 'draft' ? 'preview' : 'final', party: 'Partner' });
+      $('#agModal').classList.remove('hide'); return; }
     if (b.dataset.dlv){ if (!confirm('Void this document? Its signing link stops working.')) return; await db.from('partner_agreements').update({ status: 'void' }).eq('id', b.dataset.dlv); return loadDeals(); }
     if (b.dataset.dls){ const x = dlDocs.find(y => y.id === b.dataset.dls), d = dlRows.find(y => y.id === x.deal_id);
       const to = prompt('Email it to:', x.sent_to || d.partner_email || ''); if (!to) return;
