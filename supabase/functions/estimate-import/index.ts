@@ -20,12 +20,49 @@ async function member(token: string, companyId: string) {
   return !!co && (!!m || co.owner_id === u!.user!.id || !!staff);
 }
 
+
+// Floor-plan scan report (Magicplan, CubiCasa, Matterport, DocuSketch, Hover, iPhone RoomPlan, Xactimate sketch, a hand sketch photo)
+// -> rooms with dimensions. POST {mode:"scan", file_base64, media_type}
+async function scan(b: any) {
+  const data = String(b.file_base64 || "").replace(/^data:[^;]+;base64,/, "");
+  const mt = String(b.media_type || "application/pdf");
+  if (!data || data.length < 100) return out({ error: "Choose a scan report (PDF) or a floor plan image." }, 400);
+  if (data.length > 24_000_000) return out({ error: "That file is too large (over about 18 MB)." }, 400);
+  const block = mt === "application/pdf" ? { type: "document", source: { type: "base64", media_type: "application/pdf", data } }
+    : /^image\/(png|jpeg|webp|gif)$/.test(mt) ? { type: "image", source: { type: "base64", media_type: mt, data } } : null;
+  if (!block) return out({ error: "Use a PDF, JPG or PNG." }, 400);
+  const num = { type: ["number", "null"] };
+  const tool = { name: "rooms", description: "Return every room in the floor plan with its measurements.", input_schema: { type: "object", properties: {
+    source: { type: "string", description: "App or format, e.g. Magicplan, CubiCasa, Matterport, DocuSketch, Hover, Xactimate sketch, hand sketch" },
+    units: { type: "string", description: "feet or meters as shown in the file" },
+    rooms: { type: "array", items: { type: "object", properties: { name: { type: "string" }, level: { type: "string" },
+      length_ft: num, width_ft: num, height_ft: num, floor_sf: num, wall_sf: num, ceiling_sf: num, perim_lf: num }, required: ["name"] } },
+    notes: { type: "string" } }, required: ["rooms"] } };
+  const prompt = `This is a floor plan or room-scan report from a property damage job. List every room (skip exterior, decks and totals rows). Give measurements in FEET and SQUARE FEET: convert from meters if needed (1 m = 3.28084 ft, 1 m2 = 10.7639 SF). Use the report's own room figures when it shows them (floor area, wall area, ceiling area, perimeter, ceiling height). When only dimensions are shown, use length and width; leave anything you cannot read as null rather than guessing. Call the rooms tool.`;
+  const r = await fetch("https://api.anthropic.com/v1/messages", { method: "POST", headers: { "x-api-key": ANTHROPIC, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+    body: JSON.stringify({ model: MODEL, max_tokens: 8000, tools: [tool], tool_choice: { type: "auto" }, messages: [{ role: "user", content: [block, { type: "text", text: prompt }] }] }) });
+  if (!r.ok) { console.log("SCAN AI " + r.status + " " + (await r.text()).slice(0, 300)); return out({ error: "We couldn't read that file. Try the PDF report from your scan app." }, 502); }
+  const j = await r.json();
+  const res = (j.content || []).find((c: any) => c.type === "tool_use")?.input;
+  if (!res?.rooms?.length) return out({ error: "We didn't find rooms in that file. Use the floor plan or room report page." }, 422);
+  const n = (v: any) => { const x = Number(v); return Number.isFinite(x) && x > 0 ? Math.round(x * 100) / 100 : null; };
+  const rooms = res.rooms.slice(0, 80).map((x: any) => {
+    const L = n(x.length_ft), W = n(x.width_ft), H = n(x.height_ft) || 8;
+    const floor = n(x.floor_sf) ?? (L && W ? Math.round(L * W * 100) / 100 : null);
+    const perim = n(x.perim_lf) ?? (L && W ? Math.round(2 * (L + W) * 100) / 100 : null);
+    return { name: String(x.name || "Room").slice(0, 60), level: x.level ? String(x.level).slice(0, 30) : null, length_ft: L, width_ft: W, height_ft: H,
+      floor_sf: floor, ceiling_sf: n(x.ceiling_sf) ?? floor, perim_lf: perim, wall_sf: n(x.wall_sf) ?? (perim ? Math.round(perim * H * 100) / 100 : null) };
+  });
+  return out({ rooms, source: res.source || null, units: res.units || null, notes: res.notes || null });
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   try {
     const b = await req.json().catch(() => ({}));
     if (!(await member(String(b.access_token || ""), String(b.company_id || "")))) return out({ error: "Not allowed" }, 403);
     if (!ANTHROPIC) return out({ error: "Import isn't set up yet." }, 500);
+    if (b.mode === "scan") return await scan(b);
     const pdf = String(b.pdf_base64 || "").replace(/^data:application\/pdf;base64,/, "");
     if (!pdf || pdf.length < 100) return out({ error: "Choose a PDF estimate to import." }, 400);
     if (pdf.length > 24_000_000) return out({ error: "That PDF is too large (over about 18 MB). Export a smaller copy, or split it." }, 400);

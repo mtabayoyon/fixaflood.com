@@ -1476,15 +1476,17 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
     return carriers.find(c => norm(c.name) === n || (c.aliases||[]).some(a => norm(a) === n))
       || carriers.find(c => n.includes(norm(c.name)) || norm(c.name).includes(n) || (c.aliases||[]).some(a => n.includes(norm(a)))) || null;
   }
-  function carrierCard(c){
-    if (!c) return '';
+  function carrierCard(c, typed){
+    if (!c) { const t = String(typed||'').trim(); return t.length < 3 ? '' : '<div class="small" style="margin-top:8px;padding:8px 10px;background:#fff8e6;border-radius:8px"><b>'+esc(t)+'</b> isn\'t in the shared carrier directory yet. Add what you know and every FixAFlood pro gets it:'
+      + '<div class="form3" style="margin-top:6px"><input id="ncPhone" placeholder="Claims phone"><input id="ncEmail" placeholder="Claims / documents email"><input id="ncUpload" placeholder="Upload site (optional)"></div>'
+      + '<button type="button" class="link" id="ncAdd" style="margin-top:4px">Add to the shared directory</button></div>'; }
     const row = (k, v) => v ? '<div><span class="muted">'+k+':</span> '+v+'</div>' : '';
     const link = u => /^https?:/.test(u||'') ? '<a target="_blank" rel="noopener" href="'+esc(u.split(' ')[0])+'">'+esc(u)+'</a>' : esc(u||'');
     return '<div class="small" style="margin-top:8px;padding:8px 10px;background:#f4f8fc;border-radius:8px"><b>'+esc(c.name)+' claims</b>'
       + row('Phone', c.claims_phone ? '<a href="tel:'+esc(String(c.claims_phone).replace(/[^0-9+]/g,'').slice(0,12))+'">'+esc(c.claims_phone)+'</a>' : '')
       + row('Fax', esc(c.claims_fax||'')) + row('Documents email', c.claims_email ? (c.claims_email.includes('{claim}') ? esc(c.claims_email.replace('{claim}','[claim number]')) : '<a href="mailto:'+esc(c.claims_email)+'">'+esc(c.claims_email)+'</a>') : '')
       + row('Subject line', esc(c.email_subject_rule||'')) + row('Upload', link(c.upload_url)) + row('Mail', esc(c.mail_address||''))
-      + (c.notes ? '<div class="muted" style="margin-top:3px">'+esc(c.notes)+'</div>' : '') + '</div>';
+      + (c.notes ? '<div class="muted" style="margin-top:3px">'+esc(c.notes)+'</div>' : '') + (c.community ? '<div class="muted" style="margin-top:3px">Added by a FixAFlood pro.</div>' : '') + '</div>';
   }
   function renderInsurance(l){
     const el = $('#insCard'); if (!el) return;
@@ -1499,13 +1501,18 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
     $('#insToggle').onclick = () => $('#insForm').classList.toggle('hide');
     loadCarriers().then(cs => {
       const dl = $('#carrierList'); if (dl) dl.innerHTML = cs.map(c => '<option value="'+esc(c.name)+'">').join('');
-      const show = name => { const box = $('#carrierBox'); if (box) box.innerHTML = carrierCard(matchCarrier(name)); };
+      const show = name => { const box = $('#carrierBox'); if (!box) return; box.innerHTML = carrierCard(matchCarrier(name), name);
+        const add = $('#ncAdd'); if (add) add.onclick = async () => { const nm = String(name||'').trim(), row = { name: nm, community: true, added_by_company: co.id,
+            claims_phone: $('#ncPhone').value.trim() || null, claims_email: $('#ncEmail').value.trim() || null, upload_url: $('#ncUpload').value.trim() || null, notes: null };
+          const { data, error } = await db.from('insurance_carriers').insert(row).select().single();
+          if (error) return flash(/duplicate/.test(error.message) ? 'That carrier is already in the directory.' : error.message, false);
+          carriers.push(data); show(nm); flash('Added. Every FixAFlood pro can see it now.', true); }; };
       show(l.insurance_company);
       const inp = el.querySelector('[data-ins="insurance_company"]'); if (inp) inp.addEventListener('input', () => show(inp.value));
     });
     // Adjusters shared with every Pro user, plus the company's own (Script 068).
     // Pick the insurance company and its adjusters show as buttons: one tap fills name, email and phone.
-    // Typing an adjuster email or name also fills the rest. New adjusters are saved to the company's own list.
+    // Typing an adjuster email or name also fills the rest. New adjusters are added to the shared list every pro sees (Script 088).
     let ac = [];
     const fld = k => el.querySelector('[data-ins="'+k+'"]');
     const fillAdj = (a, force) => { if (!a) return;
@@ -1535,9 +1542,13 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
       if (!name || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || ac.some(a => (a.email||'').toLowerCase() === email.toLowerCase())) return;
       const c = matchCarrier(fld('insurance_company')?.value || '');
       const row = { company_id: co.id, carrier: c ? c.name : (fld('insurance_company')?.value || null), name, email, phone: fld('adjuster_phone')?.value || null, source: 'Added from a job' };
-      const { error } = await db.from('insurance_contacts').insert(row); if (!error) ac.push(row); };
+      const { error } = await db.from('insurance_contacts').insert(Object.assign(row, { shared: true })); if (!error) ac.push(row);
+      if (!c && row.carrier && String(row.carrier).trim().length > 2 && !matchCarrier(row.carrier)) { const { data } = await db.from('insurance_carriers').insert({ name: String(row.carrier).trim(), community: true, added_by_company: co.id }).select().single(); if (data) carriers.push(data); } };
     $('#insSave').onclick = async () => { const patch = {}; el.querySelectorAll('[data-ins]').forEach(i => patch[i.dataset.ins] = i.value || null);
-      if (await saveLead(l.id, patch)) { flash('Insurance details saved.', true); learnAdj().catch(() => {}); } };
+      if (await saveLead(l.id, patch)) { flash('Insurance details saved.', true);
+        const cn = String(patch.insurance_company||'').trim();
+        if (cn.length > 2 && carriers && !matchCarrier(cn)) { const { data } = await db.from('insurance_carriers').insert({ name: cn, community: true, added_by_company: co.id }).select().single(); if (data) carriers.push(data); }
+        learnAdj().catch(() => {}); } };
   }
 
   // ================= Documents on a lead =================
@@ -2597,13 +2608,13 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
   $('#gpAStart').onclick = () => gpRunPlan('annual');
 
   const BD_CATS = ['Property management','HOA / community management','Multi-family','Commercial / facilities','Hospitality','Healthcare','Education','Government','Retail','Insurance agent','Adjuster / TPA','Plumber','Realtor','Contractor','Roofer','Home inspector','HVAC','Other'];
-  const BP_V = { pm: 'Property management', hoa: 'HOA / community management', apartments: 'Multi-family', plumber: 'Plumber', insurance: 'Insurance agent', realtor: 'Realtor', roofer: 'Roofer', gc: 'Contractor', inspector: 'Home inspector', hvac: 'HVAC', public_adjuster: 'Public adjuster', adjuster: 'Independent adjuster', estimator: 'Estimating service' };
-  const BP_ORDER = ['pm','hoa','apartments','plumber','insurance','realtor','roofer','gc','inspector','hvac','public_adjuster','adjuster','estimator'];
+  const BP_V = { restoration: 'Restoration company', pm: 'Property management', hoa: 'HOA / community management', apartments: 'Multi-family', plumber: 'Plumber', insurance: 'Insurance agent', realtor: 'Realtor', roofer: 'Roofer', gc: 'Contractor', inspector: 'Home inspector', hvac: 'HVAC', public_adjuster: 'Public adjuster', adjuster: 'Independent adjuster', estimator: 'Estimating service' };
+  const BP_ORDER = ['restoration','pm','hoa','apartments','plumber','insurance','realtor','roofer','gc','inspector','hvac','public_adjuster','adjuster','estimator'];
   let bpRowsAll = [], bpTerrs = [], bpCo = null;
   async function loadProspects(){
     if (bpCo !== co.id) { bpCo = co.id; bpTerrs = []; bpRowsAll = []; }
     if (!bpTerrs.length) {
-      const t = await db.from('territories').select('slug,city,state').eq('exclusive_company_id', co.id).order('state').order('city');
+      const t = await db.rpc('my_bd_markets', { cid: co.id });
       bpTerrs = t.data || [];
       $('#bpTerr').innerHTML = (bpTerrs.length > 1 ? '<option value="">All my territories</option>' : '') + bpTerrs.map(x => '<option value="'+esc(x.slug)+'">'+esc(x.city)+', '+esc(x.state)+'</option>').join('');
       $('#bpVert').innerHTML = '<option value="">All verticals</option>' + BP_ORDER.map(v => '<option value="'+v+'">'+esc(BP_V[v])+'</option>').join('');
@@ -2612,7 +2623,10 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
     if (bpRowsAll.length) return renderProspects();
     const r = await fetchAll(() => db.from('bd_prospects').select('id,territory_slug,vertical,name,category,rating,reviews,website,phone,address').in('territory_slug', bpTerrs.map(x => x.slug)).order('reviews', { ascending: false, nullsFirst: false }).order('id'));
     if (r.error) { $('#bpCard').classList.add('hide'); return; }
-    bpRowsAll = r.data || []; $('#bpCard').classList.toggle('hide', !bpRowsAll.length); renderProspects();
+    bpRowsAll = r.data || [];
+    if (feats && feats._kind === 'estimator') { const rc = await db.rpc('estimator_restoration_prospects', { cid: co.id });
+      (rc.data || []).forEach(x => bpRowsAll.push(Object.assign({ vertical: 'restoration', category: 'Water & fire restoration', rating: null, reviews: null, address: null, _rc: true }, x))); }
+    $('#bpCard').classList.toggle('hide', !bpRowsAll.length); renderProspects();
   }
   function renderProspects(){
     const terr = $('#bpTerr').value, vert = $('#bpVert').value, q = $('#bpQ').value.trim().toLowerCase(), hide = $('#bpNew').checked;
@@ -2637,7 +2651,7 @@ pre{white-space:pre-wrap;font:inherit;margin:0}
   $('#bpRows').addEventListener('click', async e => {
     const b = e.target.closest('button[data-bp]'); if (!b) return; const x = bpRowsAll.find(r => r.id === b.dataset.bp); if (!x) return;
     b.disabled = true;
-    const r = await db.from('referral_partners').insert({ company_id: co.id, created_by: me, owner_email: me, prospect_id: x.id, name: x.name, category: BP_V[x.vertical] || 'Other', status: 'prospect',
+    const r = await db.from('referral_partners').insert({ company_id: co.id, created_by: me, owner_email: me, prospect_id: x._rc ? null : x.id, name: x.name, category: BP_V[x.vertical] || 'Other', status: 'prospect',
       phone: x.phone ? fmtPhone(x.phone) : null, address: x.address || null, website: x.website || null, notes: x.category ? 'From FixAFlood prospect list (' + x.category + (x.reviews ? ', ' + x.reviews + ' Google reviews' : '') + ')' : null });
     if (r.error) { b.disabled = false; return flash(r.error.message, false); }
     flash(x.name + ' added to your accounts.', true); await loadBizDev();

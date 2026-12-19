@@ -92,6 +92,9 @@ tr.sec td{background:#f3f7fb;font-weight:700;color:var(--navy)}
   <div class="card noprint">
     <strong>Job measurements</strong> <span class="muted small">(equipment days and rooms fill in from the job file; enter square footage)</span>
     <div class="grid" style="margin-top:8px" id="measures"></div>
+    <div class="bar" style="margin-top:10px"><button class="act alt" id="scanBtn" title="Magicplan, CubiCasa, Matterport, DocuSketch, Hover, iPhone room scan, Xactimate sketch, or a photo of a sketch">Import scan / floor plan</button><input type="file" id="scanFile" accept="application/pdf,.pdf,image/png,image/jpeg,image/webp" hidden>
+      <span class="muted small">Room sizes from your scan app's PDF report or a floor plan image fill the measurements above.</span></div>
+    <div id="scanRooms"></div>
   </div>
 
   <div class="card noprint">
@@ -258,8 +261,59 @@ tr.sec td{background:#f3f7fb;font-weight:700;color:var(--navy)}
   est.measures = Object.assign({}, auto, est.measures || {});   // saved values win
   $('#measures').innerHTML = MEASURES.map(([k,n]) => '<label>'+n+'<input type="number" step="any" min="0" data-m="'+k+'" value="'+(est.measures[k]??'')+'"'+(auto[k]!=null?' title="From the job file: '+auto[k]+'"':'')+'></label>').join('');
   $('#measures').addEventListener('input', e => { const k = e.target.dataset.m; if (!k) return; est.measures[k] = e.target.value===''?null:Number(e.target.value); dirty = true;
-    let n = 0; lines.forEach(l => { if (l._f != null && !l.is_section){ const q = evalQty(l._f); if (q !== l.qty){ l.qty = q; n++; } } });
-    if (n){ renderLines(); } });
+    if (recalcAll()) renderLines(); });
+
+
+  // ---- Scan / floor plan import: rooms with dimensions, totals into the measurements, per-room lines that follow the room sizes
+  const RK = [['length_ft','L ft'],['width_ft','W ft'],['height_ft','H ft'],['floor_sf','Floor SF'],['wall_sf','Wall SF'],['ceiling_sf','Ceiling SF'],['perim_lf','Perim LF']];
+  function roomM(r){ return Object.assign({}, est.measures, { rooms: 1, floor_sf: r.floor_sf||0, wall_sf: r.wall_sf||0, ceiling_sf: r.ceiling_sf||0, perim_lf: r.perim_lf||0 }); }
+  function recalcAll(){ const R = est.measures.scan_rooms || []; let n = 0;
+    lines.forEach(l => { if (l._f == null || l.is_section) return; const M = l._room != null && R[l._room] ? roomM(R[l._room]) : est.measures; const q = evalQty(l._f, M); if (q !== l.qty){ l.qty = q; n++; } });
+    return n; }
+  function sumRooms(){ const R = (est.measures.scan_rooms || []).filter(r => r.use !== false); if (!R.length) return;
+    const s = k => Math.round(R.reduce((a, r) => a + (Number(r[k])||0), 0) * 100) / 100;
+    Object.assign(est.measures, { rooms: R.length, floor_sf: s('floor_sf'), wall_sf: s('wall_sf'), ceiling_sf: s('ceiling_sf'), perim_lf: s('perim_lf') });
+    ['rooms','floor_sf','wall_sf','ceiling_sf','perim_lf'].forEach(k => { const i = document.querySelector('[data-m="'+k+'"]'); if (i) i.value = est.measures[k]; }); }
+  function renderRooms(){ const R = est.measures.scan_rooms || [], box = $('#scanRooms'); if (!R.length){ box.innerHTML = ''; return; }
+    box.innerHTML = '<div class="small muted" style="margin:10px 0 4px">Untick rooms that weren\'t affected. Edit any size: the totals and every line built from that room update.</div>'
+      + '<div style="overflow-x:auto"><table class="small"><thead><tr><th></th><th>Room</th>'+RK.map(k=>'<th class="num">'+k[1]+'</th>').join('')+'</tr></thead><tbody>'
+      + R.map((r,i) => '<tr data-r="'+i+'"><td><input type="checkbox" data-use'+(r.use!==false?' checked':'')+'></td><td><input data-k="name" value="'+esc(r.name)+'" style="width:130px"></td>'
+        + RK.map(([k]) => '<td class="num"><input type="number" step="any" min="0" data-k="'+k+'" value="'+(r[k]??'')+'" style="width:68px"></td>').join('')+'</tr>').join('')
+      + '</tbody></table></div><div class="bar" style="margin-top:6px"><select id="roomTpl"><option value="">Template for each ticked room...</option>'
+      + templates.map(t => '<option value="'+t.id+'">'+esc(t.name)+'</option>').join('')+'</select><button class="act alt" id="roomAdd">Add a section per room</button></div>';
+  }
+  $('#scanRooms').addEventListener('input', e => { const tr = e.target.closest('tr[data-r]'); if (!tr) return; const r = est.measures.scan_rooms[+tr.dataset.r];
+    if (e.target.hasAttribute('data-use')) r.use = e.target.checked;
+    else { const k = e.target.dataset.k; r[k] = k === 'name' ? e.target.value : (e.target.value === '' ? null : Number(e.target.value));
+      if (['length_ft','width_ft','height_ft'].includes(k) && r.length_ft && r.width_ft){ const H = r.height_ft || 8;
+        r.floor_sf = r.ceiling_sf = Math.round(r.length_ft*r.width_ft*100)/100; r.perim_lf = Math.round(2*(r.length_ft+r.width_ft)*100)/100; r.wall_sf = Math.round(r.perim_lf*H*100)/100;
+        RK.forEach(([kk]) => { const i = tr.querySelector('[data-k="'+kk+'"]'); if (i && i !== e.target) i.value = r[kk] ?? ''; }); }
+      if (k === 'name') lines.forEach(l => { if (l.is_section && l._room === +tr.dataset.r) l.section = r.name; }); }
+    dirty = true; sumRooms(); recalcAll(); renderLines(); });
+  $('#scanRooms').addEventListener('click', e => { if (e.target.id !== 'roomAdd') return;
+    const t = templates.find(x => x.id === $('#roomTpl').value); if (!t) return flash('Pick a template for the rooms first.', false);
+    const tl = (t.estimate_template_lines||[]).slice().sort((a,b)=>(a.seq||0)-(b.seq||0)); let n = 0;
+    (est.measures.scan_rooms || []).forEach((r, ri) => { if (r.use === false) return; const M = roomM(r);
+      lines.push({ is_section: true, section: r.name, description: '', qty: 0, unit_price: 0, _room: ri });
+      tl.forEach(x => { const p = x.item_code ? priceFor(x.item_code) : null;
+        lines.push({ item_code: x.item_code || null, section: r.name, description: x.description, unit: x.unit || (p&&p.unit) || '', qty: evalQty(x.qty_formula, M),
+          unit_price: adjPrice(p ? p.price : (x.default_price||0)), unit_cost: p && p.unit_cost!=null ? Number(p.unit_cost) : null, note: x.note || null, _f: x.qty_formula, _room: ri, _tpl: t.id }); n++; }); });
+    dirty = true; renderLines(); flash(n + ' lines added, one section per room. They follow that room\'s sizes.', true); });
+  $('#scanBtn').onclick = () => $('#scanFile').click();
+  $('#scanFile').onchange = async () => { const f = $('#scanFile').files[0]; $('#scanFile').value = ''; if (!f) return;
+    if (f.size > 18 * 1024 * 1024) return flash('That file is over 18 MB.', false);
+    const btn = $('#scanBtn'); btn.disabled = true; btn.textContent = 'Reading the scan...';
+    try { const b64 = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1]); r.onerror = rej; r.readAsDataURL(f); });
+      const { data: { session: s2 } } = await db.auth.getSession(); const C = window.FAF_CONFIG || {};
+      const j = await (await fetch(C.SUPABASE_URL + '/functions/v1/estimate-import', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: C.SUPABASE_KEY },
+        body: JSON.stringify({ mode: 'scan', access_token: s2 && s2.access_token, company_id: lead.company_id, file_base64: b64, media_type: f.type || 'application/pdf' }) })).json();
+      if (j.error) throw new Error(j.error);
+      const R = est.measures.scan_rooms || []; const base = R.length; est.measures.scan_rooms = R.concat(j.rooms.map(r => Object.assign(r, { use: true })));
+      sumRooms(); recalcAll(); renderRooms(); renderLines(); dirty = true;
+      flash(j.rooms.length + ' rooms read' + (j.source ? ' from ' + j.source : '') + (base ? ' (added to the ' + base + ' already here)' : '') + '. Totals are in the measurements. Check the sizes, then Save.', true);
+    } catch (e) { flash(e.message || 'Scan import failed.', false); }
+    btn.disabled = false; btn.textContent = 'Import scan / floor plan'; };
+  renderRooms();
 
   // ---- header
   const custName = ((lead.first_name||'')+' '+(lead.last_name||'')).trim() || 'Customer';
@@ -284,14 +338,15 @@ tr.sec td{background:#f3f7fb;font-weight:700;color:var(--navy)}
   ['#title','#op','#tax','#min','#notes','#terms','#status'].forEach(s => $(s).addEventListener('input', () => { dirty = true; renderTotals(); }));
 
   // ---- formulas (e.g. "days", "dehu_days", "floor_sf*0.5", "ceil(rooms/2)")
-  function evalQty(f){
+  function evalQty(f, M){
+    M = M || est.measures;
     if (f == null || String(f).trim() === '') return 0;
     const src = String(f).trim(), names = MEASURES.map(m=>m[0]);
     if (!/^[\w\s.+\-*/(),]*$/.test(src)) return 0;
     const ids = src.match(/[A-Za-z_]\w*/g) || [];
     if (ids.some(id => !names.includes(id) && !['ceil','floor','round','max','min'].includes(id))) return 0;
     try {
-      const v = Function(...names, 'ceil','floor','round','max','min', '"use strict";return (' + src + ');')(...names.map(n => Number(est.measures[n])||0), Math.ceil, Math.floor, Math.round, Math.max, Math.min);
+      const v = Function(...names, 'ceil','floor','round','max','min', '"use strict";return (' + src + ');')(...names.map(n => Number(M[n])||0), Math.ceil, Math.floor, Math.round, Math.max, Math.min);
       return Number.isFinite(v) ? Math.round(v*100)/100 : 0;
     } catch(e){ return 0; }
   }
