@@ -56,8 +56,41 @@ function start(t){
   chat.innerHTML=""; composer.hidden=true;
   Object.assign(S,{type:t,steps:[...FLOWS[t].qs,...COMMON],i:0,answers:{},description:"",zip:"",photos:[],frames:[],video:null,pretext:pre});
   if(pre) me(pre);
-  bot("Let's look at your " + FLOWS[t].label + ". A few quick questions first" + (pre ? ", then we'll use what you wrote." : "."));
-  next();
+  Object.assign(S,{contact:null,lead:null});
+  contactFirst();
+}
+// Contact first: the lead is saved and sent to a local pro the moment they give name, phone and address.
+// The questions, description and photos come after and are added to the same lead.
+function contactFirst(){
+  const d=bot(`Let's get a local pro on your ${esc(FLOWS[S.type].label)}. Who should they call, and where's the property?
+<form class="card" id="qlead" novalidate style="margin-top:10px;color:var(--ink)">
+<div class="row"><div><label class="f" for="qfn">First name</label><input id="qfn" autocomplete="given-name"></div><div><label class="f" for="qln">Last name</label><input id="qln" autocomplete="family-name"></div></div>
+<div class="row"><div><label class="f" for="qph">Mobile phone</label><input id="qph" type="tel" autocomplete="tel"></div><div><label class="f" for="qzip">ZIP code</label><input id="qzip" inputmode="numeric" maxlength="5" autocomplete="postal-code"></div></div>
+<div style="margin-bottom:10px"><label class="f" for="qad">Street address</label><input id="qad" autocomplete="street-address"></div>
+<div style="margin-bottom:10px"><label class="f" for="qem">Email (optional)</label><input id="qem" type="email" autocomplete="email"></div>
+<label class="check"><input type="checkbox" id="qok"><span>By checking this box, I agree that FixAFlood and the independent restoration company serving my area may contact me by call or text, including automated means, at the number above about my request. Consent isn\'t a condition of purchase. Message and data rates may apply. I agree to the Terms and Privacy Policy.</span></label>
+<p class="err" id="qerr"></p><button class="btn" style="width:100%">Have a local pro call me</button></form>`);
+  d.style.maxWidth="100%";
+  const f=d.querySelector("#qlead");
+  f.onsubmit=async e=>{ e.preventDefault();
+    const v=id=>f.querySelector("#"+id).value.trim(), err=f.querySelector("#qerr");
+    if(!v("qfn")) return err.textContent="Enter your first name.";
+    if(v("qph").replace(/\D/g,"").length<10) return err.textContent="Enter a 10-digit phone number.";
+    if(!/^\d{5}$/.test(v("qzip"))) return err.textContent="Enter the 5-digit ZIP code of the property.";
+    if(v("qem") && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v("qem"))) return err.textContent="That email doesn't look right, or leave it blank.";
+    if(!f.querySelector("#qok").checked) return err.textContent="Check the box so the local pro can call or text you.";
+    S.zip=v("qzip");
+    S.contact={firstName:v("qfn"),lastName:v("qln"),phone:v("qph"),email:v("qem"),address:v("qad"),consent:true,consentAt:new Date().toISOString(),consentText:f.querySelector(".check span").textContent};
+    f.querySelectorAll("input,button").forEach(x=>x.disabled=true); err.textContent="";
+    let j={};
+    try{ const r=await fetch(CFG.SUPABASE_URL.replace(/\/$/,"")+"/functions/v1/directory",{method:"POST",headers:{"content-type":"application/json",apikey:CFG.SUPABASE_KEY||""},
+      body:JSON.stringify({action:"water_lead",quick:true,ms:Date.now()-T0,damageType:S.type,zip:S.zip,contact:S.contact,description:S.pretext||"",page:location.href})}); j=await r.json(); }catch(e){}
+    if(!j.leadId){ f.querySelectorAll("input,button").forEach(x=>x.disabled=false); return err.textContent=(j.error||"That didn't go through.")+(CFG.PHONE?" You can also call "+CFG.PHONE+".":""); }
+    S.lead={leadId:j.leadId,token:j.token};
+    bot(`Thanks, ${esc(S.contact.firstName)}. Your request is in (${esc(j.leadId)}). A local pro serving ${esc(S.zip)} will call you shortly.`);
+    bot("While you wait, a few quick taps give the pro a head start and get you a free assessment of your " + esc(FLOWS[S.type].label) + (S.pretext ? ". We'll use what you wrote too." : "."));
+    next();
+  };
 }
 function next(){
   if (S.i < S.steps.length){ const s=S.steps[S.i++]; bot(esc(s.q)); opts(s.o, v=>{ S.answers[s.k]=v; next(); }); return; }
@@ -69,6 +102,7 @@ function next(){
   });
 }
 function zipStep(){
+  if(S.zip) return photoStep();
   ask("What's the ZIP code of the property?","5-digit ZIP", v=>{
     if(!/^\d{5}$/.test(v)){ bot("That doesn't look like a 5-digit ZIP code."); return zipStep(); }
     S.zip=v; photoStep();
@@ -125,6 +159,7 @@ async function shrink(file){
 }
 
 function gate(){
+  if(S.contact) return run(S.contact);
   const d=bot(`Your assessment is ready to run. Where should we send it? A certified restoration pro serving ${esc(S.zip)} may also call to help.
 <form class="card" id="lead" novalidate style="margin-top:10px;color:var(--ink)">
 <div class="row"><div><label class="f" for="fn">First name</label><input id="fn" autocomplete="given-name"></div><div><label class="f" for="ln">Last name</label><input id="ln" autocomplete="family-name"></div></div>
@@ -151,7 +186,7 @@ async function run(contact){
   const wait=bot('<span class="thinking">Reviewing your situation. This usually takes 20–40 seconds…</span>');
   const payload={ damageType:S.type, answers:S.answers, description:S.description, zip:S.zip, contact, photos:S.photos, frames:S.frames, page:location.href };
   payload.videoKey=await uploadVideo();
-  sendLead(payload);
+  if(S.lead) sendMore(payload); else sendLead(payload);
   let res;
   try{
     if(!CFG.API_BASE) throw new Error("demo");
@@ -170,6 +205,13 @@ function sendLead(p){
   if(!CFG.SUPABASE_URL) return;
   const url=CFG.SUPABASE_URL.replace(/\/$/,"")+"/functions/v1/directory";
   try{ fetch(url,{method:"POST",headers:{"content-type":"application/json",apikey:CFG.SUPABASE_KEY||""},body:JSON.stringify(Object.assign({action:"water_lead",ms:Date.now()-T0},p))}).catch(()=>{}); }catch(e){}
+}
+
+function sendMore(p){
+  if(!CFG.SUPABASE_URL) return;
+  const url=CFG.SUPABASE_URL.replace(/\/$/,"")+"/functions/v1/directory";
+  const desc=S.pretext && p.description.startsWith(S.pretext) ? p.description.slice(S.pretext.length).trim() : p.description;
+  try{ fetch(url,{method:"POST",headers:{"content-type":"application/json",apikey:CFG.SUPABASE_KEY||""},body:JSON.stringify({action:"water_lead_more",leadId:S.lead.leadId,token:S.lead.token,answers:p.answers,description:desc,photos:p.photos,frames:p.frames,damageType:p.damageType})}).catch(()=>{}); }catch(e){}
 }
 
 // Demo mode: routing from data files + rule-based assessment

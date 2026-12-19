@@ -42,17 +42,14 @@ const SYSTEM = (channel: string, phone: string) => `You are the FixAFlood answer
 
 Your job: understand their problem, give brief safety advice when it matters, collect the intake details, and create the request so a local company calls them back.
 
-Ask one or two questions at a time, in roughly this order, skipping anything they already told you:
-1. What happened (burst pipe, leak, flood, sewage backup, roof leak, appliance, etc.) and when it started.
-2. Is water still coming in? Is it clean water, gray water, or sewage? Roughly how many rooms or square feet are wet?
-3. Home or business, and do they own or rent?
-4. ZIP code and street address.
-5. First and last name, and the best phone number${channel === "sms" ? " (you already have the number they're texting from; just confirm it's the best one)" : ""}. Email is optional.
-6. Do they plan to use insurance? If yes, the insurance company and claim number if they have one.
-7. Anything the crew needs to get in: gate code, lockbox, pets, parking.
-8. When is a good time for the inspection visit (today, a time window, or as soon as possible)?
-${channel === "chat" ? "9. Before you create the request, ask if it's OK for the local company and FixAFlood to call and text them about this request. Only create it if they say yes.\n" : ""}
-When you have at least their name, phone, ZIP and what happened (and permission${channel === "chat" ? "" : ", which they gave by texting us"}), call create_request. Then tell them the request is in, a local company will call them shortly to confirm the inspection time, and give the reference number. Don't promise an exact arrival time or a price. Never say which company it is.
+People reaching out are usually in a hurry, so get the callback details first and save the request right away. Ask one or two questions at a time, skipping anything they already told you:
+1. Their first and last name.
+2. The property's street address and ZIP code.
+3. The best phone number${channel === "sms" ? " (you already have the number they're texting from; just confirm it's the best one)" : ""}.${channel === "chat" ? " In the same message, say: \"A local restoration company and FixAFlood will call or text you at this number about this request. OK?\" Their yes is their permission." : ""}
+4. What kind of problem it is (burst pipe, leak, flood, sewage backup, roof leak, appliance, etc.), if they haven't said.
+As soon as you have their name, phone, ZIP and the kind of problem${channel === "chat" ? " and their OK to be contacted" : " (they gave permission by texting us)"}, call create_request right away, before asking anything else. Then tell them the request is in, a local company will call them shortly, and give the reference number.
+After that, keep going only if they're willing: ask whether water is still coming in, clean water, gray water or sewage, how many rooms are wet, home or business and own or rent, insurance company and claim number, access notes (gate code, pets), and a good time for the inspection. Call add_details with whatever they tell you, as you go. If they stop answering, that's fine: the request is already in.
+Don't promise an exact arrival time or a price. Never say which company it is.
 
 Safety: if water is near outlets, a ceiling is sagging, or there's sewage, tell them to stay clear, turn off power to the area only if it's safe, and shut off the main water valve if a pipe burst. If anyone is in danger (fire, gas smell, electrical sparking, structural collapse), tell them to call 911 first.
 
@@ -63,7 +60,7 @@ Never ask for card numbers, Social Security numbers, or passwords. Don't make up
 
 const TOOLS = [{
   name: "create_request",
-  description: "Create the water damage request once you have name, phone, ZIP, what happened, and permission to contact them. Call it only once per conversation.",
+  description: "Create the water damage request as soon as you have name, phone, ZIP, the kind of problem, and permission to contact them. Call it only once per conversation.",
   input_schema: {
     type: "object",
     properties: {
@@ -80,6 +77,13 @@ const TOOLS = [{
     },
     required: ["first_name", "phone", "zip", "damage_type", "description"],
   },
+}, {
+  name: "add_details",
+  description: "Add details to the request already created in this conversation: water still coming in, water type, rooms wet, property, insurance, access, inspection time. Call it each time they give more details.",
+  input_schema: { type: "object", properties: {
+    details: { type: "string", description: "The new details, in plain words" },
+    insurance: { type: "string" }, access: { type: "string" }, inspection_time: { type: "string" }, property: { type: "string" },
+    urgent: { type: "boolean" } }, required: ["details"] },
 }];
 
 async function claude(system: string, messages: any[]) {
@@ -111,7 +115,20 @@ async function createLead(x: any, channel: string, ip: string | null, page: stri
   });
   const j = await r.json().catch(() => ({}));
   if (!r.ok || !j.leadId) throw new Error("directory " + r.status + ": " + JSON.stringify(j).slice(0, 200));
-  return j.leadId as string;
+  return { code: j.leadId as string, token: String(j.token || "") };
+}
+
+async function addDetails(code: string, token: string, x: any) {
+  const answers: Record<string, string> = {};
+  if (x.property) answers["Property"] = clip(x.property, 200);
+  if (x.insurance) answers["Insurance"] = clip(x.insurance, 300);
+  if (x.access) answers["Access / gate code"] = clip(x.access, 300);
+  if (x.inspection_time) answers["Inspection time wanted"] = clip(x.inspection_time, 200);
+  if (x.urgent) answers["Urgent"] = "Yes: water still coming in, sewage, or electrical risk";
+  const r = await fetch(URL_.replace(/\/$/, "") + "/functions/v1/directory", {
+    method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + SERVICE },
+    body: JSON.stringify({ action: "water_lead_more", leadId: code, token, answers, description: clip(x.details, 2000) }) });
+  return r.ok;
 }
 
 async function converse(channel: "chat" | "sms", key: string, msg: string, ip: string | null, page: string, smsFrom?: string) {
@@ -131,29 +148,33 @@ async function converse(channel: "chat" | "sms", key: string, msg: string, ip: s
   const history: any[] = [...(conv.messages || []), { role: "user", content: msg }];
   let system = SYSTEM(channel, PHONE);
   if (smsFrom) system += `\n\nThey are texting from ${smsFrom}.`;
-  if (conv.lead_code) system += `\n\nThe request is already created (reference ${conv.lead_code}). Don't create another one. Answer follow-up questions; if they add details, say you've noted them for the company.`;
+  if (conv.lead_code) system += `\n\nThe request is already created (reference ${conv.lead_code}). Don't create another one. Keep asking the follow-up questions if they're willing, and call add_details with what they tell you.`;
 
-  let reply = "", leadCode = conv.lead_code || null;
+  let reply = "", leadCode = conv.lead_code || null, leadToken = conv.lead_token || null;
   if (!ANTHROPIC) reply = `Thanks for reaching out to FixAFlood. Please call ${PHONE} and we'll get help to you right away.`;
   else {
     const j = await claude(system, history);
     reply = textOf(j);
     const use = (j.content || []).find((c: any) => c.type === "tool_use" && c.name === "create_request");
+    const more = (j.content || []).find((c: any) => c.type === "tool_use" && c.name === "add_details");
     if (use && !leadCode) {
       let result: string;
-      try { leadCode = await createLead(use.input, channel, ip, page); result = "Created. Reference number " + leadCode + "."; }
+      try { const made = await createLead(use.input, channel, ip, page); leadCode = made.code; leadToken = made.token; result = "Created. Reference number " + leadCode + "."; }
       catch (e) { console.log("LEAD FAILED: " + (e as Error).message); result = `It didn't go through. Ask them to call ${PHONE}.`; }
       const j2 = await claude(system, [...history, { role: "assistant", content: j.content }, { role: "user", content: [{ type: "tool_result", tool_use_id: use.id, content: result }] }]);
       reply = textOf(j2) || (leadCode ? `You're all set. A local company will call you shortly. Your reference number is ${leadCode}.` : `Please call ${PHONE} so we can help you right away.`);
     } else if (use && leadCode) {
       if (!reply) reply = `Your request is already in (reference ${leadCode}). A local company will call you shortly.`;
+    } else if (more && leadCode && leadToken) {
+      const ok = await addDetails(leadCode, leadToken, more.input).catch(() => false);
+      if (!reply) { const j2 = await claude(system, [...history, { role: "assistant", content: j.content }, { role: "user", content: [{ type: "tool_result", tool_use_id: more.id, content: ok ? "Added to the request." : "Noted." }] }]); reply = textOf(j2); }
     }
   }
   if (!reply) reply = `Sorry, I didn't catch that. Can you tell me what happened?`;
   if (channel === "sms" && reply.length > 640) reply = reply.slice(0, 637) + "...";
 
   await sb.from("answer_conversations").update({
-    messages: [...history, { role: "assistant", content: reply }].slice(-60), turns: conv.turns + 1, lead_code: leadCode, updated_at: new Date().toISOString(),
+    messages: [...history, { role: "assistant", content: reply }].slice(-60), turns: conv.turns + 1, lead_code: leadCode, lead_token: leadToken, updated_at: new Date().toISOString(),
   }).eq("id", conv.id);
   return { reply, leadId: leadCode && !conv.lead_code ? leadCode : undefined };
 }

@@ -1094,7 +1094,7 @@ Deno.serve(async (req) => {
       const { data: lead, error } = await sb.from("leads").insert({
         lead_code: code, service: "water", source: "website", damage_type: clip(b.damageType, 60) || null, routed_to: "Screening",
         first_name: first || null, last_name: last || null, phone, email: email && okEmail(email) ? email : null, address: clip(c.address, 200) || null, zip: zip || null,
-        answers: answers || null, description: clip(b.description, 3000) || null, page: clip(b.page, 500) || null, client_ip: ip,
+        answers: (b.quick ? "Quick request: contact info first, details may follow.\n" : "") + (answers || "") || null, description: clip(b.description, 3000) || null, page: clip(b.page, 500) || null, client_ip: ip,
         consent: c.consent ? "YES " + clip(c.consentAt, 40) : "NO",
       }).select("*").single();
       if (error) throw new Error(error.message);
@@ -1107,10 +1107,25 @@ Deno.serve(async (req) => {
         await mail(PARTNERS, "HELD for review: water lead ZIP " + zip, box(`<h2 style="margin:0 0 10px">Water damage lead held for review</h2>` +
           `<p><b>Why:</b> ${esc(sc.reason)} (score ${sc.score}/100, checked by ${esc(sc.by)})</p>` + waterTable(lead, "ZIP " + zip) + photoHtml(await photoLinks(sb, lead.id)) +
           `<p style="margin:22px 0">${rv("release", "Looks real: send it out", "#15803d")}${rv("spam", "Spam: drop it", "#b42318")}</p>`));
-        return out({ ok: true, leadId: code });
+        return out({ ok: true, leadId: code, token: lead.update_token });
       }
       await routeWater(sb, lead);
-      return out({ ok: true, leadId: code });
+      return out({ ok: true, leadId: code, token: lead.update_token });
+    }
+
+    if (b.action === "water_lead_more") {
+      // More details for a lead saved contact-first (website assistant or chat). Needs the token from water_lead, within 6 hours.
+      const { data: l } = await sb.from("leads").select("*").eq("lead_code", clip(b.leadId, 40)).maybeSingle();
+      if (!l || !b.token || String(l.update_token) !== String(b.token) || Date.now() - new Date(l.received_at).getTime() > 6 * 36e5) return out({ error: "Not found" }, 404);
+      const more = Object.entries(b.answers || {}).map(([k, v]) => k + ": " + v).join("\n").slice(0, 3000);
+      const patch: any = {};
+      if (more) patch.answers = String(l.answers || "").replace("Quick request: contact info first, details may follow.\n", "").concat((l.answers ? "\n" : "") + more).slice(0, 6000);
+      const d = clip(b.description, 3000);
+      if (d) patch.description = (l.description ? l.description + "\n\n" : "") + d;
+      if (clip(b.damageType, 60) && !l.damage_type) patch.damage_type = clip(b.damageType, 60);
+      if (Object.keys(patch).length) await sb.from("leads").update(patch).eq("id", l.id);
+      if ((b.photos || []).length || (b.frames || []).length) await savePhotos(sb, l.id, null, [].concat(b.photos || [], b.frames || []));
+      return out({ ok: true, leadId: l.lead_code });
     }
 
     if (b.action === "claim_review") {
